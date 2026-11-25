@@ -71,6 +71,10 @@ instance/
 # Sphinx documentation
 docs/_build/
 
+# Local planning archives
+/docs/plans/*
+!/docs/plans/.gitkeep
+
 # PyBuilder
 .pybuilder/
 target/

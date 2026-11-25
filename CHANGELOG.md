@@ -78,7 +78,7 @@ All notable changes to this project will be documented in this file.
 - **logs**: add an opt-in run journal with per-run event files and an index
 - **core**: emit structured trace events for matching, passes, merge and HTTP requests
 - **sources**: add ListenBrainz, SecondHandSongs and KEXP adapters
-- **sources**: add source groups and a concurrency cap for v2 sources
+- **sources**: add source groups and a source concurrency cap
 - **sources**: add a proxy setting per source, with "direct" to bypass the environment proxy
 - **core**: run Odesli in a links pass after enrichment so it can start from iTunes and Deezer URLs
 - **sources**: add Last.fm and Wikipedia adapters and read Odesli from song.link pages
@@ -111,7 +111,7 @@ All notable changes to this project will be documented in this file.
 
 ### Refactor
 
-- name trace events with an enum, archive closed v2 stages, and rewrite the architecture docs
+- name trace events with an enum, archive completed planning stages, and rewrite the architecture docs
 - **core**: add a Facts base and a deadline module, and render Markdown and access labels in the CLI
 - **sources**: move source defaults into per-source settings and share LookupConfig with the CLI
 - **sources**: move service hosts and URL rules into a service catalogue

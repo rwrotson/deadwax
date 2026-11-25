@@ -73,4 +73,3 @@ Before editing, read the guide for each affected layer and the test guide if the
 | Working in `tests/` | [Test guide](docs/agents/tests.md) |
 | Dependencies, settings, credentials, public API, docstrings and comments | `CONTRIBUTING.md` |
 | CI, releases, publishing | README "CI/CD", `docs/notes.md` |
-| History, or changing a v1/v2 adapter | [v1 archive](plans/v1.md), [v2 archive](plans/v2.md), and [v2 closing handoff](plans/v2-handoff.md) |

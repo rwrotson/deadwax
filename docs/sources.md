@@ -10,7 +10,7 @@ Lookup errors marked `blocked` carry the source's access configuration for that 
 
 ## Groups and the default set
 
-Every source belongs to one group: `core` (the v1 sources), `shops`, `press`, `catalogues`, `radio`, `streaming`, or `samples`. `--sources` and `--exclude` take source and group names, comma-separated; `--sources all` selects every source, while `--sources shops --exclude boomkat` runs every shop except Boomkat. Disabled sources are still omitted, and sources missing credentials are reported as skipped. An unknown name is a usage error that lists the known sources and groups.
+Every source belongs to one group: `core`, `shops`, `press`, `catalogues`, `radio`, `streaming`, or `samples`. `--sources` and `--exclude` take source and group names, comma-separated; `--sources all` selects every source, while `--sources shops --exclude boomkat` runs every shop except Boomkat. Disabled sources are still omitted, and sources missing credentials are reported as skipped. An unknown name is a usage error that lists the known sources and groups.
 
 Without `--sources`, a lookup uses `DEADWAX_DEFAULT_SOURCES`, which accepts source and group names. Its default contains 21 sources.
 
