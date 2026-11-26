@@ -223,6 +223,7 @@ def test_browser_flags_override_environment_for_one_lookup(
     assert not plain_config.http.browser_headless
     assert not plain_config.client_settings("boomkat").http.browser_headless
     assert not plain_config.client_settings("norman").http.browser_headless
+    assert plain_config.client_settings("norman").http.browser_hidden
     assert plain_config.client_settings("beatport").html_transports == (
         Escalation.BROWSER,
         Escalation.HTTPX,
@@ -253,7 +254,7 @@ def test_hidden_overrides_every_source_mode_for_one_lookup(
 
     assert hidden.exit_code == headed.exit_code == 0
     hidden_config, headed_config = fake.calls[0][1], fake.calls[1][1]
-    for source in ("phonica", "boomkat", "norman"):
+    for source in ("phonica", "boomkat", "norman", "whosampled", "tracklists"):
         settings = hidden_config.client_settings(source).http
         assert (settings.browser_headless, settings.browser_hidden) == (False, True)
         settings = headed_config.client_settings(source).http

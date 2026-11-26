@@ -99,14 +99,14 @@ and Last.fm similarity relations.
 | Forced Exposure | track, album | implemented, opt-in | label copy, genre, release date, label, catalog number, related releases | Patchright first; albums only |
 | Bleep | track, album | implemented, opt-in | editorial description, genres, release date, label, catalog number, tracklist | Patchright first |
 | Phonica | track, album | implemented, opt-in | shop description, genres, release details | Patchright headless; search title and artist separately through a browser session |
-| Boomkat | track, album | implemented, opt-in | editorial description and genres | Patchright with a visible window; headless meets Cloudflare |
-| Norman Records | track, album | implemented, opt-in | release identity and genres from a product URL | Nodriver with a visible window; text search is unavailable |
+| Boomkat | track, album | implemented, opt-in | editorial description and genres | hidden Patchright, then hidden Nodriver; headless meets Cloudflare |
+| Norman Records | track, album | implemented, opt-in | release identity and genres from a product URL | hidden Nodriver, then hidden Patchright; text search is unavailable |
 | SoundCloud | track, album | implemented, default, needs `sources.soundcloud.client_id` | uploader descriptions, genre and tags, plays, likes and reposts, notable reposting accounts, uploads absent elsewhere (edits, bootlegs) as other versions; resolves SoundCloud URLs | no new API apps: the web client's ID changes now and then and must be replaced by hand |
 | Genius | track | implemented, default, needs `sources.genius.token` | song description, annotations, credits, song relations, full lyrics when available | API facts remain when the HTML page is blocked |
 | AllMusic | track, album | experimental, opt-in | review, rating, critic, styles, moods, themes, credits; similar albums when available | The *OK Computer* search and album page were live-verified through a persistent Patchright profile; direct requests may be blocked |
 | Rate Your Music | track, album | experimental, opt-in | primary and secondary genres, descriptors, user rating and vote count, chart positions, up to ten visible full user reviews | requires express permission for automated access and the `browser` extra; live page parsing is unverified |
-| WhoSampled | track | implemented, opt-in | samples, covers and remixes; sample element and positions where shown | direct recording pages through the headed `browser` extra; the site's search path is excluded by robots.txt |
-| 1001Tracklists | track | implemented, opt-in | DJ sets containing a track, supporting DJs, adjacent tracks | public track search; headed `browser` extra, at most five verified sets; use `--timeout 120` with the default request rate |
+| WhoSampled | track | implemented, opt-in | samples, covers and remixes; sample element and positions where shown | direct recording pages through hidden Patchright (`browser` extra); the site's search path is excluded by robots.txt |
+| 1001Tracklists | track | implemented, opt-in | DJ sets containing a track, supporting DJs, adjacent tracks | public track search; hidden Patchright (`browser` extra), then hidden Nodriver for pages; at most five verified sets; use `--timeout 120` with the default request rate |
 | Album of the Year | track, album | implemented, opt-in | critic scores, user score, genres, links to critic reviews; for a track, the single or release whose tracklist lists it | Cloudflare: live lookups succeeded through a headed Patchright persistent profile; direct requests are `blocked` |
 | Press reviews | track, album | implemented, default | full accessible review text, author, and score when present from linked Pitchfork, The Quietus, and The Wire pages | needs review links from earlier sources; all three sites were checked on live pages |
 | Resident Advisor | track, album | implemented, default | full review text and associated artist and label biographies | finds reviews by GraphQL search or earlier review links; RA discontinued DJ charts |
@@ -115,7 +115,7 @@ Names written in a non-Latin script are compared as written: a store that lists 
 
 ### Deferred
 
-Rate Your Music (Stage 18): the adapter exists but its parser has been checked only on synthetic pages, because RYM search and record pages could not be fetched. Boomkat and Norman Records work only with a visible browser window.
+Rate Your Music (Stage 18): the adapter exists but its parser has been checked only on synthetic pages, because RYM search and record pages could not be fetched. Boomkat and Norman Records need a windowed browser, which by default runs hidden.
 
 Never used: Juno Download (shut down), Every Noise at Once, direct Metacritic scraping (Metacritic scores come from Wikipedia), Spotify audio features.
 

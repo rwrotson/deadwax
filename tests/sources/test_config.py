@@ -67,9 +67,13 @@ def test_sources_hold_their_defaults() -> None:
         0.3,
         0.125,
     )
-    assert sources.tracklists.html_transports == (Escalation.BROWSER,)
+    assert sources.boomkat.html_transports == (Escalation.BROWSER, Escalation.NODRIVER)
+    assert sources.norman.html_transports == (Escalation.NODRIVER, Escalation.BROWSER)
+    assert sources.whosampled.html_transports == (Escalation.BROWSER,)
+    assert sources.tracklists.html_transports == (Escalation.BROWSER, Escalation.NODRIVER)
     assert sources.boomkat.browser_headless is False
     assert sources.bandcamp.browser_headless is None
+    assert sources.bandcamp.browser_hidden is None
 
 
 def test_partial_source_settings_keep_the_other_defaults() -> None:
@@ -101,8 +105,15 @@ def test_hidden_mode_of_a_source_overrides_the_shared_one() -> None:
         {"http": {"browser_hidden": True}, "sources": {"phonica": {"browser_hidden": False}}},
     )
 
-    assert config.client_settings("boomkat").http.browser_hidden
+    assert config.client_settings("bandcamp").http.browser_hidden
     assert not config.client_settings("phonica").http.browser_hidden
+
+
+@pytest.mark.parametrize("source", ["boomkat", "norman", "whosampled", "tracklists"])
+def test_challenged_shops_default_to_hidden_mode(source: str) -> None:
+    settings = LookupConfig().client_settings(source).http
+
+    assert (settings.browser_headless, settings.browser_hidden) == (False, True)
 
 
 def test_ttl_uses_cache_default_unless_overridden() -> None:

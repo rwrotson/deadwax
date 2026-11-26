@@ -313,9 +313,9 @@ def _headless(default: bool | None = None) -> Any:  # noqa: ANN401 -- a Pydantic
     )
 
 
-def _hidden() -> Any:  # noqa: ANN401 -- a Pydantic field
+def _hidden(default: bool | None = None) -> Any:  # noqa: ANN401 -- a Pydantic field
     return Field(
-        default=None,
+        default=default,
         description="Hidden windowed browser for this source; unset uses http.browser_hidden",
     )
 
@@ -557,16 +557,18 @@ class BoomkatSettings(SourceSettings):
     """Settings of the Boomkat source."""
 
     rate: float = _rate(0.5)
-    html_transports: Transports = _transports(Escalation.BROWSER)
+    html_transports: Transports = _transports(Escalation.BROWSER, Escalation.NODRIVER)
     browser_headless: bool | None = _headless(default=False)
+    browser_hidden: bool | None = _hidden(default=True)
 
 
 class NormanSettings(SourceSettings):
     """Settings of the Norman Records source."""
 
     rate: float = _rate(0.5)
-    html_transports: Transports = _transports(Escalation.NODRIVER)
+    html_transports: Transports = _transports(Escalation.NODRIVER, Escalation.BROWSER)
     browser_headless: bool | None = _headless(default=False)
+    browser_hidden: bool | None = _hidden(default=True)
 
 
 class PressReviewsSettings(SourceSettings):
@@ -606,14 +608,17 @@ class WhoSampledSettings(SourceSettings):
     rate: float = _rate(0.5)
     html_transports: Transports = _transports(Escalation.BROWSER)
     browser_headless: bool | None = _headless(default=False)
+    browser_hidden: bool | None = _hidden(default=True)
 
 
 class TracklistsSettings(SourceSettings):
     """Settings of the 1001Tracklists source."""
 
     rate: float = _rate(0.125)
-    html_transports: Transports = _transports(Escalation.BROWSER)
+    # Patchright first: the search is a POST, which Nodriver cannot send.
+    html_transports: Transports = _transports(Escalation.BROWSER, Escalation.NODRIVER)
     browser_headless: bool | None = _headless(default=False)
+    browser_hidden: bool | None = _hidden(default=True)
 
 
 class PerSourceSettings(_Model):
