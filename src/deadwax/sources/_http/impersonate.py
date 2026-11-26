@@ -1,6 +1,9 @@
+from collections.abc import Collection
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from deadwax.core import ConfigurationError
+from deadwax.sources._http.launch import bypassed
 from deadwax.sources._http.messages import (
     Request,
     Response,
@@ -30,12 +33,15 @@ class ImpersonateFetcher:
         max_bytes: int,
         identity: BrowserIdentity = CHROME,
         proxy: str | None = None,
+        bypass: Collection[str] = (),
     ) -> None:
         try:
             from curl_cffi.requests import AsyncSession  # noqa: PLC0415 -- optional extra (R7)
         except ImportError as error:
             raise ConfigurationError(MISSING_EXTRA) from error
         self._max_bytes = max_bytes
+        # The bypass list applies to an explicit proxy, as in the browsers.
+        self._bypass = tuple(bypass) if proxy not in {None, DIRECT} else ()
         self._session: AsyncSession[CurlResponse] = AsyncSession(
             impersonate=identity.impersonate,
             timeout=timeout,
@@ -45,9 +51,15 @@ class ImpersonateFetcher:
         )
 
     async def fetch(self, request: Request) -> Response:
-        """Send the request with the browser's own headers plus the caller's."""
+        """Send the request with the browser's own headers plus the caller's.
+
+        A bypassed host is reached directly; curl follows a redirect on the same route.
+        """
         from curl_cffi.requests import RequestsError  # noqa: PLC0415 -- optional extra (R7)
 
+        # An empty proxy map replaces the session's proxy; None keeps it. With the
+        # environment ignored, curl then connects directly.
+        direct = bypassed(urlsplit(request.url).hostname or "", self._bypass)
         try:
             response = await self._session.request(
                 request.method,  # type: ignore[arg-type]  # HttpMethod is a Literal of verbs
@@ -55,6 +67,7 @@ class ImpersonateFetcher:
                 params=list(request.params),
                 headers=dict(request.headers),
                 content=request.body,
+                proxies={} if direct else None,
             )
         except RequestsError as error:
             raise TransportError(f"{type(error).__name__}: {error}") from error

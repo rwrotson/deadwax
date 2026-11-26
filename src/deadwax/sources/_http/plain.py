@@ -1,7 +1,8 @@
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 import httpx
 
+from deadwax.sources._http.launch import bypassed
 from deadwax.sources._http.messages import (
     Request,
     Response,
@@ -12,12 +13,51 @@ from deadwax.sources._http.messages import (
 from deadwax.sources.config import DIRECT
 
 
+class _BypassTransport(httpx.AsyncBaseTransport):
+    """Send each request through the proxy, or directly when its host is bypassed."""
+
+    def __init__(
+        self,
+        proxied: httpx.AsyncBaseTransport,
+        direct: httpx.AsyncBaseTransport,
+        bypass: Collection[str],
+    ) -> None:
+        self._proxied = proxied
+        self._direct = direct
+        self._bypass = tuple(bypass)
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        """Route one request, so a redirect to another host is routed by that host."""
+        transport = self._direct if bypassed(request.url.host, self._bypass) else self._proxied
+        return await transport.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        """Close both connection pools."""
+        await self._proxied.aclose()
+        await self._direct.aclose()
+
+
+def _transport(
+    proxy: str | None,
+    bypass: Collection[str],
+    transport: httpx.AsyncBaseTransport | None,
+) -> httpx.AsyncBaseTransport | None:
+    """Return the transport of an explicit proxy with a bypass list, else the given one."""
+    if transport is not None or proxy is None or proxy == DIRECT or not bypass:
+        return transport
+    return _BypassTransport(
+        httpx.AsyncHTTPTransport(http2=True, proxy=proxy),
+        httpx.AsyncHTTPTransport(http2=True),
+        bypass,
+    )
+
+
 class HttpxFetcher:
     """Plain httpx transport with HTTP/2, cookies, and a response size limit."""
 
     name = "httpx"
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 -- independent connection settings, each a keyword
         self,
         *,
         headers: Mapping[str, str],
@@ -25,16 +65,18 @@ class HttpxFetcher:
         max_bytes: int,
         transport: httpx.AsyncBaseTransport | None = None,
         proxy: str | None = None,
+        bypass: Collection[str] = (),
     ) -> None:
         self._max_bytes = max_bytes
+        routed = _transport(proxy, bypass, transport)
         self._client = httpx.AsyncClient(
             headers=dict(headers),
             timeout=timeout,
             follow_redirects=True,
             http2=transport is None,
-            transport=transport,
-            # A given transport, such as a test's, is used as is.
-            proxy=proxy if proxy != DIRECT and transport is None else None,
+            transport=routed,
+            # A given transport, such as a test's or the bypass one, carries the route.
+            proxy=proxy if proxy != DIRECT and routed is None else None,
             trust_env=proxy is None,
         )
 

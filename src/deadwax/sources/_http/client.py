@@ -6,7 +6,7 @@ import random
 import re
 import time
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
@@ -29,6 +29,7 @@ from deadwax.sources._http.browser import BrowserFetcher
 from deadwax.sources._http.cache import ResponseCache, cache_key
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, detect_challenge
 from deadwax.sources._http.impersonate import ImpersonateFetcher
+from deadwax.sources._http.launch import bypassed
 from deadwax.sources._http.messages import Fetcher, Request, Response, TransportError
 from deadwax.sources._http.nodriver import NodriverFetcher
 from deadwax.sources._http.plain import HttpxFetcher
@@ -51,6 +52,9 @@ _ROUTE_HEADER = "x-deadwax-route"
 _ENVIRONMENT_ROUTE = "environment"
 _TOO_MANY_REQUESTS = 429
 
+# Length of the body excerpt traced for a refusal that names no known protection.
+_SNIPPET_CHARS = 160
+
 # Extras that provide each escalation step.
 _EXTRA_PACKAGES = {
     Escalation.IMPERSONATE: "curl_cffi",
@@ -64,6 +68,7 @@ def _impersonate(settings: HttpSettings, proxy: str | None) -> Fetcher:
         timeout=settings.timeout,
         max_bytes=settings.max_response_bytes,
         proxy=proxy,
+        bypass=settings.proxy_bypass,
     )
 
 
@@ -149,6 +154,16 @@ def redact(url: str, secret_params: Collection[str]) -> str:
     return urlunsplit(parts._replace(query=urlencode(kept)))
 
 
+def _refusal_snippet(response: Response) -> str | None:
+    """Return the start of a refusal's body, with its whitespace collapsed.
+
+    A challenge never gets here: it ends the request as `BlockedError`, without a response.
+    """
+    if response.ok or response.status == _NOT_FOUND:
+        return None
+    return " ".join(response.text.split())[:_SNIPPET_CHARS]
+
+
 @dataclass(slots=True)
 class HttpResources:
     """Objects shared across the lookups of one client; tests replace transports and time."""
@@ -177,6 +192,7 @@ class _Exchange:
     cache: str
     fetchers: list[str] = field(default_factory=list)
     attempts: int = 0
+    route: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +255,7 @@ class HttpClient:
             max_bytes=self._settings.max_response_bytes,
             transport=resources.transport,
             proxy=self._proxy,
+            bypass=self._settings.proxy_bypass,
         )
 
         self._steps = (
@@ -346,14 +363,19 @@ class HttpClient:
             "attempts": exchange.attempts,
             "duration_ms": round((time.monotonic() - started) * 1000),
         }
+        if exchange.route is not None:
+            fields["route"] = exchange.route
         if response is not None:
             fields |= {
                 "status": response.status,
                 "final_url": response.url,
                 "content_type": response.headers.get("content-type"),
+                "server": response.headers.get("server"),
                 "bytes": len(response.content),
                 "sha256": hashlib.sha256(response.content).hexdigest(),
             }
+            if (snippet := _refusal_snippet(response)) is not None:
+                fields["snippet"] = snippet
         if error is not None:
             fields["error"] = {"type": type(error).__name__, "message": str(error)}
         trace(logger, TraceEvent.HTTP_REQUEST, **fields)
@@ -412,6 +434,15 @@ class HttpClient:
             raise RateLimitedError("too many requests", url=response.url)
         raise SourceError(f"HTTP {response.status}", url=response.url)
 
+    def _route_of(self, request: Request) -> str:
+        """Name the route of one request: a host on the bypass list skips the proxy."""
+        if self._route not in {DIRECT, _ENVIRONMENT_ROUTE} and bypassed(
+            urlsplit(request.url).hostname or "",
+            self._settings.proxy_bypass,
+        ):
+            return DIRECT
+        return self._route
+
     def _fetcher(self, step: Escalation) -> Fetcher:
         if step is Escalation.HTTPX:
             return self._plain
@@ -464,7 +495,8 @@ class HttpClient:
                 continue
             label = self._label(step)
             tried.append(label)
-            if (problem := self._problem(response, safe_url, label)) is None:
+            problem = self._problem(response, safe_url, label, self._route_of(request))
+            if problem is None:
                 self._level = level
                 return response
             reason, challenge = problem
@@ -479,7 +511,13 @@ class HttpClient:
         detail = challenge_reason or reason
         raise failure_type(f"{detail} (tried {', '.join(tried)}{unavailable})", url=safe_url)
 
-    def _problem(self, response: Response, safe_url: str, label: str) -> tuple[str, bool] | None:
+    def _problem(
+        self,
+        response: Response,
+        safe_url: str,
+        label: str,
+        route_name: str,
+    ) -> tuple[str, bool] | None:
         """Return why a page is unusable and whether it is a challenge, or None when usable."""
         if challenge := detect_challenge(response.status, response.headers, response.content):
             trace(
@@ -488,6 +526,7 @@ class HttpClient:
                 url=safe_url,
                 challenge=challenge,
                 fetcher=label,
+                route=route_name,
             )
             return challenge, True
         if (
@@ -514,6 +553,11 @@ class HttpClient:
         return detect_challenge(response.status, response.headers, response.content) is None
 
     async def _fetch_once(self, step: Escalation, request: Request) -> Response:
+        if step is Escalation.IMPERSONATE:
+            # curl_cffi brings the browser headers of its TLS profile; only the adapter's
+            # own, such as a source's User-Agent setting, are added to the caller's.
+            headers = (*self.spec.headers.items(), *request.headers)
+            return await self._fetcher(step).fetch(replace(request, headers=headers))
         if step not in BROWSER_STEPS:
             return await self._fetcher(step).fetch(request)
         sessions = self._resources.sessions
@@ -543,6 +587,7 @@ class HttpClient:
             return await self._fetch_once(step, request)
         finally:
             exchange.fetchers.append(self._label(step))
+            exchange.route = self._route_of(request)
 
     async def _attempt(
         self,

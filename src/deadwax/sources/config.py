@@ -231,8 +231,8 @@ class HttpSettings(_Model):
     proxy_bypass: Hosts = Field(
         default=(),
         description=(
-            "Hosts that Patchright and Nodriver connect to without the proxy, given as a JSON "
-            "array; a leading '.' adds the subdomains. No effect on httpx and curl_cffi"
+            "Hosts that every transport connects to without an explicit proxy, given as a "
+            "JSON array; a leading '.' adds the subdomains"
         ),
     )
 

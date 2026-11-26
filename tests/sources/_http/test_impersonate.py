@@ -84,7 +84,7 @@ async def test_impersonated_request(sessions: list[FakeSession]) -> None:
         (
             "GET",
             "https://www.discogs.com/release/1",
-            {"params": [("a", "1")], "headers": {"x": "y"}, "content": None},
+            {"params": [("a", "1")], "headers": {"x": "y"}, "content": None, "proxies": None},
         ),
     ]
     assert response.text == "<html>page</html>"
@@ -103,12 +103,38 @@ async def test_failures_and_size_limit(sessions: list[FakeSession]) -> None:
 
 
 def test_client_factory_uses_http_settings(sessions: list[FakeSession]) -> None:
-    fetcher = client_module._impersonate(HttpSettings(timeout=9), "http://proxy.example:8080")
+    settings = HttpSettings(timeout=9, proxy_bypass=("example.com",))
+    fetcher = client_module._impersonate(settings, "http://proxy.example:8080")
 
     assert fetcher.name == "impersonate"
     assert sessions[0].kwargs["timeout"] == 9
     assert sessions[0].kwargs["proxy"] == "http://proxy.example:8080"
     assert sessions[0].kwargs["trust_env"] is False
+    assert isinstance(fetcher, ImpersonateFetcher)
+    assert fetcher._bypass == ("example.com",)
+
+
+@pytest.mark.parametrize(
+    ("proxy", "url", "proxies"),
+    [
+        ("http://proxy.example:8080", "https://example.com/a", {}),
+        ("http://proxy.example:8080", "https://example.org/a", None),
+        ("direct", "https://example.com/a", None),
+        (None, "https://example.com/a", None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_bypassed_host_replaces_the_session_proxy(
+    sessions: list[FakeSession],
+    proxy: str | None,
+    url: str,
+    proxies: dict[str, str] | None,
+) -> None:
+    fetcher = ImpersonateFetcher(timeout=5, max_bytes=100, proxy=proxy, bypass=("example.com",))
+
+    await fetcher.fetch(Request("GET", url))
+
+    assert sessions[0].calls[0][2]["proxies"] == proxies
 
 
 def test_direct_ignores_the_environment_proxy(sessions: list[FakeSession]) -> None:

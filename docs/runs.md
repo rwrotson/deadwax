@@ -52,8 +52,8 @@ Each event line holds `event`, `level`, `logger`, `timestamp`, `run_id`, and the
 | `run.start`, `run.settings`, `query.parsed` | arguments, version, platform; settings; the parsed query |
 | `lookup.selected`, `lookup.resolver`, `lookup.kind_adopted` | ready, skipped (with reasons), unsupported (no lookup of the query's kind), and unselected sources; the URL resolver; the kind it found |
 | `pass.start` | sources of the pass, the record kind it dispatches on, the sources without a lookup of that kind, and the context it starts from |
-| `http.request` | method, URL, status, cache `hit`/`miss`/`blocked`/`off`, transports, attempts, duration, size, SHA-256, error |
-| `http.retry`, `http.challenge`, `http.step_dropped`, `http.step_failed` | retries with their cause and delay; bot challenges; unavailable transports; transports that failed to start |
+| `http.request` | method, URL, status, cache `hit`/`miss`/`blocked`/`off`, transports, route of the last transport (`environment`, `direct`, or the proxy without credentials; absent when no transport ran), attempts, duration, size, SHA-256, the `Server` header, error; for a refusal other than 404 and not a known challenge, `snippet`: the first 160 characters of the body |
+| `http.retry`, `http.challenge`, `http.step_dropped`, `http.step_failed` | retries with their cause and delay; bot challenges with the transport and route; unavailable transports; transports that failed to start |
 | `http.headed_fallback`, `http.page_incomplete` | a challenge retried in a visible browser; a page without its required state |
 | `match.compare` | reference and candidate (artist, title, kind, version; for an artist or label: name, kind, ids), scores (`artist_score` and `title_score`, or `name_score`), verdict, failed checks (`artist`, `title`, `kind`; `name`, `ids`) |
 | `search.pick`, `search.ranked` | search hits with their verdicts and the one picked |

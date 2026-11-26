@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import random
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -806,3 +807,102 @@ async def test_transport_failures_are_traced_as_errors(traced: Traced) -> None:
     [request] = traced("http.request")
     assert "status" not in request
     assert request["error"] == {"type": "TransportError", "message": "ConnectError: refused"}
+
+
+@pytest.mark.asyncio
+async def test_impersonate_adds_only_the_adapter_headers() -> None:
+    setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]))
+    impersonate = FakeFetcher("impersonate", [page()])
+    setup.fetchers = {Escalation.IMPERSONATE: impersonate}
+
+    async with setup.client(Profile.BROWSER, escalation=Escalation.IMPERSONATE) as client:
+        await client.get(URL, headers={"x-source": "call", "accept": "text/html"})
+
+    [request] = impersonate.requests
+    assert dict(request.headers) == {"x-source": "call", "accept": "text/html"}
+    assert request.headers[0] == ("x-source", "test")
+    assert "user-agent" not in dict(request.headers)
+
+
+@pytest.mark.parametrize(
+    ("proxy", "bypass", "expected"),
+    [
+        (None, ("api.example.org",), "environment"),
+        ("direct", (), "direct"),
+        ("http://user:secret@proxy.example:8080", (), "http://proxy.example:8080"),
+        ("http://proxy.example:8080", ("api.example.org",), "direct"),
+        ("http://proxy.example:8080", (".example.org",), "direct"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_requests_and_challenges_name_their_route(
+    traced: Traced,
+    proxy: str | None,
+    bypass: tuple[str, ...],
+    expected: str,
+) -> None:
+    setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]), proxy=proxy)
+    setup.fetchers = {Escalation.IMPERSONATE: FakeFetcher("impersonate", [page()])}
+    setup.http = {"proxy_bypass": bypass}
+
+    async with setup.client(Profile.BROWSER, escalation=Escalation.IMPERSONATE) as client:
+        await client.get(URL)
+
+    [challenge] = traced("http.challenge")
+    [request] = traced("http.request")
+    assert challenge["route"] == request["route"] == expected
+
+
+@pytest.mark.asyncio
+async def test_a_cache_hit_names_no_route(tmp_path: Path, traced: Traced) -> None:
+    setup = Setup(Server([httpx.Response(200, text="ok")]))
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite")
+
+    async with setup.client() as client:
+        await client.get(URL)
+        await client.get(URL)
+    setup.cache.close()
+
+    miss, hit = traced("http.request")
+    assert miss["route"] == "environment"
+    assert "route" not in hit
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_without_a_known_marker_is_traced_with_its_start(
+    traced: Traced,
+) -> None:
+    body = b"<html><head><title>403 Forbidden</title></head>\n\n<body>" + b"x" * 300
+    setup = Setup(Server([httpx.Response(403, content=body, headers={"Server": "awselb/2.0"})]))
+
+    async with setup.client() as client:
+        with pytest.raises(SourceError, match="HTTP 403"):
+            await client.get(URL)
+
+    [request] = traced("http.request")
+    assert request["server"] == "awselb/2.0"
+    snippet = request["snippet"]
+    assert isinstance(snippet, str)
+    assert snippet.startswith("<html><head><title>403 Forbidden</title></head> <body>xxx")
+    assert len(snippet) == 160
+
+
+@pytest.mark.parametrize(
+    ("status", "content"),
+    [(200, b"<html>ok</html>"), (404, b"missing"), (503, CHALLENGE)],
+)
+@pytest.mark.asyncio
+async def test_other_answers_carry_no_snippet(
+    traced: Traced,
+    status: int,
+    content: bytes,
+) -> None:
+    setup = Setup(Server([httpx.Response(status, content=content)]), retries=0)
+
+    async with setup.client() as client:
+        with contextlib.suppress(SourceError):
+            await client.get(URL)
+
+    [request] = traced("http.request")
+    assert request.get("server") is None
+    assert "snippet" not in request

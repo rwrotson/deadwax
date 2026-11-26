@@ -7,6 +7,7 @@ from deadwax.sources._http import (
     Response,
     ResponseTooLargeError,
     TransportError,
+    plain,
 )
 
 
@@ -110,3 +111,59 @@ async def test_httpx_fetcher_uses_a_proxy_url_or_none() -> None:
     assert environment._client.trust_env
     for fetcher in (proxied, direct, environment):
         await fetcher.aclose()
+
+
+@pytest.mark.asyncio
+async def test_httpx_fetcher_sends_bypassed_hosts_directly() -> None:
+    seen: list[tuple[str, str]] = []
+
+    def answer(route_name: str) -> httpx.MockTransport:
+        def handle(request: httpx.Request) -> httpx.Response:
+            seen.append((route_name, request.url.host))
+            if request.url.path == "/moved":
+                return httpx.Response(302, headers={"location": "https://other.example/"})
+            return httpx.Response(200)
+
+        return httpx.MockTransport(handle)
+
+    transport = plain._BypassTransport(answer("proxy"), answer("direct"), ("example.com",))
+    fetcher = HttpxFetcher(headers={}, timeout=1, max_bytes=3, transport=transport)
+
+    await fetcher.fetch(Request("GET", "https://example.com/"))
+    await fetcher.fetch(Request("GET", "https://example.com/moved"))
+    await fetcher.aclose()
+
+    assert seen == [
+        ("direct", "example.com"),
+        ("direct", "example.com"),
+        ("proxy", "other.example"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("proxy", "bypass", "routed"),
+    [
+        ("http://proxy.example:8080", ("example.com",), True),
+        ("http://proxy.example:8080", (), False),
+        ("direct", ("example.com",), False),
+        (None, ("example.com",), False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_the_bypass_list_applies_to_an_explicit_proxy(
+    proxy: str | None,
+    bypass: tuple[str, ...],
+    routed: bool,
+) -> None:
+    fetcher = HttpxFetcher(headers={}, timeout=1, max_bytes=3, proxy=proxy, bypass=bypass)
+
+    assert isinstance(fetcher._client._transport, plain._BypassTransport) is routed
+    if routed:
+        assert not any(fetcher._client._mounts.values())
+    await fetcher.aclose()
+
+
+def test_a_given_transport_is_kept_with_a_bypass_list() -> None:
+    transport = httpx.MockTransport(handler)
+
+    assert plain._transport("http://proxy.example:8080", ("a",), transport) is transport
