@@ -149,6 +149,57 @@ def test_shared_settings_have_the_library_defaults() -> None:
         assert getattr(settings, name) == getattr(LookupConfig(), name)
 
 
+@pytest.mark.parametrize(
+    ("variable", "value", "name", "expected"),
+    [
+        ("PATCHRIGHT_SANDBOX", "false", "patchright_sandbox", False),
+        ("BROWSER_WINDOW_SIZE", "1280x720", "browser_window_size", "1280x720"),
+        (
+            "BROWSER_ARGS",
+            '["--disable-features=Translate", "--lang=en-US"]',
+            "browser_args",
+            ("--disable-features=Translate", "--lang=en-US"),
+        ),
+        (
+            "PROXY_BYPASS",
+            '["musicbrainz.org", ".Example.ORG"]',
+            "proxy_bypass",
+            ("musicbrainz.org", ".example.org"),
+        ),
+    ],
+)
+def test_browser_launch_settings_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    value: str,
+    name: str,
+    expected: object,
+) -> None:
+    monkeypatch.setenv(f"DEADWAX_HTTP__{variable}", value)
+
+    assert getattr(load_settings().http, name) == expected
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("PATCHRIGHT_SANDBOX", "maybe"),
+        ("BROWSER_WINDOW_SIZE", "1440"),
+        ("BROWSER_ARGS", '["en-US"]'),
+        ("PROXY_BYPASS", '["http://musicbrainz.org"]'),
+    ],
+)
+def test_invalid_browser_launch_settings_are_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    value: str,
+) -> None:
+    monkeypatch.setenv(f"DEADWAX_HTTP__{variable}", value)
+
+    with pytest.raises(ValidationError):
+        load_settings()
+
+
 def test_source_section_override_keeps_source_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEADWAX_SOURCES__BOOMKAT__ENABLED", "false")
 

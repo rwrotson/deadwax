@@ -204,3 +204,29 @@ def test_browser_profiles_must_be_distinct(tmp_path: Path) -> None:
             patchright_profile_dir=tmp_path / "profile",
             nodriver_profile_dir=tmp_path / "profile",
         )
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("browser_window_size", "1440x0"),
+        ("browser_args", ["--lang=en-US", "en-US"]),
+        ("proxy_bypass", ["musicbrainz.org", "a.example,b.example"]),
+        ("proxy_bypass", "musicbrainz.org/"),
+    ],
+)
+def test_launch_settings_reject_what_the_browsers_cannot_read(name: str, value: object) -> None:
+    with pytest.raises(ValidationError):
+        HttpSettings.model_validate({name: value})
+
+
+def test_proxy_bypass_keeps_host_names_in_lower_case() -> None:
+    hosts = ("musicbrainz.org", "*.Example.ORG", "127.0.0.1", "::1", "<local>")
+
+    assert HttpSettings(proxy_bypass=hosts).proxy_bypass == (
+        "musicbrainz.org",
+        "*.example.org",
+        "127.0.0.1",
+        "::1",
+        "<local>",
+    )

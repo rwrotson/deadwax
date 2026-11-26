@@ -114,6 +114,7 @@ class Setup:
     profile_dir: Path | None = None
     headed_fallback: bool = False
     resources: HttpResources | None = None
+    http: dict[str, object] = field(default_factory=dict)
 
     def client(
         self,
@@ -147,17 +148,18 @@ class Setup:
             now=lambda: NOW,
             rng=random.Random(0),  # noqa: S311 -- seeded test jitter
         )
+        http = HttpSettings(
+            retries=self.retries,
+            escalation=(Escalation.IMPERSONATE, Escalation.BROWSER, Escalation.NODRIVER)
+            if escalation is None
+            else (escalation,),
+            contact="https://c",
+            headed_fallback=self.headed_fallback,
+            headed_challenge_wait=42,
+            patchright_profile_dir=self.profile_dir,
+        ).model_copy(update=self.http)
         config = LookupConfig(
-            http=HttpSettings(
-                retries=self.retries,
-                escalation=(Escalation.IMPERSONATE, Escalation.BROWSER, Escalation.NODRIVER)
-                if escalation is None
-                else (escalation,),
-                contact="https://c",
-                headed_fallback=self.headed_fallback,
-                headed_challenge_wait=42,
-                patchright_profile_dir=self.profile_dir,
-            ),
+            http=http,
             cache=CacheSettings(blocked_ttl=self.blocked_ttl),
             sources=PerSourceSettings(
                 lastfm=LastfmSettings(proxy=SecretStr(self.proxy) if self.proxy else None),
@@ -606,6 +608,25 @@ async def test_a_block_on_another_route_is_not_reused(tmp_path: Path) -> None:
         with pytest.raises(BlockedError, match=r"\(tried httpx\)$"):
             await client.get(URL)
         with pytest.raises(BlockedError, match=r"\(cached\)$"):
+            await client.get(URL)
+    setup.cache.close()
+
+    assert len(setup.server.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_block_cached_under_other_launch_settings_is_not_reused(tmp_path: Path) -> None:
+    setup = Setup(Server([httpx.Response(403, headers={"cf-mitigated": "challenge"})]))
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite", clock=setup.time.clock)
+    setup.fetchers = {Escalation.BROWSER: FakeFetcher("browser", [page(403, CHALLENGE)])}
+    setup.http = {"browser_args": ("--disable-features=Translate",)}
+
+    async with setup.client(Profile.BROWSER, escalation=Escalation.BROWSER) as client:
+        with pytest.raises(BlockedError, match=r"\(tried httpx, browser\)$"):
+            await client.get(URL)
+    setup.http["browser_window_size"] = "1280x720"
+    async with setup.client(Profile.BROWSER, escalation=Escalation.BROWSER) as client:
+        with pytest.raises(BlockedError, match=r"\(tried httpx, browser\)$"):
             await client.get(URL)
     setup.cache.close()
 

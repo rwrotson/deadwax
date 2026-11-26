@@ -116,6 +116,19 @@ async def test_each_proxy_gets_its_own_browser() -> None:
 
 
 @pytest.mark.asyncio
+async def test_launch_settings_get_their_own_browser() -> None:
+    sessions = BrowserSessions()
+    factory = Factory()
+    other = HttpSettings(browser_window_size="1280x720")
+
+    await borrow(sessions, factory)
+    async with sessions.use(Escalation.BROWSER, factory, other, None, headed=False):
+        pass
+
+    assert len(factory.opened) == 2
+
+
+@pytest.mark.asyncio
 async def test_a_failing_launch_does_not_hold_the_session() -> None:
     sessions = BrowserSessions()
     factory = Factory(error=ConfigurationError("missing"))

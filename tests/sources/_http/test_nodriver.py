@@ -8,7 +8,9 @@ from types import SimpleNamespace
 import pytest
 
 from deadwax.core import ConfigurationError
+from deadwax.sources import HttpSettings
 from deadwax.sources._http import NodriverFetcher, Request, TransportError
+from deadwax.sources._http import client as client_module
 from deadwax.sources._http import nodriver as nodriver_module
 
 
@@ -137,7 +139,14 @@ async def test_fetch_navigates_tab_without_browser_reference(scenario: Scenario)
     assert response.headers == {"content-type": "text/html"}
     assert response.text == "<html>ready</html>"
     assert scenario.launched == [
-        {"headless": True, "browser_args": ["--proxy-server=http://proxy.test:8080"]},
+        {
+            "headless": True,
+            "browser_args": [
+                "--proxy-server=http://proxy.test:8080",
+                "--window-size=1440,900",
+                "--screen-info={1440x900}",
+            ],
+        },
     ]
     assert scenario.tab.closed
     assert scenario.browser is not None
@@ -193,11 +202,46 @@ async def test_explicit_browser_and_sandbox_settings(scenario: Scenario) -> None
     assert scenario.launched == [
         {
             "headless": True,
-            "browser_args": [],
+            "browser_args": ["--window-size=1440,900", "--screen-info={1440x900}"],
             "browser_executable_path": "/custom/chrome",
             "sandbox": False,
         },
     ]
+
+
+@pytest.mark.asyncio
+async def test_launch_settings_reach_chrome(scenario: Scenario) -> None:
+    settings = HttpSettings(
+        browser_window_size="1280x720",
+        browser_args=("--disable-features=Translate", "--lang=en-US"),
+        proxy_bypass=("a.example",),
+    )
+    fetcher = client_module._nodriver(settings, "http://proxy.test:8080")
+
+    await fetcher.fetch(Request("GET", "https://example.test/page"))
+
+    assert scenario.launched == [
+        {
+            "headless": True,
+            "browser_args": [
+                "--proxy-server=http://proxy.test:8080",
+                "--proxy-bypass-list=a.example",
+                "--window-size=1280,720",
+                "--screen-info={1280x720}",
+                "--disable-features=Translate",
+                "--lang=en-US",
+            ],
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_visible_window_has_no_virtual_screen(scenario: Scenario) -> None:
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100, headless=False)
+
+    await fetcher.fetch(Request("GET", "https://example.test/page"))
+
+    assert scenario.launched[0]["browser_args"] == ["--window-size=1440,900"]
 
 
 @pytest.mark.asyncio

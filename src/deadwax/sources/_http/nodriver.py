@@ -1,13 +1,14 @@
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from pathlib import Path
 from typing import Protocol, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from deadwax.core import ConfigurationError, SourceError, pause_adapter_timeout
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
+from deadwax.sources._http.launch import window_args
 from deadwax.sources._http.messages import (
     Request,
     Response,
@@ -70,7 +71,7 @@ _POLL_SECONDS = 0.25
 logger = logging.getLogger(__name__)
 
 
-def _proxy_args(proxy: str | None) -> list[str]:
+def _proxy_args(proxy: str | None, bypass: Collection[str] = ()) -> list[str]:
     if proxy == DIRECT:
         return ["--no-proxy-server"]
     if proxy is None:
@@ -79,7 +80,10 @@ def _proxy_args(proxy: str | None) -> list[str]:
     if parts.username is not None:
         raise ConfigurationError("Nodriver does not support an authenticated HTTP proxy")
     server = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
-    return [f"--proxy-server={server}"]
+    args = [f"--proxy-server={server}"]
+    if bypass:
+        args.append(f"--proxy-bypass-list={';'.join(bypass)}")
+    return args
 
 
 def _chrome_error_page(content: bytes) -> bool:
@@ -149,6 +153,9 @@ class NodriverFetcher:
         challenge_wait: float = 5.0,
         manual_challenge_wait: float = 60.0,
         profile_dir: Path | None = None,
+        window_size: str = "1440x900",
+        args: Collection[str] = (),
+        bypass: Collection[str] = (),
     ) -> None:
         try:
             _module()
@@ -157,12 +164,15 @@ class NodriverFetcher:
         self._timeout = timeout
         self._max_bytes = max_bytes
         self._proxy = proxy
+        self._bypass = tuple(bypass)
         self._headless = headless
         self._browser_path = browser_path
         self._sandbox = sandbox
         self._challenge_wait = challenge_wait
         self._manual_challenge_wait = manual_challenge_wait
         self._profile_dir = profile_dir
+        self._window_size = window_size
+        self._args = tuple(args)
         self._browser: _Browser | None = None
         self._opening = asyncio.Lock()
 
@@ -182,7 +192,11 @@ class NodriverFetcher:
         module = _module()
 
         if self._browser is None:
-            args = _proxy_args(self._proxy)
+            args = [
+                *_proxy_args(self._proxy, self._bypass),
+                *window_args(self._window_size, headless=self._headless),
+                *self._args,
+            ]
             try:
                 start = cast(Callable[..., Awaitable[_Browser]], vars(module)["start"])
                 options: dict[str, object] = {"headless": self._headless, "browser_args": args}

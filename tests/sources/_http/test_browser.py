@@ -1,18 +1,20 @@
 import asyncio
 import logging
 import sys
+import tempfile
 import types
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import ANY
 
 import pytest
 
 from deadwax.core import ConfigurationError, SourceError
 from deadwax.sources import HttpSettings
 from deadwax.sources._http import (
-    CHROME,
     BrowserFetcher,
     Request,
     ResponseTooLargeError,
@@ -42,7 +44,6 @@ class Scenario:
     ready_states: list[str] = field(default_factory=list)
     never_idle: bool = False
     launches: list[dict[str, object]] = field(default_factory=list)
-    contexts: list[dict[str, object]] = field(default_factory=list)
     pages: list[FakePage] = field(default_factory=list)
     closed: list[str] = field(default_factory=list)
     fronts: list[FakePage] = field(default_factory=list)
@@ -139,30 +140,14 @@ class FakeContext:
 
 
 @dataclass
-class FakeBrowser:
-    scenario: Scenario
-
-    async def new_context(self, **kwargs: object) -> FakeContext:
-        self.scenario.contexts.append(kwargs)
-        return FakeContext(self.scenario)
-
-    async def close(self) -> None:
-        self.scenario.closed.append("browser")
-
-
-@dataclass
 class FakeChromium:
     scenario: Scenario
 
-    async def launch(self, **options: object) -> FakeBrowser:
+    async def launch_persistent_context(self, **options: object) -> FakeContext:
         await asyncio.sleep(0)
         self.scenario.launches.append(options)
         if self.scenario.launch_fails:
             raise FakeError(self.scenario.launch_error)
-        return FakeBrowser(self.scenario)
-
-    async def launch_persistent_context(self, **options: object) -> FakeContext:
-        self.scenario.launches.append(options)
         return FakeContext(self.scenario)
 
 
@@ -179,8 +164,14 @@ class FakePlaywright:
 
 
 @pytest.fixture
-def scenario(monkeypatch: pytest.MonkeyPatch) -> Scenario:
+def scenario(monkeypatch: pytest.MonkeyPatch) -> Iterator[Scenario]:
     state = Scenario()
+    profiles: list[tempfile.TemporaryDirectory[str]] = []
+
+    def tracked_directory(prefix: str) -> tempfile.TemporaryDirectory[str]:
+        directory = tempfile.TemporaryDirectory(prefix=prefix)
+        profiles.append(directory)
+        return directory
 
     class Manager:
         async def start(self) -> FakePlaywright:
@@ -191,15 +182,37 @@ def scenario(monkeypatch: pytest.MonkeyPatch) -> Scenario:
     api.async_playwright = Manager  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "patchright", types.ModuleType("patchright"))
     monkeypatch.setitem(sys.modules, "patchright.async_api", api)
-    return state
+
+    # A browser the test does not close must not leave a profile that warns when collected.
+    monkeypatch.setattr(
+        browser_module,
+        "tempfile",
+        SimpleNamespace(TemporaryDirectory=tracked_directory),
+    )
+    yield state
+    for directory in profiles:
+        directory.cleanup()
 
 
 CHALLENGE = "<html><title>Just a moment...</title></html>"
 PAGE = Request("GET", "https://www.discogs.com/release/1-reviews", (("page", "2"),))
 
 
+def launch(**changes: object) -> dict[str, object]:
+    """Return the launch options of a headless temporary profile, with `changes` applied."""
+    options: dict[str, object] = {
+        "user_data_dir": ANY,
+        "channel": "chromium",
+        "headless": True,
+        "no_viewport": True,
+        "args": ["--window-size=1440,900", "--screen-info={1440x900}"],
+        "chromium_sandbox": True,
+    }
+    return options | changes
+
+
 @pytest.mark.asyncio
-async def test_page_status_is_the_last_main_navigation(scenario: Scenario) -> None:
+async def test_page_keeps_the_browser_own_identity(scenario: Scenario) -> None:
     fetcher = BrowserFetcher(timeout=5, max_bytes=100)
 
     first = await fetcher.fetch(PAGE)
@@ -212,11 +225,9 @@ async def test_page_status_is_the_last_main_navigation(scenario: Scenario) -> No
     assert first.url == "https://www.discogs.com/release/1-reviews?page=2"
     assert first.text == "<html>page</html>"
     assert first.headers["x-status"] == "200"
-    assert len(scenario.contexts) == 1
-    assert scenario.contexts[0]["user_agent"] == CHROME.user_agent
-    assert scenario.contexts[0]["extra_http_headers"] == {"accept-language": "en-US,en;q=0.9"}
+    assert scenario.launches == [launch()]
     assert all(page.closed for page in scenario.pages)
-    assert scenario.closed == ["context", "browser", "playwright"]
+    assert scenario.closed == ["context", "playwright"]
 
 
 @pytest.mark.asyncio
@@ -264,7 +275,10 @@ async def test_missing_chromium_is_a_configuration_error(scenario: Scenario) -> 
     with pytest.raises(ConfigurationError, match="patchright install chromium"):
         await fetcher.fetch(PAGE)
 
+    profile = scenario.launches[0]["user_data_dir"]
     assert scenario.closed == ["playwright"]
+    assert isinstance(profile, str)
+    assert not await asyncio.to_thread(Path(profile).exists)
 
 
 def test_missing_extra_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -275,50 +289,79 @@ def test_missing_extra_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_chromium_is_launched_with_the_proxy(scenario: Scenario) -> None:
-    fetcher = client_module._browser(HttpSettings(), "http://proxy.example:8080")
+async def test_chromium_is_launched_with_the_proxy_and_its_bypass_list(
+    scenario: Scenario,
+) -> None:
+    settings = HttpSettings(proxy_bypass=("a.example", ".b.example"))
+    fetcher = client_module._browser(settings, "http://proxy.example:8080")
 
     await fetcher.fetch(PAGE)
     await fetcher.aclose()
 
     assert scenario.launches == [
-        {"headless": True, "proxy": {"server": "http://proxy.example:8080"}},
+        launch(
+            proxy={
+                "server": "http://proxy.example:8080",
+                "bypass": "a.example,.b.example",
+            },
+        ),
     ]
 
 
 @pytest.mark.asyncio
-async def test_chrome_uses_a_temporary_profile_without_identity_overrides(
+async def test_switches_window_size_and_sandbox_reach_the_browser(scenario: Scenario) -> None:
+    settings = HttpSettings(
+        patchright_sandbox=False,
+        browser_window_size="1280x720",
+        browser_args=("--disable-features=Translate", "--lang=en-US"),
+    )
+    fetcher = client_module._browser(settings, None)
+
+    await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    assert scenario.launches == [
+        launch(
+            chromium_sandbox=False,
+            args=[
+                "--window-size=1280,720",
+                "--screen-info={1280x720}",
+                "--disable-features=Translate",
+                "--lang=en-US",
+            ],
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("channel", ["chromium", "chrome"])
+async def test_a_temporary_profile_is_removed_after_the_lookup(
     scenario: Scenario,
+    channel: str,
 ) -> None:
-    fetcher = BrowserFetcher(timeout=5, max_bytes=100, headless=False, channel="chrome")
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, channel=channel, headless=False)
 
     await fetcher.fetch(PAGE)
     profile = scenario.launches[0]["user_data_dir"]
     await fetcher.aclose()
 
-    assert scenario.launches[0]["channel"] == "chrome"
-    assert scenario.launches[0]["headless"] is False
-    assert scenario.launches[0]["no_viewport"] is True
-    assert scenario.contexts == []
+    assert scenario.launches == [
+        launch(channel=channel, headless=False, args=["--window-size=1440,900"]),
+    ]
     assert scenario.closed == ["context", "playwright"]
     assert isinstance(profile, str)
     assert not await asyncio.to_thread(Path(profile).exists)
 
 
 @pytest.mark.asyncio
-async def test_chrome_retains_an_explicit_profile(scenario: Scenario, tmp_path: Path) -> None:
+async def test_an_explicit_profile_is_kept(scenario: Scenario, tmp_path: Path) -> None:
     profile = tmp_path / "browser-profile"
-    fetcher = BrowserFetcher(
-        timeout=5,
-        max_bytes=100,
-        channel="chrome",
-        profile_dir=profile,
-    )
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, profile_dir=profile)
 
     await fetcher.fetch(PAGE)
     await fetcher.aclose()
 
-    assert scenario.launches[0]["user_data_dir"] == str(profile)
+    assert scenario.launches == [launch(user_data_dir=str(profile))]
     assert fetcher._profile is None
 
 
@@ -370,19 +413,31 @@ async def test_browser_returns_incomplete_page_when_wait_expires(scenario: Scena
 
 
 @pytest.mark.parametrize(
-    ("proxy", "expected"),
+    ("proxy", "bypass", "expected"),
     [
-        (None, {}),
-        ("direct", {"args": ["--no-proxy-server"]}),
-        ("http://proxy.example:8080", {"proxy": {"server": "http://proxy.example:8080"}}),
+        (None, (), {}),
+        (None, ("a.example",), {}),
+        ("direct", (), {"args": ["--no-proxy-server"]}),
+        ("direct", ("a.example",), {"args": ["--no-proxy-server"]}),
+        ("http://proxy.example:8080", (), {"proxy": {"server": "http://proxy.example:8080"}}),
+        (
+            "http://proxy.example:8080",
+            ("a.example", ".b.example"),
+            {"proxy": {"server": "http://proxy.example:8080", "bypass": "a.example,.b.example"}},
+        ),
         (
             "https://us%40r:p%3Ass@[::1]:3128",
+            (),
             {"proxy": {"server": "https://[::1]:3128", "username": "us@r", "password": "p:ss"}},
         ),
     ],
 )
-def test_launch_proxy(proxy: str | None, expected: dict[str, object]) -> None:
-    assert launch_proxy(proxy) == expected
+def test_launch_proxy(
+    proxy: str | None,
+    bypass: tuple[str, ...],
+    expected: dict[str, object],
+) -> None:
+    assert launch_proxy(proxy, bypass) == expected
 
 
 @pytest.mark.asyncio

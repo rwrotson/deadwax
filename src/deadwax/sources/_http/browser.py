@@ -2,23 +2,24 @@ import asyncio
 import contextlib
 import logging
 import tempfile
+from collections.abc import Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 from deadwax.core import ConfigurationError, SourceError, pause_adapter_timeout
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
+from deadwax.sources._http.launch import window_args
 from deadwax.sources._http.messages import (
     Request,
     Response,
     ResponseTooLargeError,
     TransportError,
 )
-from deadwax.sources._http.profiles import CHROME, BrowserIdentity
 from deadwax.sources.config import DIRECT
 
 if TYPE_CHECKING:
-    from patchright.async_api import Browser, BrowserContext, Page, Playwright
+    from patchright.async_api import BrowserContext, Page, Playwright
     from patchright.async_api import Response as PageResponse
 
 MISSING_EXTRA = (
@@ -41,18 +42,20 @@ _MISSING_EXECUTABLE = ("Executable doesn't exist", "is not found at")
 logger = logging.getLogger(__name__)
 
 
-def launch_proxy(proxy: str | None) -> dict[str, Any]:
-    """Chromium launch options for a proxy setting; Chromium ignores proxy variables."""
+def launch_proxy(proxy: str | None, bypass: Collection[str] = ()) -> dict[str, Any]:
+    """Chromium launch options for a proxy setting and the hosts that connect without it."""
     if proxy is None:
         return {}
     if proxy == DIRECT:
         return {"args": ["--no-proxy-server"]}
     parts = urlsplit(proxy)
     server = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
-    options = {"server": server}
+    options: dict[str, Any] = {"server": server}
     if parts.username is not None:
         options["username"] = unquote(parts.username)
         options["password"] = unquote(parts.password or "")
+    if bypass:
+        options["bypass"] = ",".join(bypass)
     return {"proxy": options}
 
 
@@ -70,13 +73,16 @@ class BrowserFetcher:
         *,
         timeout: float,
         max_bytes: int,
-        identity: BrowserIdentity = CHROME,
         proxy: str | None = None,
         headless: bool = True,
         channel: str = "chromium",
+        sandbox: bool = True,
         challenge_wait: float = 5.0,
         manual_challenge_wait: float = 60.0,
         profile_dir: Path | None = None,
+        window_size: str = "1440x900",
+        args: Collection[str] = (),
+        bypass: Collection[str] = (),
     ) -> None:
         try:
             import patchright.async_api  # noqa: F401, PLC0415 -- optional extra (R7)
@@ -84,16 +90,18 @@ class BrowserFetcher:
             raise ConfigurationError(MISSING_EXTRA) from error
         self._timeout_ms = timeout * 1000
         self._max_bytes = max_bytes
-        self._identity = identity
         self._proxy = proxy
         self._headless = headless
         self._channel = channel
+        self._sandbox = sandbox
         self._challenge_wait = challenge_wait
         self._manual_challenge_wait = manual_challenge_wait
         self._profile_dir = profile_dir
+        self._window_size = window_size
+        self._args = tuple(args)
+        self._bypass = tuple(bypass)
         self._profile: tempfile.TemporaryDirectory[str] | None = None
         self._playwright: Playwright | None = None
-        self._browser: Browser | None = None
         self._context: BrowserContext | None = None
         self._opening = asyncio.Lock()
 
@@ -113,41 +121,32 @@ class BrowserFetcher:
         from patchright.async_api import Error, async_playwright  # noqa: PLC0415 -- optional (R7)
 
         if self._context is None:
+            profile_dir = self._profile_dir
+            if profile_dir is None:
+                temporary_profile = tempfile.TemporaryDirectory(prefix="deadwax-patchright-")
+                self._profile = temporary_profile
+                profile_dir = Path(temporary_profile.name)
             self._playwright = await async_playwright().start()
             try:
-                if self._channel == "chrome" or self._profile_dir is not None:
-                    if self._profile_dir is None:
-                        temporary_profile = tempfile.TemporaryDirectory(
-                            prefix="deadwax-patchright-",
-                        )
-                        self._profile = temporary_profile
-                        profile_path = temporary_profile.name
-                    else:
-                        profile_path = str(self._profile_dir)
-                    self._context = await self._playwright.chromium.launch_persistent_context(
-                        user_data_dir=profile_path,
-                        channel=self._channel,
-                        headless=self._headless,
-                        no_viewport=True,
-                        **launch_proxy(self._proxy),
-                    )
-                    return self._context
-                self._browser = await self._playwright.chromium.launch(
+                proxy = launch_proxy(self._proxy, self._bypass)
+                self._context = await self._playwright.chromium.launch_persistent_context(
+                    user_data_dir=str(profile_dir),
+                    channel=self._channel,
                     headless=self._headless,
-                    **launch_proxy(self._proxy),
+                    no_viewport=True,
+                    args=[
+                        *window_args(self._window_size, headless=self._headless),
+                        *self._args,
+                        *proxy.pop("args", []),
+                    ],
+                    chromium_sandbox=self._sandbox,
+                    **proxy,
                 )
             except Error as error:
                 await self.aclose()
                 if any(marker in str(error) for marker in _MISSING_EXECUTABLE):
                     raise ConfigurationError(MISSING_BROWSER) from error
                 raise TransportError(f"browser launch failed: {error}") from error
-            accept_language = dict(self._identity.headers).get("accept-language", "en-US")
-            self._context = await self._browser.new_context(
-                user_agent=self._identity.user_agent,
-                locale="en-US",
-                viewport={"width": 1440, "height": 900},
-                extra_http_headers={"accept-language": accept_language},
-            )
         return self._context
 
     async def fetch(self, request: Request) -> Response:
@@ -310,9 +309,6 @@ class BrowserFetcher:
             if self._context is not None:
                 with contextlib.suppress(Error):
                     await self._context.close()
-            if self._browser is not None:
-                with contextlib.suppress(Error):
-                    await self._browser.close()
         finally:
             if self._playwright is not None:
                 with contextlib.suppress(Error):
@@ -320,4 +316,4 @@ class BrowserFetcher:
             if self._profile is not None:
                 self._profile.cleanup()
                 self._profile = None
-            self._context = self._browser = self._playwright = None
+            self._context = self._playwright = None

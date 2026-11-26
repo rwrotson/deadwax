@@ -1,3 +1,4 @@
+import re
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Self
@@ -52,6 +53,32 @@ def _split_names(value: object) -> object:
 
 # Source and group names, given as a sequence or as one comma-separated string.
 type SourceNames = Annotated[tuple[str, ...], BeforeValidator(_split_names)]
+
+# Host of a proxy bypass list: a name or address, with an optional '*.' or '.', or '<local>'.
+_BYPASS_HOST = re.compile(r"^(\*\.)?\.?[a-z0-9.\-:\[\]]+$|^<local>$")
+
+
+def _check_hosts(value: tuple[str, ...]) -> tuple[str, ...]:
+    """Keep the separators that split a bypass list out of the host names."""
+    hosts = tuple(host.strip().lower() for host in value)
+    if any(not _BYPASS_HOST.match(host) for host in hosts):
+        raise ValueError("expected host names such as 'musicbrainz.org' or '.example.org'")
+    return hosts
+
+
+# Hosts of a bypass list, given as a sequence or as a JSON array in the environment.
+type Hosts = Annotated[tuple[str, ...], AfterValidator(_check_hosts)]
+
+
+def _check_switches(value: tuple[str, ...]) -> tuple[str, ...]:
+    """Reject arguments that Chromium would read as a page to open."""
+    if any(not switch.startswith("--") for switch in value):
+        raise ValueError("extra Chromium switches start with '--'")
+    return value
+
+
+# Extra Chromium switches, given as a sequence or as a JSON array in the environment.
+type Switches = Annotated[tuple[str, ...], AfterValidator(_check_switches)]
 
 # Sources selected when a lookup does not specify an explicit list.
 DEFAULT_SOURCES: tuple[str, ...] = (
@@ -135,12 +162,23 @@ class HttpSettings(_Model):
         default=True,
         description="Run Patchright and Nodriver without a visible browser window",
     )
+    browser_window_size: str = Field(
+        default="1440x900",
+        pattern=r"^[1-9]\d*x[1-9]\d*$",
+        description="Window size of Patchright and Nodriver, as WIDTHxHEIGHT",
+    )
+    browser_args: Switches = Field(
+        default=(),
+        description="Extra Chromium switches appended by Patchright and Nodriver; a JSON array",
+    )
     patchright_channel: str = Field(
         default="chromium",
         pattern="^(chromium|chrome)$",
-        description=(
-            "Patchright browser: bundled Chromium or installed Chrome with a temporary profile"
-        ),
+        description="Patchright browser: bundled Chromium (the tested channel) or installed Chrome",
+    )
+    patchright_sandbox: bool = Field(
+        default=True,
+        description="Enable Chrome's sandbox for Patchright; disable only for a trusted browser",
     )
     patchright_profile_dir: Path | None = Field(
         default=None,
@@ -188,6 +226,13 @@ class HttpSettings(_Model):
         description=(
             "Proxy of every source: 'direct' for none, or an http(s):// URL; "
             "unset: HTTP(S)_PROXY, ALL_PROXY and NO_PROXY from the environment"
+        ),
+    )
+    proxy_bypass: Hosts = Field(
+        default=(),
+        description=(
+            "Hosts that Patchright and Nodriver connect to without the proxy, given as a JSON "
+            "array; a leading '.' adds the subdomains. No effect on httpx and curl_cffi"
         ),
     )
 
