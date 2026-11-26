@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from deadwax.core.deadline import adapter_deadline
 from deadwax.sources._http import solve
 from deadwax.sources._http.solve import Point, State, Wait
 
@@ -190,6 +191,25 @@ async def test_without_a_budget_each_wait_starts_now() -> None:
     loop = asyncio.get_running_loop()
 
     assert solve.challenge_deadline(3) >= loop.time() + 2.9
+
+
+@pytest.mark.asyncio
+async def test_a_challenge_wait_ends_before_the_adapter_times_out() -> None:
+    loop = asyncio.get_running_loop()
+    async with adapter_deadline(10):
+        with solve.challenge_budget(20):
+            ends = solve.challenge_deadline(99)
+
+    assert ends <= loop.time() + 10 - solve.ADAPTER_RESERVE_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_a_challenge_wait_shorter_than_the_adapter_time_is_kept() -> None:
+    loop = asyncio.get_running_loop()
+    async with adapter_deadline(60):
+        ends = solve.challenge_deadline(5)
+
+    assert loop.time() + 4.9 <= ends <= loop.time() + 5
 
 
 def test_page_state_is_decoded() -> None:

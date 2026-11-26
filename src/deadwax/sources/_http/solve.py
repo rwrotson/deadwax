@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 from typing import Protocol
 
+from deadwax.core import adapter_time_left
+
 # Seconds between two reads of a page that is not ready yet.
 POLL_SECONDS = 0.25
 
@@ -27,6 +29,10 @@ AFTER_CLICK_SECONDS = 2.0
 # Where the mouse starts, relative to the checkbox it clicks.
 APPROACH_X = -80.0
 APPROACH_Y = 30.0
+
+# A challenge wait ends this long before the adapter times out, so that the transport can return
+# the challenged page and the request can end as blocked rather than as a timeout.
+ADAPTER_RESERVE_SECONDS = 2.0
 
 # The challenge whose checkbox a browser can click.
 CLOUDFLARE = "Cloudflare challenge"
@@ -119,14 +125,19 @@ def challenge_deadline(default: float) -> float:
     """Return the loop time by which a browser stops waiting for a challenge.
 
     A request with a budget starts it with its first wait and leaves the rest to its later
-    transports; another one waits `default` seconds from now.
+    transports; another one waits `default` seconds from now. Inside an adapter the wait ends
+    `ADAPTER_RESERVE_SECONDS` before the adapter's timeout.
     """
     now = asyncio.get_running_loop().time()
     if (budget := _budget.get()) is None:
-        return now + default
-    if budget.ends is None:
-        budget.ends = now + budget.seconds
-    return budget.ends
+        ends = now + default
+    else:
+        if budget.ends is None:
+            budget.ends = now + budget.seconds
+        ends = budget.ends
+    if (left := adapter_time_left()) is not None:
+        ends = min(ends, now + left - ADAPTER_RESERVE_SECONDS)
+    return ends
 
 
 def decode_state(value: object) -> tuple[bool, int, str, int] | None:

@@ -18,6 +18,7 @@ from deadwax.core import (
     RateLimitedError,
     SourceError,
 )
+from deadwax.core.deadline import adapter_deadline
 from deadwax.sources import (
     CacheSettings,
     Escalation,
@@ -259,6 +260,33 @@ async def test_the_browser_steps_of_a_request_share_one_challenge_wait() -> None
     assert first == nodriver.deadlines[0]
     assert started + 7 <= first < started + 8
     assert nodriver.deadlines[1] > first
+
+
+@pytest.mark.asyncio
+async def test_no_transport_starts_without_time_for_one_page_load() -> None:
+    setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]))
+    setup.http = {"timeout": 15.0}
+    impersonate = FakeFetcher("impersonate", [page(403, CHALLENGE)])
+    browser = FakeFetcher("browser", [page()])
+    setup.fetchers = {Escalation.IMPERSONATE: impersonate, Escalation.BROWSER: browser}
+
+    async with setup.client(Profile.BROWSER) as client, adapter_deadline(10):
+        with pytest.raises(BlockedError, match=r"tried httpx, impersonate; browser skipped: 10 s"):
+            await client.get(URL)
+
+    assert len(impersonate.requests) == 1
+    assert browser.requests == []
+
+
+@pytest.mark.asyncio
+async def test_the_first_transport_of_a_request_runs_however_little_time_is_left() -> None:
+    setup = Setup(Server([httpx.Response(200, content=b"<html>ok</html>")]))
+    setup.http = {"timeout": 15.0}
+
+    async with setup.client(Profile.BROWSER) as client, adapter_deadline(5):
+        response = await client.get(URL)
+
+    assert response.text == "<html>ok</html>"
 
 
 @pytest.mark.asyncio

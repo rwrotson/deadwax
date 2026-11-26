@@ -7,6 +7,7 @@ per client, and prints a Markdown table. Both reach the network; run them by han
 
 import argparse
 import asyncio
+import contextlib
 import json
 import sys
 import time
@@ -20,6 +21,7 @@ import nodriver  # type: ignore[import-untyped]  # optional package lacks py.typ
 
 from deadwax import HttpSettings, LookupConfig
 from deadwax.core import SourceError
+from deadwax.core.deadline import adapter_deadline
 from deadwax.sources import Escalation, build_adapters
 from deadwax.sources._http import (
     BrowserFetcher,
@@ -276,19 +278,33 @@ async def _load(
     spec: ClientSpec,
     settings: ClientSettings,
     resources: HttpResources,
+    adapter_seconds: float | None = None,
 ) -> Cell:
     body = urlencode(target.form).encode() if target.form else None
     started = time.monotonic()
     result, detail = "pass", None
     async with RecordingClient(spec, settings, resources) as client:
         try:
-            await client.request(target.method, target.url, headers=dict(target.headers), body=body)
+            async with (
+                adapter_deadline(adapter_seconds) if adapter_seconds else contextlib.nullcontext()
+            ):
+                await client.request(
+                    target.method,
+                    target.url,
+                    headers=dict(target.headers),
+                    body=body,
+                )
         except SourceError as error:
             result, detail = type(error).__name__, str(error)
+        except TimeoutError:
+            result, detail = (
+                "timeout",
+                f"no answer within the {adapter_seconds:.0f} s adapter timeout",
+            )
         last = client.last
     seconds = time.monotonic() - started
-    if last is None:
-        return Cell("failed", None, None, None, seconds, detail)
+    if last is None or result == "timeout":
+        return Cell("failed" if last is None else result, None, None, None, seconds, detail)
     challenge = detect_challenge(last.status, last.headers, last.content)
     if result != "pass":
         result = "challenge" if challenge else "refused" if not last.ok else "incomplete"
@@ -299,11 +315,14 @@ async def matrix(
     targets: Sequence[Target],
     ladders: Sequence[tuple[Escalation, ...]],
     http: HttpSettings,
+    *,
+    adapter_timeout: bool = False,
 ) -> None:
     """Load every target through each ladder of transports and print one row per pair.
 
     The ladders run one after another, each with resources of its own, so that one
-    browser and one temporary profile are open at a time.
+    browser and one temporary profile are open at a time. With `adapter_timeout`, each
+    target gets a lookup's adapter timeout.
     """
     config = LookupConfig(http=http)
     rows: list[tuple[Target, str, Cell]] = []
@@ -316,7 +335,8 @@ async def matrix(
                 settings = config.client_settings(target.source).model_copy(
                     update={"html_transports": ladder, "http": http},
                 )
-                cell = await _load(target, specs[target.source], settings, resources)
+                timeout = config.adapter_timeout if adapter_timeout else None
+                cell = await _load(target, specs[target.source], settings, resources, timeout)
                 rows.append((target, name, cell))
                 sys.stderr.write(f"{target.source} {name}: {cell.result} {cell.seconds:.1f}s\n")
         finally:
@@ -374,7 +394,7 @@ def _parser() -> argparse.ArgumentParser:
     loaded.add_argument(
         "--ladder",
         action="store_true",
-        help="try the transports in order in one client, as a lookup does",
+        help="try the transports in order in one client, under the adapter timeout, like a lookup",
     )
     loaded.add_argument(
         "--auto-solve",
@@ -434,7 +454,7 @@ async def main() -> None:
         auto_solve=args.auto_solve,
     )
     ladders = [tuple(transports)] if args.ladder else [(transport,) for transport in transports]
-    await matrix(targets, ladders, settings)
+    await matrix(targets, ladders, settings, adapter_timeout=args.ladder)
 
 
 if __name__ == "__main__":

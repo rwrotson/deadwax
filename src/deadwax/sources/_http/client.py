@@ -22,6 +22,7 @@ from deadwax.core import (
     RateLimitedError,
     SourceError,
     TraceEvent,
+    adapter_time_left,
     pause_adapter_timeout,
     trace,
 )
@@ -475,6 +476,27 @@ class HttpClient:
             return f"{step}[{self._mode}]"
         return str(step)
 
+    def _next_step(self, level: int, first: int) -> Escalation | None:
+        """Return the transport at `level`, or None when the ladder ends there.
+
+        A browser after the request's first transport is not started when less adapter time
+        is left than one page load: it would turn a blocked source into a timeout, so the
+        request ends with what it has. Plain clients answer in seconds and always run.
+        """
+        if level >= len(self._steps):
+            return None
+        step = self._steps[level]
+        if level == first or step not in BROWSER_STEPS:
+            return step
+        left = adapter_time_left()
+        if left is None or left >= self._settings.timeout:
+            return step
+        self._unavailable.append(
+            f"{self._label(step)} skipped: {left:.0f} s left of the adapter timeout",
+        )
+        trace(logger, TraceEvent.HTTP_STEP_SKIPPED, step=step, left_s=round(left, 1))
+        return None
+
     def _falls_back(self, step: Escalation, challenge: str) -> bool:
         """Whether a challenge in this headless browser step is retried headed.
 
@@ -492,9 +514,8 @@ class HttpClient:
         reason = ""
         tried: list[str] = []
         challenge_reason: str | None = None
-        level = self._level
-        while level < len(self._steps):
-            step = self._steps[level]
+        level = first = self._level
+        while (step := self._next_step(level, first)) is not None:
             try:
                 response = await self._attempt(step, request, safe_url, exchange)
             except TransportError as error:

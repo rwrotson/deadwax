@@ -33,6 +33,7 @@ class TraceEvent(StrEnum):
     HTTP_SOLVE = "http.solve"
     HTTP_STEP_DROPPED = "http.step_dropped"
     HTTP_STEP_FAILED = "http.step_failed"
+    HTTP_STEP_SKIPPED = "http.step_skipped"
     SEARCH_PICK = "search.pick"
     SEARCH_RANKED = "search.ranked"
     PARSE_UNRECOGNIZED = "parse.unrecognized"
