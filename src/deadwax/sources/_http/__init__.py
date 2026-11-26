@@ -13,7 +13,7 @@ from .client import (
     route_profile,
 )
 from .impersonate import ImpersonateFetcher
-from .messages import Fetcher, Request, Response, ResponseTooLargeError, TransportError
+from .messages import BrowserMode, Fetcher, Request, Response, ResponseTooLargeError, TransportError
 from .nodriver import NodriverFetcher
 from .plain import HttpxFetcher
 from .profiles import (
@@ -38,6 +38,7 @@ __all__ = [
     "BrowserFetcher",
     "BrowserIdentity",
     "BrowserLease",
+    "BrowserMode",
     "BrowserSessions",
     "ClientSpec",
     "Fetcher",

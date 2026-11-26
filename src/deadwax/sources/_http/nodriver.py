@@ -4,19 +4,18 @@ import re
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from pathlib import Path
 from typing import Protocol, cast
-from urllib.parse import urlsplit, urlunsplit
 
 from deadwax.core import ConfigurationError, SourceError, pause_adapter_timeout
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
-from deadwax.sources._http.launch import window_args
+from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, window_args
 from deadwax.sources._http.messages import (
+    BrowserMode,
     Request,
     Response,
     ResponseTooLargeError,
     TransportError,
     lower_headers,
 )
-from deadwax.sources.config import DIRECT
 
 
 class _NavigationResponse(Protocol):
@@ -34,8 +33,13 @@ class _ResponseEvent(Protocol):
     response: _NavigationResponse
 
 
+class _TargetInfo(Protocol):
+    target_id: str
+
+
 class _Tab(Protocol):
     url: str
+    target: _TargetInfo
 
     async def send(self, command: object) -> object: ...
     async def evaluate(self, expression: str, *, return_by_value: bool) -> object: ...
@@ -48,8 +52,11 @@ class _Tab(Protocol):
 
 class _Browser(Protocol):
     _process: asyncio.subprocess.Process | None
+    targets: list[_Tab]
 
     async def get(self, url: str, *, new_tab: bool) -> _Tab: ...
+    async def send(self, command: object) -> object: ...
+    async def update_targets(self) -> None: ...
     async def aclose(self) -> None: ...
     def stop(self) -> None: ...
 
@@ -67,23 +74,21 @@ MISSING_BROWSER = "Chrome for Nodriver is not installed"
 _MIN_HTTP_STATUS = 100
 _MIN_ERROR_STATUS = 400
 _POLL_SECONDS = 0.25
+_ALLOW_ORIGINS = "--remote-allow-origins"
 
 logger = logging.getLogger(__name__)
 
 
-def _proxy_args(proxy: str | None, bypass: Collection[str] = ()) -> list[str]:
-    if proxy == DIRECT:
-        return ["--no-proxy-server"]
-    if proxy is None:
-        return []
-    parts = urlsplit(proxy)
-    if parts.username is not None:
-        raise ConfigurationError("Nodriver does not support an authenticated HTTP proxy")
-    server = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
-    args = [f"--proxy-server={server}"]
-    if bypass:
-        args.append(f"--proxy-bypass-list={';'.join(bypass)}")
-    return args
+def _hidden_config(module: object, options: dict[str, object]) -> object:
+    """Return Nodriver's configuration without the switch that forbids hidden targets."""
+    config = vars(module)["Config"](**options)
+
+    # Chrome 156 refuses Target.createTarget(hidden) while --remote-allow-origins is set;
+    # Nodriver's websocket client sends no Origin header, so it does not need the switch.
+    # Nodriver has no option to drop one of its default switches.
+    defaults = config._default_browser_args
+    config._default_browser_args = [arg for arg in defaults if not arg.startswith(_ALLOW_ORIGINS)]
+    return config
 
 
 def _chrome_error_page(content: bytes) -> bool:
@@ -147,7 +152,7 @@ class NodriverFetcher:
         timeout: float,
         max_bytes: int,
         proxy: str | None = None,
-        headless: bool = True,
+        mode: BrowserMode = BrowserMode.HEADLESS,
         browser_path: Path | None = None,
         sandbox: bool = True,
         challenge_wait: float = 5.0,
@@ -165,7 +170,7 @@ class NodriverFetcher:
         self._max_bytes = max_bytes
         self._proxy = proxy
         self._bypass = tuple(bypass)
-        self._headless = headless
+        self._mode = mode
         self._browser_path = browser_path
         self._sandbox = sandbox
         self._challenge_wait = challenge_wait
@@ -193,25 +198,36 @@ class NodriverFetcher:
 
         if self._browser is None:
             args = [
-                *_proxy_args(self._proxy, self._bypass),
-                *window_args(self._window_size, headless=self._headless),
+                *proxy_args(self._proxy, self._bypass, "Nodriver"),
+                *window_args(self._window_size, headless=self._mode is BrowserMode.HEADLESS),
+                *([HIDDEN_SWITCH] if self._mode is BrowserMode.HIDDEN else []),
                 *self._args,
             ]
             try:
                 start = cast(Callable[..., Awaitable[_Browser]], vars(module)["start"])
-                options: dict[str, object] = {"headless": self._headless, "browser_args": args}
-                if self._browser_path is not None:
-                    options["browser_executable_path"] = str(self._browser_path)
-                if self._profile_dir is not None:
-                    options["user_data_dir"] = str(self._profile_dir)
-                if not self._sandbox:
-                    options["sandbox"] = False
-                self._browser = await start(**options)
+                self._browser = await start(**self._start_options(module, args))
+                if self._mode is BrowserMode.HIDDEN:
+                    await self._keep_profile(self._browser, module)
             except FileNotFoundError as error:
                 raise ConfigurationError(MISSING_BROWSER) from error
             except (OSError, RuntimeError) as error:
                 raise TransportError(f"browser launch failed: {error}") from error
         return self._browser
+
+    def _start_options(self, module: object, args: list[str]) -> dict[str, object]:
+        options: dict[str, object] = {
+            "headless": self._mode is BrowserMode.HEADLESS,
+            "browser_args": args,
+        }
+        if self._browser_path is not None:
+            options["browser_executable_path"] = str(self._browser_path)
+        if self._profile_dir is not None:
+            options["user_data_dir"] = str(self._profile_dir)
+        if not self._sandbox:
+            options["sandbox"] = False
+        if self._mode is BrowserMode.HIDDEN:
+            return {"config": _hidden_config(module, options)}
+        return options
 
     async def fetch(self, request: Request) -> Response:
         """Load a document and return its rendered HTML and final navigation status."""
@@ -220,7 +236,11 @@ class NodriverFetcher:
         if request.method != "GET":
             raise SourceError(f"the Nodriver transport cannot send {request.method} requests")
         browser = await self._open()
-        tab = await browser.get("about:blank", new_tab=True)
+        protocol_error = cast(type[Exception], vars(module)["ProtocolException"])
+        try:
+            tab = await self._new_tab(browser, module)
+        except protocol_error as error:
+            raise TransportError(f"Nodriver could not open a tab: {error}") from error
         responses: list[_NavigationResponse] = []
 
         def record(event: object) -> None:
@@ -236,11 +256,46 @@ class NodriverFetcher:
             await asyncio.wait_for(tab.send(network["enable"]()), timeout=self._timeout)
             await asyncio.wait_for(tab.send(navigate(request.full_url)), timeout=self._timeout)
             response = await self._ready_response(tab, request, responses)
-        except (TimeoutError, OSError, RuntimeError) as error:
+        except (TimeoutError, OSError, RuntimeError, protocol_error) as error:
             raise TransportError(f"{type(error).__name__}: {error}") from error
         finally:
             await tab.close()
         return response
+
+    async def _keep_profile(self, browser: _Browser, module: object) -> None:
+        """Open a hidden target that stays open while the browser runs.
+
+        Without a window, the browser drops its profile when its last page closes and then
+        refuses to create hidden targets.
+        """
+        target = vars(vars(vars(module)["cdp"])["target"])
+        await browser.send(target["create_target"]("about:blank", hidden=True))
+
+    async def _new_tab(self, browser: _Browser, module: object) -> _Tab:
+        """Open a tab; a hidden browser opens a hidden target, which has no window."""
+        if self._mode is not BrowserMode.HIDDEN:
+            return await browser.get("about:blank", new_tab=True)
+        cdp = vars(vars(module)["cdp"])
+        target_id = await browser.send(
+            vars(cdp["target"])["create_target"]("about:blank", hidden=True),
+        )
+        await browser.update_targets()
+        tab = next(tab for tab in browser.targets if tab.target.target_id == target_id)
+
+        # Without a window the page measures 0x0 and has no focus; it gets the size the
+        # window would have, on the real screen at its real scale.
+        emulation = vars(cdp["emulation"])
+        width, _, height = self._window_size.partition("x")
+        await tab.send(emulation["set_focus_emulation_enabled"](enabled=True))
+        await tab.send(
+            emulation["set_device_metrics_override"](
+                width=int(width),
+                height=int(height),
+                device_scale_factor=0,
+                mobile=False,
+            ),
+        )
+        return tab
 
     async def _ready_response(
         self,
@@ -250,7 +305,7 @@ class NodriverFetcher:
     ) -> Response:
         """Wait for the page to clear; a visible browser then asks the visitor for help."""
         response, ready = await self._poll(tab, request, responses, self._challenge_wait)
-        if ready or self._headless:
+        if ready or self._mode is not BrowserMode.HEADED:
             return response
         challenge = detect_challenge(response.status, response.headers, response.content)
         if challenge not in SOLVABLE_CHALLENGES:

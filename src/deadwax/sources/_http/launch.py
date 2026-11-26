@@ -1,5 +1,12 @@
 import ipaddress
 from collections.abc import Collection
+from urllib.parse import urlsplit, urlunsplit
+
+from deadwax.core import ConfigurationError
+from deadwax.sources.config import DIRECT
+
+# Chrome starts without a window, so it does not take the focus.
+HIDDEN_SWITCH = "--no-startup-window"
 
 
 def _loopback(host: str) -> bool:
@@ -40,4 +47,20 @@ def window_args(size: str, *, headless: bool) -> list[str]:
     # size only with a comma; a scale factor on the screen fails the launch on this Mac.
     if headless:
         args.append(f"--screen-info={{{width}x{height}}}")
+    return args
+
+
+def proxy_args(proxy: str | None, bypass: Collection[str], transport: str) -> list[str]:
+    """Return the Chromium switches of a proxy setting and the hosts that connect without it."""
+    if proxy == DIRECT:
+        return ["--no-proxy-server"]
+    if proxy is None:
+        return []
+    parts = urlsplit(proxy)
+    if parts.username is not None:
+        raise ConfigurationError(f"{transport} does not support an authenticated HTTP proxy")
+    server = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+    args = [f"--proxy-server={server}"]
+    if bypass:
+        args.append(f"--proxy-bypass-list={';'.join(bypass)}")
     return args

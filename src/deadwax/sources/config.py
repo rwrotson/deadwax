@@ -162,6 +162,13 @@ class HttpSettings(_Model):
         default=True,
         description="Run Patchright and Nodriver without a visible browser window",
     )
+    browser_hidden: bool = Field(
+        default=False,
+        description=(
+            "Run Patchright and Nodriver as ordinary browsers out of sight: Nodriver without a "
+            "window, Patchright in one minimized window; used when browser_headless is false"
+        ),
+    )
     browser_window_size: str = Field(
         default="1440x900",
         pattern=r"^[1-9]\d*x[1-9]\d*$",
@@ -288,6 +295,13 @@ def _headless(default: bool | None = None) -> Any:  # noqa: ANN401 -- a Pydantic
     )
 
 
+def _hidden() -> Any:  # noqa: ANN401 -- a Pydantic field
+    return Field(
+        default=None,
+        description="Hidden windowed browser for this source; unset uses http.browser_hidden",
+    )
+
+
 class SourceSettings(_Model):
     """Settings of one source; each source's subclass holds its defaults."""
 
@@ -308,6 +322,7 @@ class SourceSettings(_Model):
     )
     html_transports: Transports = _transports(*DEFAULT_HTML_TRANSPORTS)
     browser_headless: bool | None = _headless()
+    browser_hidden: bool | None = _hidden()
 
 
 # Request rates follow each source's limits: MusicBrainz 1/s, iTunes Search about 20/min,
@@ -663,8 +678,13 @@ class LookupConfig(_Model):
         headless = settings.browser_headless
         if headless is None:
             headless = self.http.browser_headless
+        hidden = settings.browser_hidden
+        if hidden is None:
+            hidden = self.http.browser_hidden
         return ClientSettings(
-            http=self.http.model_copy(update={"browser_headless": headless}),
+            http=self.http.model_copy(
+                update={"browser_headless": headless, "browser_hidden": hidden}
+            ),
             rate=settings.rate,
             ttl=self.cache.ttl if settings.ttl is None else settings.ttl,
             not_found_ttl=self.cache.not_found_ttl,

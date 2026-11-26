@@ -187,17 +187,19 @@ def _html_transports(value: str) -> tuple[str, ...]:
 
 def _browser_overrides(
     headless: bool,
+    hidden: bool,
     headed: bool,
     html_transport: str | None,
 ) -> dict[str, object]:
     """Build one-run browser settings without changing saved configuration."""
-    if headless and headed:
-        raise _usage_error("--headless and --headed cannot be used together")
+    if headless + hidden + headed > 1:
+        raise _usage_error("--headless, --hidden, and --headed cannot be used together")
     overrides: dict[str, object] = {}
     http: dict[str, object] = {}
     source: dict[str, object] = {}
-    if headless or headed:
+    if headless or hidden or headed:
         http["browser_headless"] = source["browser_headless"] = headless
+        http["browser_hidden"] = source["browser_hidden"] = hidden
     if html_transport is not None:
         steps = _html_transports(html_transport)
         http["escalation"] = tuple(step for step in steps if step != "httpx")
@@ -270,6 +272,13 @@ def lookup_command(  # noqa: PLR0913 -- one parameter per command-line option
         bool,
         typer.Option("--headless", help="Run Patchright and Nodriver without a window."),
     ] = False,
+    hidden: Annotated[
+        bool,
+        typer.Option(
+            "--hidden",
+            help="Run Patchright and Nodriver as ordinary browsers out of sight, with no prompt.",
+        ),
+    ] = False,
     headed: Annotated[
         bool,
         typer.Option("--headed", help="Show Patchright and Nodriver windows."),
@@ -287,7 +296,7 @@ def lookup_command(  # noqa: PLR0913 -- one parameter per command-line option
         overrides["cache"] = {"enabled": False}
     if timeout is not None:
         overrides["adapter_timeout"] = timeout
-    overrides.update(_browser_overrides(headless, headed, html_transport))
+    overrides.update(_browser_overrides(headless, hidden, headed, html_transport))
     settings = _settings(config, verbose, **overrides)
 
     with _journal(ctx, settings, "lookup") as journal:

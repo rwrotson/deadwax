@@ -126,6 +126,7 @@ def test_blocked_error_shows_configured_access(dossier: Dossier, output: OutputF
             "api": False,
             "html_transports": ["httpx", "patchright"],
             "browser_headless": False,
+            "browser_hidden": False,
             "headed_fallback": False,
         }
         assert errors[1]["access"]["api"] is True

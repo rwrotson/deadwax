@@ -242,10 +242,30 @@ def test_headed_overrides_headless_environment(
     assert not fake.calls[0][1].client_settings("phonica").http.browser_headless
 
 
+def test_hidden_overrides_every_source_mode_for_one_lookup(
+    fake: FakeLookup,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEADWAX_SOURCES__PHONICA__BROWSER_HIDDEN", "false")
+
+    hidden = runner.invoke(app, ["--track", "a - b", "--hidden"])
+    headed = runner.invoke(app, ["--track", "a - b", "--headed"])
+
+    assert hidden.exit_code == headed.exit_code == 0
+    hidden_config, headed_config = fake.calls[0][1], fake.calls[1][1]
+    for source in ("phonica", "boomkat", "norman"):
+        settings = hidden_config.client_settings(source).http
+        assert (settings.browser_headless, settings.browser_hidden) == (False, True)
+        settings = headed_config.client_settings(source).http
+        assert (settings.browser_headless, settings.browser_hidden) == (False, False)
+
+
 @pytest.mark.parametrize(
     ("options", "message"),
     [
         (["--headless", "--headed"], "cannot be used together"),
+        (["--hidden", "--headed"], "cannot be used together"),
+        (["--headless", "--hidden"], "cannot be used together"),
         (["--html-transport", ""], "needs comma-separated"),
         (["--html-transport", "browser,patchright"], "must be distinct"),
         (["--html-transport", "browser,unknown"], "Invalid configuration"),

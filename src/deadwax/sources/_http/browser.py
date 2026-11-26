@@ -9,8 +9,9 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 from deadwax.core import ConfigurationError, SourceError, pause_adapter_timeout
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
-from deadwax.sources._http.launch import window_args
+from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, window_args
 from deadwax.sources._http.messages import (
+    BrowserMode,
     Request,
     Response,
     ResponseTooLargeError,
@@ -19,7 +20,7 @@ from deadwax.sources._http.messages import (
 from deadwax.sources.config import DIRECT
 
 if TYPE_CHECKING:
-    from patchright.async_api import BrowserContext, Page, Playwright
+    from patchright.async_api import Browser, BrowserContext, CDPSession, Page, Playwright
     from patchright.async_api import Response as PageResponse
 
 MISSING_EXTRA = (
@@ -38,6 +39,37 @@ _STATUS_WITHOUT_PAGE = "net::ERR_HTTP_RESPONSE_CODE_FAILURE"
 
 # Launch errors that mean the browser executable is absent, not that this launch failed.
 _MISSING_EXECUTABLE = ("Executable doesn't exist", "is not found at")
+
+# Switches of Patchright's own launch that keep a Chrome started by deadwax from asking for
+# the keychain, showing first-run screens, announcing automation, or slowing the background
+# tabs of its minimized window.
+_HIDDEN_ARGS = (
+    "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--password-store=basic",
+    "--use-mock-keychain",
+    "--disable-infobars",
+    "--disable-search-engine-choice-screen",
+    "--disable-blink-features=AutomationControlled",
+)
+
+# The one window of a hidden browser, created minimized in the background; it is shown for
+# about half a second while it minimizes, so it stays open until the browser closes.
+HIDDEN_WINDOW = {
+    "url": "about:blank",
+    "newWindow": True,
+    "background": True,
+    "windowState": "minimized",
+}
+
+# A page of a hidden browser: a background tab of its minimized window.
+HIDDEN_TAB = {"url": "about:blank", "background": True}
+
+# Seconds a browser that deadwax started gets to exit after Browser.close.
+_EXIT_SECONDS = 5.0
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +91,31 @@ def launch_proxy(proxy: str | None, bypass: Collection[str] = ()) -> dict[str, A
     return {"proxy": options}
 
 
+def _prepare_hidden(executable: str, port_file: Path) -> None:
+    """Check the browser executable and remove a port file left by an earlier run."""
+    if not Path(executable).exists():
+        raise ConfigurationError(MISSING_BROWSER)
+    port_file.unlink(missing_ok=True)
+
+
+def _read_port(port_file: Path) -> int | None:
+    """Return the debugging port that Chrome wrote, or None while there is none."""
+    try:
+        return int(port_file.read_text().splitlines()[0])
+    except OSError, ValueError, IndexError:
+        return None
+
+
+async def _stop(process: asyncio.subprocess.Process) -> None:
+    """Wait for a browser to exit after Browser.close, and kill it when it does not."""
+    try:
+        await asyncio.wait_for(process.wait(), timeout=_EXIT_SECONDS)
+    except TimeoutError:
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+        await process.wait()
+
+
 def _status(navigations: list[PageResponse]) -> int:
     return navigations[-1].status if navigations else 200
 
@@ -74,7 +131,7 @@ class BrowserFetcher:
         timeout: float,
         max_bytes: int,
         proxy: str | None = None,
-        headless: bool = True,
+        mode: BrowserMode = BrowserMode.HEADLESS,
         channel: str = "chromium",
         sandbox: bool = True,
         challenge_wait: float = 5.0,
@@ -91,7 +148,7 @@ class BrowserFetcher:
         self._timeout_ms = timeout * 1000
         self._max_bytes = max_bytes
         self._proxy = proxy
-        self._headless = headless
+        self._mode = mode
         self._channel = channel
         self._sandbox = sandbox
         self._challenge_wait = challenge_wait
@@ -104,6 +161,12 @@ class BrowserFetcher:
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
         self._opening = asyncio.Lock()
+
+        # A hidden browser is a Chrome process of deadwax's own that Patchright attaches to.
+        self._process: asyncio.subprocess.Process | None = None
+        self._browser: Browser | None = None
+        self._cdp: CDPSession | None = None
+        self._creating = asyncio.Lock()
 
         # One challenged page at a time is brought to the front of a visible browser.
         self._front = asyncio.Lock()
@@ -128,26 +191,104 @@ class BrowserFetcher:
                 profile_dir = Path(temporary_profile.name)
             self._playwright = await async_playwright().start()
             try:
-                proxy = launch_proxy(self._proxy, self._bypass)
-                self._context = await self._playwright.chromium.launch_persistent_context(
-                    user_data_dir=str(profile_dir),
-                    channel=self._channel,
-                    headless=self._headless,
-                    no_viewport=True,
-                    args=[
-                        *window_args(self._window_size, headless=self._headless),
-                        *self._args,
-                        *proxy.pop("args", []),
-                    ],
-                    chromium_sandbox=self._sandbox,
-                    **proxy,
-                )
+                if self._mode is BrowserMode.HIDDEN:
+                    self._context = await self._launch_hidden(self._playwright, profile_dir)
+                else:
+                    self._context = await self._launch_persistent(self._playwright, profile_dir)
             except Error as error:
                 await self.aclose()
                 if any(marker in str(error) for marker in _MISSING_EXECUTABLE):
                     raise ConfigurationError(MISSING_BROWSER) from error
                 raise TransportError(f"browser launch failed: {error}") from error
+            except BaseException:
+                await self.aclose()
+                raise
         return self._context
+
+    async def _launch_persistent(self, playwright: Playwright, profile_dir: Path) -> BrowserContext:
+        headless = self._mode is BrowserMode.HEADLESS
+        proxy = launch_proxy(self._proxy, self._bypass)
+        return await playwright.chromium.launch_persistent_context(
+            user_data_dir=str(profile_dir),
+            channel=self._channel,
+            headless=headless,
+            no_viewport=True,
+            args=[
+                *window_args(self._window_size, headless=headless),
+                *self._args,
+                *proxy.pop("args", []),
+            ],
+            chromium_sandbox=self._sandbox,
+            **proxy,
+        )
+
+    async def _launch_hidden(self, playwright: Playwright, profile_dir: Path) -> BrowserContext:
+        """Start Chrome without a window and attach to it.
+
+        Patchright's persistent launch waits for a first window, which takes the focus.
+        """
+        if self._channel != "chromium":
+            raise ConfigurationError("hidden Patchright runs only the bundled Chromium channel")
+        executable = playwright.chromium.executable_path
+        port_file = profile_dir / "DevToolsActivePort"
+        args = [
+            f"--user-data-dir={profile_dir}",
+            "--remote-debugging-port=0",
+            HIDDEN_SWITCH,
+            *_HIDDEN_ARGS,
+            *([] if self._sandbox else ["--no-sandbox"]),
+            *window_args(self._window_size, headless=False),
+            *proxy_args(self._proxy, self._bypass, "Hidden Patchright"),
+            *self._args,
+        ]
+        _prepare_hidden(executable, port_file)
+        self._process = await asyncio.create_subprocess_exec(
+            executable,
+            *args,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        port = await self._debugging_port(port_file)
+        self._browser = await playwright.chromium.connect_over_cdp(
+            f"http://127.0.0.1:{port}",
+            timeout=self._timeout_ms,
+        )
+        self._cdp = await self._browser.new_browser_cdp_session()
+        context = self._browser.contexts[0]
+        await self._create_page(context, self._cdp, HIDDEN_WINDOW)
+        return context
+
+    async def _debugging_port(self, port_file: Path) -> int:
+        """Wait for the port that Chrome writes into its profile once it listens."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._timeout_ms / 1000
+        while True:
+            if self._process is not None and self._process.returncode is not None:
+                raise TransportError(
+                    f"browser launch failed: Chrome exited with status {self._process.returncode}",
+                )
+            if (port := _read_port(port_file)) is not None:
+                return port
+            if loop.time() >= deadline:
+                raise TransportError("browser launch failed: Chrome opened no debugging port")
+            await asyncio.sleep(_POLL_SECONDS)
+
+    async def _new_page(self, context: BrowserContext) -> Page:
+        """Open a page; a hidden browser opens a background tab of its minimized window."""
+        if self._cdp is None:
+            return await context.new_page()
+        return await self._create_page(context, self._cdp, HIDDEN_TAB)
+
+    async def _create_page(
+        self,
+        context: BrowserContext,
+        cdp: CDPSession,
+        target: dict[str, object],
+    ) -> Page:
+        async with self._creating, context.expect_page(timeout=self._timeout_ms) as event:
+            await cdp.send("Target.createTarget", target)
+        return await event.value
 
     async def fetch(self, request: Request) -> Response:
         """Fetch a rendered page or a same-origin browser POST."""
@@ -161,7 +302,7 @@ class BrowserFetcher:
         from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
 
         context = await self._open()
-        page = await context.new_page()
+        page = await self._new_page(context)
         try:
             return await self._post_from_page(page, request)
         except Error as error:
@@ -174,7 +315,7 @@ class BrowserFetcher:
         from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
 
         context = await self._open()
-        page = await context.new_page()
+        page = await self._new_page(context)
         navigations: list[PageResponse] = []
 
         def record(response: PageResponse) -> None:
@@ -253,7 +394,7 @@ class BrowserFetcher:
     ) -> bytes:
         """Wait for the page to clear; a visible browser then asks the visitor for help."""
         content, ready = await self._poll(page, request, navigations, self._challenge_wait)
-        if ready or self._headless:
+        if ready or self._mode is not BrowserMode.HEADED:
             return content
         if detect_challenge(_status(navigations), {}, content) not in SOLVABLE_CHALLENGES:
             return content
@@ -306,14 +447,22 @@ class BrowserFetcher:
         from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
 
         try:
-            if self._context is not None:
+            if self._cdp is not None:
+                with contextlib.suppress(Error):
+                    await self._cdp.send("Browser.close")
+            elif self._context is not None:
                 with contextlib.suppress(Error):
                     await self._context.close()
         finally:
+            if self._browser is not None:
+                with contextlib.suppress(Error):
+                    await self._browser.close()
             if self._playwright is not None:
                 with contextlib.suppress(Error):
                     await self._playwright.stop()
+            if self._process is not None:
+                await _stop(self._process)
             if self._profile is not None:
                 self._profile.cleanup()
                 self._profile = None
-            self._context = self._playwright = None
+            self._context = self._playwright = self._browser = self._cdp = self._process = None

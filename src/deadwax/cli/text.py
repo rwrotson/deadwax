@@ -15,7 +15,7 @@ from deadwax import (
     VersionInfo,
 )
 
-# HTML transports that drive a browser and so run headless or headed.
+# HTML transports that drive a browser and so run headless, hidden, or headed.
 _BROWSER_TRANSPORTS = frozenset({"patchright", "nodriver"})
 
 
@@ -24,6 +24,8 @@ def access_label(access: SourceAccess) -> str:
     parts = ["API (httpx)"] if access.api else []
     if access.browser_headless is not None:
         mode = "headless" if access.browser_headless else "headed"
+        if not access.browser_headless and access.browser_hidden:
+            mode = "hidden"
         if access.browser_headless and access.headed_fallback:
             mode = "headless → headed"
         steps = [

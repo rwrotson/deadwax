@@ -96,6 +96,15 @@ def test_browser_mode_of_a_source_overrides_the_shared_one() -> None:
     assert not config.client_settings("boomkat").http.browser_headless
 
 
+def test_hidden_mode_of_a_source_overrides_the_shared_one() -> None:
+    config = LookupConfig.model_validate(
+        {"http": {"browser_hidden": True}, "sources": {"phonica": {"browser_hidden": False}}},
+    )
+
+    assert config.client_settings("boomkat").http.browser_hidden
+    assert not config.client_settings("phonica").http.browser_hidden
+
+
 def test_ttl_uses_cache_default_unless_overridden() -> None:
     config = LookupConfig(sources=PerSourceSettings(bandcamp=BandcampSettings(ttl=60)))
 

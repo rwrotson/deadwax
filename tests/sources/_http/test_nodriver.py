@@ -9,7 +9,7 @@ import pytest
 
 from deadwax.core import ConfigurationError
 from deadwax.sources import HttpSettings
-from deadwax.sources._http import NodriverFetcher, Request, TransportError
+from deadwax.sources._http import BrowserMode, NodriverFetcher, Request, TransportError
 from deadwax.sources._http import client as client_module
 from deadwax.sources._http import nodriver as nodriver_module
 
@@ -27,12 +27,15 @@ class FakeTab:
     closed: bool = False
     fronts: int = 0
     ready_states: list[str] = field(default_factory=list)
+    target: SimpleNamespace = field(default_factory=lambda: SimpleNamespace(target_id="target-1"))
+    commands: list[object] = field(default_factory=list)
 
     def add_handler(self, event: object, callback: Callable[[object], None]) -> None:
         self.callback = callback
 
     async def send(self, command: object) -> None:
         if not isinstance(command, str):
+            self.commands.append(command)
             return
         self.url = command
         if self.status is not None and self.callback is not None:
@@ -86,15 +89,39 @@ class FakeBrowser:
     stopped: bool = False
     closed: bool = False
     _process: FakeProcess = field(default_factory=FakeProcess)
+    targets: list[FakeTab] = field(default_factory=list)
+    commands: list[object] = field(default_factory=list)
+    refuses_targets: bool = False
 
     async def get(self, url: str, *, new_tab: bool) -> FakeTab:
         return self.tab
+
+    async def send(self, command: object) -> str:
+        self.commands.append(command)
+        if self.refuses_targets:
+            raise FakeProtocolError("Hidden target can be created only when ...")
+        return "target-1"
+
+    async def update_targets(self) -> None:
+        self.targets = [self.tab]
 
     def stop(self) -> None:
         self.stopped = True
 
     async def aclose(self) -> None:
         self.closed = True
+
+
+class FakeProtocolError(Exception):
+    pass
+
+
+class FakeConfig:
+    """Nodriver's configuration: the options and the default switches."""
+
+    def __init__(self, **options: object) -> None:
+        self.options = options
+        self._default_browser_args = ["--remote-allow-origins=*", "--no-first-run"]
 
 
 @dataclass
@@ -122,7 +149,18 @@ def scenario(monkeypatch: pytest.MonkeyPatch) -> Scenario:
     network = SimpleNamespace(ResponseReceived=object)
     network.enable = object
     page = SimpleNamespace(navigate=str)
-    module = SimpleNamespace(start=start, cdp=SimpleNamespace(network=network, page=page))
+    target = SimpleNamespace(create_target=lambda url, **options: ("create_target", url, options))
+    emulation = SimpleNamespace(
+        set_focus_emulation_enabled=lambda **options: ("focus", options),
+        set_device_metrics_override=lambda **options: ("metrics", options),
+    )
+    cdp = SimpleNamespace(network=network, page=page, target=target, emulation=emulation)
+    module = SimpleNamespace(
+        start=start,
+        cdp=cdp,
+        Config=FakeConfig,
+        ProtocolException=FakeProtocolError,
+    )
     monkeypatch.setattr(nodriver_module, "_module", lambda: module)
     return state
 
@@ -237,7 +275,7 @@ async def test_launch_settings_reach_chrome(scenario: Scenario) -> None:
 
 @pytest.mark.asyncio
 async def test_a_visible_window_has_no_virtual_screen(scenario: Scenario) -> None:
-    fetcher = NodriverFetcher(timeout=5, max_bytes=100, headless=False)
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100, mode=BrowserMode.HEADED)
 
     await fetcher.fetch(Request("GET", "https://example.test/page"))
 
@@ -344,7 +382,7 @@ async def test_visible_browser_brings_a_challenge_to_the_front(
     fetcher = NodriverFetcher(
         timeout=5,
         max_bytes=100,
-        headless=False,
+        mode=BrowserMode.HEADED,
         challenge_wait=0,
         manual_challenge_wait=1,
     )
@@ -359,7 +397,7 @@ async def test_visible_browser_brings_a_challenge_to_the_front(
 
 @pytest.mark.asyncio
 async def test_visible_browser_returns_a_page_missing_only_its_marker(scenario: Scenario) -> None:
-    fetcher = NodriverFetcher(timeout=5, max_bytes=100, headless=False, challenge_wait=0)
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100, mode=BrowserMode.HEADED, challenge_wait=0)
 
     response = await fetcher.fetch(
         Request("GET", "https://example.test/page", required_marker=b"MISSING"),
@@ -397,9 +435,54 @@ async def test_a_document_still_loading_is_not_ready(scenario: Scenario) -> None
 async def test_a_refusal_is_not_offered_for_solving(scenario: Scenario) -> None:
     scenario.tab.status = 403
     scenario.tab.content = "<html><a href='https://errors.edgesuite.net/x'>Denied</a></html>"
-    fetcher = NodriverFetcher(timeout=5, max_bytes=1000, headless=False, challenge_wait=0)
+    fetcher = NodriverFetcher(timeout=5, max_bytes=1000, mode=BrowserMode.HEADED, challenge_wait=0)
 
     response = await fetcher.fetch(Request("GET", "https://example.test/page"))
 
     assert response.status == 403
     assert scenario.tab.fronts == 0
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_browser_opens_hidden_targets_without_a_window(
+    scenario: Scenario,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    scenario.tab.content = "<html><title>Just a moment...</title></html>"
+    fetcher = NodriverFetcher(timeout=5, max_bytes=1000, mode=BrowserMode.HIDDEN, challenge_wait=0)
+
+    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.nodriver"):
+        await fetcher.fetch(Request("GET", "https://example.test/page"))
+    await fetcher.aclose()
+
+    [launch] = scenario.launched
+    config = launch["config"]
+    assert isinstance(config, FakeConfig)
+    assert config.options == {
+        "headless": False,
+        "browser_args": ["--window-size=1440,900", "--no-startup-window"],
+    }
+    assert config._default_browser_args == ["--no-first-run"]
+    assert scenario.browser is not None
+    assert scenario.browser.commands == [("create_target", "about:blank", {"hidden": True})] * 2
+    assert scenario.tab.commands[:2] == [
+        ("focus", {"enabled": True}),
+        (
+            "metrics",
+            {"width": 1440, "height": 900, "device_scale_factor": 0, "mobile": False},
+        ),
+    ]
+    assert scenario.tab.fronts == 0
+    assert "solve the challenge" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_refused_hidden_target_is_a_transport_error(scenario: Scenario) -> None:
+    fetcher = NodriverFetcher(timeout=5, max_bytes=1000, mode=BrowserMode.HIDDEN)
+    browser = await fetcher._open()
+    assert isinstance(browser, FakeBrowser)
+    browser.refuses_targets = True
+
+    with pytest.raises(TransportError, match="could not open a tab"):
+        await fetcher.fetch(Request("GET", "https://example.test/page"))
+    await fetcher.aclose()

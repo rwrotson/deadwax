@@ -449,6 +449,9 @@ class SourceAccess(_Model):
     html_transports: list[str] = Field(default_factory=list)
     browser_headless: bool | None = None
 
+    # Whether a browser that is not headless keeps its pages out of sight.
+    browser_hidden: bool = False
+
     # Whether a challenged headless browser retries with a window.
     headed_fallback: bool = False
 

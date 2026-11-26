@@ -4,7 +4,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Annotated
 
-from platformdirs import user_cache_path, user_config_path, user_log_path
+from platformdirs import user_cache_path, user_config_path, user_data_path, user_log_path
 from pydantic import BaseModel, BeforeValidator, Field
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
@@ -29,6 +29,9 @@ CONFIG_FILE_VARIABLE = "DEADWAX_CONFIG_FILE"
 
 # The library's default source set, shown and used when DEADWAX_DEFAULT_SOURCES is unset.
 _DEFAULT_SOURCES: tuple[str, ...] = LookupConfig.model_fields["default_sources"].default
+
+# Profile directory settings and the transport directory each defaults to.
+_PROFILE_FIELDS = {"patchright_profile_dir": "patchright", "nodriver_profile_dir": "nodriver"}
 
 # TOML file that load_settings() adds below the environment and .env for one load.
 _toml_file: ContextVar[Path | None] = ContextVar("deadwax_toml_file", default=None)
@@ -88,12 +91,18 @@ class Settings(BaseSettings):
         return init_settings, env_settings, dotenv_settings, toml
 
     def lookup_config(self) -> LookupConfig:
-        """Build the library configuration; the cache lives in the user cache directory."""
+        """Build the library configuration; cache and browser profiles live in user directories."""
         cache = self.cache
         if cache.path is None:
             cache = cache.model_copy(update={"path": default_cache_file()})
+        profiles = {
+            field: default_profile_dir(transport)
+            for field, transport in _PROFILE_FIELDS.items()
+            if getattr(self.http, field) is None
+        }
+        http = self.http.model_copy(update=profiles)
         fields = {name: getattr(self, name) for name in LookupConfig.model_fields}
-        return LookupConfig.model_validate(fields | {"cache": cache})
+        return LookupConfig.model_validate(fields | {"cache": cache, "http": http})
 
     def run_log(self) -> RunLogSettings:
         """Build the run journal settings; the journal lives in the user log directory."""
@@ -110,6 +119,11 @@ def default_config_file() -> Path:
 def default_cache_file() -> Path:
     """Return the response cache in the user cache directory."""
     return user_cache_path(APP_NAME) / "responses.sqlite"
+
+
+def default_profile_dir(transport: str) -> Path:
+    """Return the browser profile of a transport in the user data directory."""
+    return user_data_path(APP_NAME) / "profiles" / transport
 
 
 def default_log_dir() -> Path:

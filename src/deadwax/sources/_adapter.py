@@ -74,6 +74,7 @@ class HttpAdapter(ABC):
                 else []
             ),
             browser_headless=settings.http.browser_headless if html else None,
+            browser_hidden=html and settings.http.browser_hidden,
             headed_fallback=html and settings.http.headed_fallback,
         )
 

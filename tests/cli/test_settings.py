@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from deadwax import ConfigurationError, LookupConfig
-from deadwax.cli.settings import Settings, env_fields, load_settings
+from deadwax.cli.settings import Settings, default_profile_dir, env_fields, load_settings
 
 ENV_EXAMPLE = Path(__file__).parents[2] / ".env.example"
 
@@ -116,6 +116,22 @@ def test_settings_cover_the_library_configuration(tmp_path: Path) -> None:
     assert config.cache.path == tmp_path / "own.sqlite"
     assert config.sources.odesli.rate == 2
     assert load_settings().lookup_config().cache.path == tmp_path / "cache.sqlite"
+
+
+def test_browser_profiles_default_to_the_user_data_directory(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("DEADWAX_HTTP__NODRIVER_PROFILE_DIR", str(tmp_path / "own"))
+
+    http = load_settings().lookup_config().http
+
+    assert http.patchright_profile_dir == tmp_path / "user-data" / "profiles" / "patchright"
+    assert http.nodriver_profile_dir == tmp_path / "own"
+
+
+def test_default_profile_dir_names_the_transport() -> None:
+    assert default_profile_dir("nodriver").parts[-3:] == ("deadwax", "profiles", "nodriver")
 
 
 @pytest.mark.parametrize(

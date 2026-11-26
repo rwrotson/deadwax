@@ -30,7 +30,13 @@ from deadwax.sources._http.cache import ResponseCache, cache_key
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, detect_challenge
 from deadwax.sources._http.impersonate import ImpersonateFetcher
 from deadwax.sources._http.launch import bypassed
-from deadwax.sources._http.messages import Fetcher, Request, Response, TransportError
+from deadwax.sources._http.messages import (
+    BrowserMode,
+    Fetcher,
+    Request,
+    Response,
+    TransportError,
+)
 from deadwax.sources._http.nodriver import NodriverFetcher
 from deadwax.sources._http.plain import HttpxFetcher
 from deadwax.sources._http.profiles import CHROME, Profile, api_headers, browser_headers
@@ -77,7 +83,7 @@ def _nodriver(settings: HttpSettings, proxy: str | None) -> Fetcher:
         timeout=settings.timeout,
         max_bytes=settings.max_response_bytes,
         proxy=proxy,
-        headless=settings.browser_headless,
+        mode=BrowserMode.of(settings),
         browser_path=settings.nodriver_browser_path,
         sandbox=settings.nodriver_sandbox,
         challenge_wait=settings.browser_challenge_wait,
@@ -94,7 +100,7 @@ def _browser(settings: HttpSettings, proxy: str | None) -> Fetcher:
         timeout=settings.timeout,
         max_bytes=settings.max_response_bytes,
         proxy=proxy,
-        headless=settings.browser_headless,
+        mode=BrowserMode.of(settings),
         channel=settings.patchright_channel,
         challenge_wait=settings.browser_challenge_wait,
         manual_challenge_wait=settings.headed_challenge_wait,
@@ -210,7 +216,8 @@ class HttpClient:
     """Rate-limited, retrying, caching HTTP client of one adapter.
 
     Browser-profile clients try their configured transports when a page shows a challenge.
-    A headless browser that meets a challenge retries headed, and the source stays headed.
+    A headless browser that meets a challenge retries headed, and the source stays headed;
+    a hidden browser does not, because it must not show a window.
     """
 
     def __init__(
@@ -264,7 +271,7 @@ class HttpClient:
             else [Escalation.HTTPX]
         )
         profile_policy = (
-            f"{self._settings.patchright_channel}|{self._settings.browser_headless}|"
+            f"{self._settings.patchright_channel}|{BrowserMode.of(self._settings)}|"
             f"{self._settings.patchright_profile_dir}|{self._settings.nodriver_profile_dir}|"
             f"{self._settings.headed_fallback}|{self._settings.headed_challenge_wait}|"
             f"{self._settings.browser_window_size}|{self._settings.browser_args}|"
@@ -275,8 +282,8 @@ class HttpClient:
         )
         self._escalated: dict[Escalation, Fetcher] = {}
         self._level = 0
-        self._configured_headed = not self._settings.browser_headless
-        self._headed = self._configured_headed
+        self._configured_mode = BrowserMode.of(self._settings)
+        self._mode = self._configured_mode
         self._unavailable = (
             [
                 f"{step} unavailable: install {_EXTRA_PACKAGES[step]}"
@@ -453,8 +460,8 @@ class HttpClient:
     def _label(self, step: Escalation) -> str:
         if step is Escalation.HTTPX:
             return self._plain.name
-        if step in BROWSER_STEPS and self._headed and not self._configured_headed:
-            return f"{step}[headed]"
+        if step in BROWSER_STEPS and self._mode is not self._configured_mode:
+            return f"{step}[{self._mode}]"
         return str(step)
 
     def _falls_back(self, step: Escalation, challenge: str) -> bool:
@@ -465,7 +472,7 @@ class HttpClient:
         return (
             step in BROWSER_STEPS
             and challenge in SOLVABLE_CHALLENGES
-            and not self._headed
+            and self._mode is BrowserMode.HEADLESS
             and self._settings.headed_fallback
         )
 
@@ -502,7 +509,7 @@ class HttpClient:
             reason, challenge = problem
             challenge_reason = reason if challenge else challenge_reason
             if challenge and self._falls_back(step, reason):
-                self._headed = True
+                self._mode = BrowserMode.HEADED
                 trace(logger, TraceEvent.HTTP_HEADED_FALLBACK, url=safe_url, fetcher=label)
                 continue
             level += 1
@@ -567,13 +574,13 @@ class HttpClient:
             factory,
             self._browser_settings,
             self._proxy,
-            headed=self._headed,
+            self._mode,
         ) as lease:
-            if not lease.headed:
+            if lease.mode is not BrowserMode.HEADED:
                 return await lease.fetcher.fetch(request)
 
             # A visible browser may wait for a visitor; its requests are not adapter time.
-            self._headed = True
+            self._mode = BrowserMode.HEADED
             async with pause_adapter_timeout():
                 return await lease.fetcher.fetch(request)
 

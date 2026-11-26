@@ -1,10 +1,12 @@
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Protocol
 from urllib.parse import urlencode
 
 from deadwax.core import SourceError
+from deadwax.sources.config import HttpSettings
 
 
 class TransportError(SourceError):
@@ -13,6 +15,33 @@ class TransportError(SourceError):
 
 class ResponseTooLargeError(SourceError):
     """The response exceeded the configured size limit."""
+
+
+class BrowserMode(StrEnum):
+    """How a browser transport shows its pages, from the least to the most capable."""
+
+    HEADLESS = "headless"
+    HIDDEN = "hidden"
+    HEADED = "headed"
+
+    @property
+    def rank(self) -> int:
+        """Position in the order headless, hidden, headed."""
+        return list(BrowserMode).index(self)
+
+    @classmethod
+    def of(cls, settings: HttpSettings) -> BrowserMode:
+        """Resolve the mode from `browser_headless` and `browser_hidden`."""
+        if settings.browser_headless:
+            return cls.HEADLESS
+        return cls.HIDDEN if settings.browser_hidden else cls.HEADED
+
+    def settings(self) -> dict[str, bool]:
+        """Return the `HttpSettings` fields that select this mode."""
+        return {
+            "browser_headless": self is BrowserMode.HEADLESS,
+            "browser_hidden": self is BrowserMode.HIDDEN,
+        }
 
 
 @dataclass(frozen=True, slots=True)

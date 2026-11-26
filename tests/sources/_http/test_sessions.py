@@ -5,7 +5,7 @@ import pytest
 
 from deadwax.core import ConfigurationError
 from deadwax.sources import Escalation, HttpSettings
-from deadwax.sources._http import BrowserSessions, Fetcher, Request, Response
+from deadwax.sources._http import BrowserMode, BrowserSessions, Fetcher, Request, Response
 
 URL = "https://example.org/"
 SETTINGS = HttpSettings()
@@ -13,7 +13,7 @@ SETTINGS = HttpSettings()
 
 @dataclass
 class Browser:
-    headless: bool
+    mode: BrowserMode
     name: str = "browser"
     closed: bool = False
 
@@ -33,7 +33,7 @@ class Factory:
     def __call__(self, settings: HttpSettings, proxy: str | None) -> Fetcher:
         if self.error is not None:
             raise self.error
-        browser = Browser(headless=settings.browser_headless)
+        browser = Browser(mode=BrowserMode.of(settings))
         self.opened.append(browser)
         self.proxies.append(proxy)
         return browser
@@ -43,7 +43,7 @@ async def borrow(
     sessions: BrowserSessions,
     factory: Factory,
     *,
-    headed: bool = False,
+    mode: BrowserMode = BrowserMode.HEADLESS,
     proxy: str | None = None,
     hold: float = 0,
 ) -> Browser:
@@ -52,11 +52,11 @@ async def borrow(
         factory,
         SETTINGS,
         proxy,
-        headed=headed,
+        mode,
     ) as lease:
         await asyncio.sleep(hold)
         assert isinstance(lease.fetcher, Browser)
-        assert lease.headed is not lease.fetcher.headless
+        assert lease.mode is lease.fetcher.mode
         return lease.fetcher
 
 
@@ -69,7 +69,7 @@ async def test_concurrent_requests_share_one_browser() -> None:
 
     [browser] = factory.opened
     assert all(fetcher is browser for fetcher in lent)
-    assert browser.headless
+    assert browser.mode is BrowserMode.HEADLESS
     assert not browser.closed
 
 
@@ -80,12 +80,12 @@ async def test_a_headed_request_upgrades_after_open_pages_finish() -> None:
     headless = asyncio.create_task(borrow(sessions, factory, hold=0.02))
     await asyncio.sleep(0)
 
-    headed = await borrow(sessions, factory, headed=True)
+    headed = await borrow(sessions, factory, mode=BrowserMode.HEADED)
     first = await headless
 
-    assert first.headless
+    assert first.mode is BrowserMode.HEADLESS
     assert first.closed
-    assert not headed.headless
+    assert headed.mode is BrowserMode.HEADED
     assert factory.opened == [first, headed]
 
 
@@ -94,13 +94,43 @@ async def test_a_headed_browser_serves_headless_requests() -> None:
     sessions = BrowserSessions()
     factory = Factory()
 
-    headed = await borrow(sessions, factory, headed=True)
-    async with sessions.use(Escalation.BROWSER, factory, SETTINGS, None, headed=False) as lease:
+    headed = await borrow(sessions, factory, mode=BrowserMode.HEADED)
+    async with sessions.use(
+        Escalation.BROWSER,
+        factory,
+        SETTINGS,
+        None,
+        BrowserMode.HEADLESS,
+    ) as lease:
         later = lease.fetcher
 
-    assert lease.headed
+    assert lease.mode is BrowserMode.HEADED
     assert later is headed
     assert len(factory.opened) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "then", "launches"),
+    [
+        (BrowserMode.HEADLESS, BrowserMode.HIDDEN, [BrowserMode.HEADLESS, BrowserMode.HIDDEN]),
+        (BrowserMode.HIDDEN, BrowserMode.HEADED, [BrowserMode.HIDDEN, BrowserMode.HEADED]),
+        (BrowserMode.HIDDEN, BrowserMode.HEADLESS, [BrowserMode.HIDDEN]),
+        (BrowserMode.HEADED, BrowserMode.HIDDEN, [BrowserMode.HEADED]),
+    ],
+)
+async def test_a_session_relaunches_only_for_a_later_mode(
+    first: BrowserMode,
+    then: BrowserMode,
+    launches: list[BrowserMode],
+) -> None:
+    sessions = BrowserSessions()
+    factory = Factory()
+
+    await borrow(sessions, factory, mode=first)
+    await borrow(sessions, factory, mode=then)
+
+    assert [browser.mode for browser in factory.opened] == launches
 
 
 @pytest.mark.asyncio
@@ -122,7 +152,7 @@ async def test_launch_settings_get_their_own_browser() -> None:
     other = HttpSettings(browser_window_size="1280x720")
 
     await borrow(sessions, factory)
-    async with sessions.use(Escalation.BROWSER, factory, other, None, headed=False):
+    async with sessions.use(Escalation.BROWSER, factory, other, None, BrowserMode.HEADLESS):
         pass
 
     assert len(factory.opened) == 2
@@ -147,7 +177,7 @@ async def test_a_browser_that_cannot_run_is_closed_and_replaced() -> None:
     factory = Factory()
 
     with pytest.raises(ConfigurationError):
-        async with sessions.use(Escalation.BROWSER, factory, SETTINGS, None, headed=False):
+        async with sessions.use(Escalation.BROWSER, factory, SETTINGS, None, BrowserMode.HEADLESS):
             raise ConfigurationError("not installed")
     replacement = await borrow(sessions, factory)
 

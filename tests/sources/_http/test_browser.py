@@ -16,6 +16,7 @@ from deadwax.core import ConfigurationError, SourceError
 from deadwax.sources import HttpSettings
 from deadwax.sources._http import (
     BrowserFetcher,
+    BrowserMode,
     Request,
     ResponseTooLargeError,
     TransportError,
@@ -47,6 +48,13 @@ class Scenario:
     pages: list[FakePage] = field(default_factory=list)
     closed: list[str] = field(default_factory=list)
     fronts: list[FakePage] = field(default_factory=list)
+    executable: str = sys.executable
+    processes: list[FakeProcess] = field(default_factory=list)
+    process_writes_port: bool = True
+    process_exits: int | None = None
+    process_ignores_close: bool = False
+    connections: list[str] = field(default_factory=list)
+    commands: list[tuple[str, object]] = field(default_factory=list)
 
 
 @dataclass
@@ -124,6 +132,36 @@ class FakePage:
         self.closed = True
 
 
+class FakeProcess:
+    def __init__(self, scenario: Scenario, args: tuple[str, ...]) -> None:
+        self.args = args
+        self.returncode = scenario.process_exits
+        self.exited = asyncio.Event()
+        self.killed = False
+
+    def exit(self, code: int) -> None:
+        self.returncode = code
+        self.exited.set()
+
+    def kill(self) -> None:
+        self.killed = True
+        self.exit(-9)
+
+    async def wait(self) -> int:
+        await self.exited.wait()
+        assert self.returncode is not None
+        return self.returncode
+
+
+@dataclass
+class FakePageEvent:
+    scenario: Scenario
+
+    @property
+    async def value(self) -> FakePage:
+        return self.scenario.pages[-1]
+
+
 @dataclass
 class FakeContext:
     scenario: Scenario
@@ -133,6 +171,10 @@ class FakeContext:
         self.scenario.pages.append(page)
         return page
 
+    @asynccontextmanager
+    async def expect_page(self, **options: object) -> AsyncIterator[FakePageEvent]:
+        yield FakePageEvent(self.scenario)
+
     async def close(self) -> None:
         self.scenario.closed.append("context")
         if self.scenario.close_fails:
@@ -140,8 +182,44 @@ class FakeContext:
 
 
 @dataclass
+class FakeSession:
+    scenario: Scenario
+
+    async def send(self, method: str, params: object = None) -> object:
+        self.scenario.commands.append((method, params))
+        if method == "Target.createTarget":
+            self.scenario.pages.append(FakePage(self.scenario))
+        if method == "Browser.close" and not self.scenario.process_ignores_close:
+            self.scenario.processes[-1].exit(0)
+        return {}
+
+
+@dataclass
+class FakeBrowser:
+    scenario: Scenario
+
+    @property
+    def contexts(self) -> list[FakeContext]:
+        return [FakeContext(self.scenario)]
+
+    async def new_browser_cdp_session(self) -> FakeSession:
+        return FakeSession(self.scenario)
+
+    async def close(self) -> None:
+        self.scenario.closed.append("browser")
+
+
+@dataclass
 class FakeChromium:
     scenario: Scenario
+
+    @property
+    def executable_path(self) -> str:
+        return self.scenario.executable
+
+    async def connect_over_cdp(self, endpoint: str, **options: object) -> FakeBrowser:
+        self.scenario.connections.append(endpoint)
+        return FakeBrowser(self.scenario)
 
     async def launch_persistent_context(self, **options: object) -> FakeContext:
         await asyncio.sleep(0)
@@ -177,6 +255,17 @@ def scenario(monkeypatch: pytest.MonkeyPatch) -> Iterator[Scenario]:
         async def start(self) -> FakePlaywright:
             return FakePlaywright(state)
 
+    async def start_process(executable: str, *args: str, **options: object) -> FakeProcess:
+        process = FakeProcess(state, (executable, *args))
+        state.processes.append(process)
+        profile = Path(
+            next(arg for arg in args if arg.startswith("--user-data-dir=")).partition("=")[2]
+        )
+        if state.process_writes_port:
+            (profile / "DevToolsActivePort").write_text("9222\n/devtools/browser/x\n")
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", start_process)
     api = types.ModuleType("patchright.async_api")
     api.Error = FakeError  # type: ignore[attr-defined]
     api.async_playwright = Manager  # type: ignore[attr-defined]
@@ -339,7 +428,7 @@ async def test_a_temporary_profile_is_removed_after_the_lookup(
     scenario: Scenario,
     channel: str,
 ) -> None:
-    fetcher = BrowserFetcher(timeout=5, max_bytes=100, channel=channel, headless=False)
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, channel=channel, mode=BrowserMode.HEADED)
 
     await fetcher.fetch(PAGE)
     profile = scenario.launches[0]["user_data_dir"]
@@ -469,7 +558,7 @@ async def test_visible_browser_brings_a_challenge_to_the_front(
     fetcher = BrowserFetcher(
         timeout=5,
         max_bytes=100,
-        headless=False,
+        mode=BrowserMode.HEADED,
         challenge_wait=0,
         manual_challenge_wait=1,
     )
@@ -488,7 +577,7 @@ async def test_challenged_pages_take_the_front_one_at_a_time(scenario: Scenario)
     fetcher = BrowserFetcher(
         timeout=5,
         max_bytes=100,
-        headless=False,
+        mode=BrowserMode.HEADED,
         challenge_wait=0,
         manual_challenge_wait=0.05,
     )
@@ -570,9 +659,162 @@ async def test_a_document_still_loading_is_not_ready(scenario: Scenario) -> None
 async def test_a_refusal_is_not_offered_for_solving(scenario: Scenario) -> None:
     scenario.statuses = [403]
     scenario.html = "<html><a href='https://errors.edgesuite.net/x'>Access Denied</a></html>"
-    fetcher = BrowserFetcher(timeout=5, max_bytes=1000, headless=False, challenge_wait=0)
+    fetcher = BrowserFetcher(timeout=5, max_bytes=1000, mode=BrowserMode.HEADED, challenge_wait=0)
 
     response = await fetcher.fetch(PAGE)
 
     assert response.status == 403
     assert scenario.fronts == []
+
+
+HIDDEN = BrowserMode.HIDDEN
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_browser_starts_without_a_window_and_attaches(
+    scenario: Scenario,
+    tmp_path: Path,
+) -> None:
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    (profile / "DevToolsActivePort").write_text("1\n")
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=HIDDEN, profile_dir=profile)
+
+    response = await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    [process] = scenario.processes
+    assert process.args == (
+        sys.executable,
+        f"--user-data-dir={profile}",
+        "--remote-debugging-port=0",
+        "--no-startup-window",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--password-store=basic",
+        "--use-mock-keychain",
+        "--disable-infobars",
+        "--disable-search-engine-choice-screen",
+        "--disable-blink-features=AutomationControlled",
+        "--window-size=1440,900",
+    )
+    assert scenario.launches == []
+    assert scenario.connections == ["http://127.0.0.1:9222"]
+    assert response.text == "<html>page</html>"
+    assert scenario.commands == [
+        ("Target.createTarget", browser_module.HIDDEN_WINDOW),
+        ("Target.createTarget", browser_module.HIDDEN_TAB),
+        ("Browser.close", None),
+    ]
+    window, page = scenario.pages
+    assert page.closed
+    assert not window.closed
+    assert scenario.closed == ["browser", "playwright"]
+    assert process.returncode == 0
+    assert not process.killed
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_browser_passes_its_launch_options_as_switches(scenario: Scenario) -> None:
+    fetcher = BrowserFetcher(
+        timeout=5,
+        max_bytes=100,
+        mode=HIDDEN,
+        proxy="http://proxy.test:8080",
+        bypass=["example.com"],
+        sandbox=False,
+        args=["--lang=en-GB"],
+    )
+
+    await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    assert scenario.processes[0].args[-5:] == (
+        "--no-sandbox",
+        "--window-size=1440,900",
+        "--proxy-server=http://proxy.test:8080",
+        "--proxy-bypass-list=example.com",
+        "--lang=en-GB",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_browser_neither_takes_the_front_nor_asks_for_help(
+    scenario: Scenario,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    scenario.html = CHALLENGE
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=HIDDEN, challenge_wait=0)
+
+    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.browser"):
+        response = await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    assert response.text == CHALLENGE
+    assert scenario.fronts == []
+    assert "solve the challenge" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("changes", "error", "message"),
+    [
+        ({"process_exits": 21}, TransportError, "Chrome exited with status 21"),
+        ({"process_writes_port": False}, TransportError, "opened no debugging port"),
+        ({"executable": "/nonexistent/chrome"}, ConfigurationError, "not installed"),
+    ],
+)
+async def test_a_hidden_launch_failure_is_reported(
+    scenario: Scenario,
+    changes: dict[str, object],
+    error: type[Exception],
+    message: str,
+) -> None:
+    for name, value in changes.items():
+        setattr(scenario, name, value)
+    fetcher = BrowserFetcher(timeout=0.3, max_bytes=100, mode=HIDDEN)
+
+    with pytest.raises(error, match=message):
+        await fetcher.fetch(PAGE)
+
+    assert scenario.closed == ["playwright"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("channel", "proxy", "message"),
+    [
+        ("chrome", None, "only the bundled Chromium"),
+        ("chromium", "http://user:secret@proxy.test:8080", "authenticated HTTP proxy"),
+    ],
+)
+async def test_a_hidden_browser_rejects_what_it_cannot_launch(
+    scenario: Scenario,
+    channel: str,
+    proxy: str | None,
+    message: str,
+) -> None:
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=HIDDEN, channel=channel, proxy=proxy)
+
+    with pytest.raises(ConfigurationError, match=message):
+        await fetcher.fetch(PAGE)
+
+    assert scenario.processes == []
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_browser_that_does_not_exit_is_killed(
+    scenario: Scenario,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(browser_module, "_EXIT_SECONDS", 0.01)
+    scenario.process_ignores_close = True
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=HIDDEN)
+
+    await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    assert scenario.processes[0].killed

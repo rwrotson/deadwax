@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Feat
+
+- **sources**: add a hidden browser mode (`http.browser_hidden`, `lookup --hidden`) that runs Patchright and Nodriver out of sight with no manual challenge prompt
+
+### Behaviour changes
+
+- **cli**: Patchright and Nodriver profiles now default to `profiles/patchright` and `profiles/nodriver` in the user data directory, so cookies and challenge clearances persist between runs; the library default stays a temporary profile. Two lookups that use the same browser transport can no longer run at the same time.
+
 ## v0.3.0 (2026-11-25)
 
 ### Feat

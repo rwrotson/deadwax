@@ -16,6 +16,12 @@ from deadwax.cli.text import access_label, number, rating, relation_details, ver
         ),
         (
             SourceAccess(
+                html_transports=["patchright"], browser_headless=False, browser_hidden=True
+            ),
+            "HTML (patchright [hidden])",
+        ),
+        (
+            SourceAccess(
                 api=True,
                 html_transports=["patchright"],
                 browser_headless=True,

@@ -16,11 +16,14 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlencode
 
+import nodriver  # type: ignore[import-untyped]  # optional package lacks py.typed
+
 from deadwax import HttpSettings, LookupConfig
 from deadwax.core import SourceError
 from deadwax.sources import Escalation, build_adapters
 from deadwax.sources._http import (
     BrowserFetcher,
+    BrowserMode,
     ClientSpec,
     HttpClient,
     HttpResources,
@@ -155,21 +158,21 @@ async def chrome_for_testing() -> Path:
         return Path(playwright.chromium.executable_path)
 
 
-def http_settings(*, headed: bool, nodriver_path: Path | None, retries: int) -> HttpSettings:
+def http_settings(mode: BrowserMode, *, nodriver_path: Path | None, retries: int) -> HttpSettings:
     """Library defaults with temporary profiles, no headed fallback, and the chosen mode."""
-    return HttpSettings(
-        browser_headless=not headed,
+    settings = HttpSettings(
         headed_fallback=False,
         retries=retries,
         nodriver_browser_path=nodriver_path,
     )
+    return settings.model_copy(update=mode.settings())
 
 
 async def _patchright_fingerprint(settings: HttpSettings, url: str) -> dict[str, object]:
     fetcher = BrowserFetcher(
         timeout=settings.timeout,
         max_bytes=settings.max_response_bytes,
-        headless=settings.browser_headless,
+        mode=BrowserMode.of(settings),
         channel=settings.patchright_channel,
         sandbox=settings.patchright_sandbox,
         window_size=settings.browser_window_size,
@@ -177,7 +180,7 @@ async def _patchright_fingerprint(settings: HttpSettings, url: str) -> dict[str,
     )
     try:
         context = await fetcher._open()
-        page = context.pages[0] if context.pages else await context.new_page()
+        page = await fetcher._new_page(context)
         await page.goto(url, wait_until="load")
         await page.evaluate(START_SCRIPT)
         await asyncio.sleep(SETTLE_SECONDS)
@@ -190,7 +193,7 @@ async def _nodriver_fingerprint(settings: HttpSettings, url: str) -> dict[str, o
     fetcher = NodriverFetcher(
         timeout=settings.timeout,
         max_bytes=settings.max_response_bytes,
-        headless=settings.browser_headless,
+        mode=BrowserMode.of(settings),
         browser_path=settings.nodriver_browser_path,
         sandbox=settings.nodriver_sandbox,
         window_size=settings.browser_window_size,
@@ -198,7 +201,8 @@ async def _nodriver_fingerprint(settings: HttpSettings, url: str) -> dict[str, o
     )
     try:
         browser = await fetcher._open()
-        tab = await browser.get(url, new_tab=True)
+        tab = await fetcher._new_tab(browser, nodriver)
+        await tab.send(nodriver.cdp.page.navigate(url))
         await asyncio.sleep(SETTLE_SECONDS)
         await tab.evaluate(START_SCRIPT, return_by_value=True)
         await asyncio.sleep(SETTLE_SECONDS)
@@ -223,8 +227,7 @@ async def fingerprint(transports: Sequence[str], settings: HttpSettings, url: st
             seen[transport] = await _patchright_fingerprint(settings, url)
         else:
             seen[transport] = await _nodriver_fingerprint(settings, url)
-    mode = "headless" if settings.browser_headless else "headed"
-    sys.stdout.write(f"Fingerprint, {mode}, {url}\n\n")
+    sys.stdout.write(f"Fingerprint, {BrowserMode.of(settings)}, {url}\n\n")
     sys.stdout.write(f"| | {' | '.join(seen)} |\n| --- |{' --- |' * len(seen)}\n")
     for key, label in FINGERPRINT_FIELDS:
         cells = " | ".join(_cell(values.get(key)) for values in seen.values())
@@ -313,8 +316,9 @@ async def matrix(
         finally:
             await resources.sessions.aclose()
 
-    mode = "headless" if http.browser_headless else "headed"
-    sys.stdout.write(f"Matrix, {mode}, fresh profiles, retries {http.retries}\n\n")
+    sys.stdout.write(
+        f"Matrix, {BrowserMode.of(http)}, fresh profiles, retries {http.retries}\n\n",
+    )
     sys.stdout.write("| Source | Transport | Result | Challenge | Status | Server | s | Detail |\n")
     sys.stdout.write("| --- | --- | --- | --- | --- | --- | --- | --- |\n")
     for target, transport, cell in rows:
@@ -364,6 +368,11 @@ def _parser() -> argparse.ArgumentParser:
     for command in (printed, loaded):
         mode = command.add_mutually_exclusive_group()
         mode.add_argument("--headless", action="store_true", help="no window (the default)")
+        mode.add_argument(
+            "--hidden",
+            action="store_true",
+            help="an ordinary browser out of sight, as `lookup --hidden` runs it",
+        )
         mode.add_argument("--headed", action="store_true", help="a visible window on the screen")
         command.add_argument(
             "--nodriver-browser-path",
@@ -378,9 +387,16 @@ async def main() -> None:
     parser = _parser()
     args = parser.parse_args()
     nodriver_path = args.nodriver_browser_path or await chrome_for_testing()
+    mode = (
+        BrowserMode.HEADED
+        if args.headed
+        else BrowserMode.HIDDEN
+        if args.hidden
+        else BrowserMode.HEADLESS
+    )
     if args.command == "fingerprint":
         browsers = ("patchright", "nodriver") if args.transport == "all" else (args.transport,)
-        settings = http_settings(headed=args.headed, nodriver_path=nodriver_path, retries=0)
+        settings = http_settings(mode, nodriver_path=nodriver_path, retries=0)
         await fingerprint(browsers, settings, args.url)
         return
 
@@ -394,7 +410,7 @@ async def main() -> None:
         transports = [Escalation(name) for name in args.transports.split(",")]
     except ValueError as error:
         parser.error(str(error))
-    settings = http_settings(headed=args.headed, nodriver_path=nodriver_path, retries=args.retries)
+    settings = http_settings(mode, nodriver_path=nodriver_path, retries=args.retries)
     await matrix(targets, transports, settings)
 
 

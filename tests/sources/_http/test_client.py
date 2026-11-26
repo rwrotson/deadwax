@@ -27,6 +27,7 @@ from deadwax.sources import (
     PerSourceSettings,
 )
 from deadwax.sources._http import (
+    BrowserMode,
     ClientSpec,
     Fetcher,
     HostLimiters,
@@ -111,6 +112,7 @@ class Setup:
     created: list[Escalation] = field(default_factory=list)
     proxies: list[str | None] = field(default_factory=list)
     headless: list[bool] = field(default_factory=list)
+    modes: list[BrowserMode] = field(default_factory=list)
     profiles: list[Path | None] = field(default_factory=list)
     profile_dir: Path | None = None
     headed_fallback: bool = False
@@ -129,6 +131,7 @@ class Setup:
                 self.created.append(step)
                 self.proxies.append(proxy)
                 self.headless.append(settings.browser_headless)
+                self.modes.append(BrowserMode.of(settings))
                 self.profiles.append(settings.patchright_profile_dir)
                 fetcher = self.fetchers[step]
                 if isinstance(fetcher, ConfigurationError):
@@ -221,6 +224,33 @@ async def test_a_challenged_headless_browser_retries_headed_and_stays_headed() -
 
 
 @pytest.mark.asyncio
+async def test_a_hidden_browser_neither_falls_back_nor_pauses_the_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pauses: list[str] = []
+
+    @asynccontextmanager
+    async def pause() -> AsyncIterator[None]:
+        pauses.append("paused")
+        yield
+
+    monkeypatch.setattr(client_module, "pause_adapter_timeout", pause)
+    setup = Setup(
+        Server([httpx.Response(403, content=CHALLENGE)]),
+        headed_fallback=True,
+        http={"browser_headless": False, "browser_hidden": True},
+    )
+    setup.fetchers = {Escalation.BROWSER: FakeFetcher("browser", [page(200, CHALLENGE)])}
+
+    async with setup.client(Profile.BROWSER, escalation=Escalation.BROWSER) as client:
+        with pytest.raises(BlockedError, match=r"tried httpx, browser\)$"):
+            await client.get(URL)
+
+    assert setup.modes == [BrowserMode.HIDDEN]
+    assert pauses == []
+
+
+@pytest.mark.asyncio
 async def test_a_headless_source_served_headed_neither_falls_back_nor_counts_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -242,7 +272,7 @@ async def test_a_headless_source_served_headed_neither_falls_back_nor_counts_tim
         setup.resources.escalations[Escalation.BROWSER],
         client._browser_settings,
         None,
-        headed=True,
+        BrowserMode.HEADED,
     ):
         pass
 
