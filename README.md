@@ -203,6 +203,7 @@ tests/                       # mirrors the package; network is disabled
 ├── fixtures/<source>/       # recorded responses, one file per source and scenario
 ├── integration/             # live lookups, collected only with --live (poe test-live)
 scripts/record_fixtures.py   # re-records the fixtures from the live sources
+scripts/probe_access.py      # what pages see of each transport, and which protected sources it passes
 ```
 
 ## CI/CD
