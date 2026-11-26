@@ -372,6 +372,23 @@ async def test_explicit_profile_is_passed_to_nodriver(scenario: Scenario, tmp_pa
 
 
 @pytest.mark.asyncio
+async def test_a_hidden_browser_ignores_the_kept_profile(
+    scenario: Scenario, tmp_path: Path
+) -> None:
+    profile = tmp_path / "nodriver-profile"
+    fetcher = NodriverFetcher(
+        timeout=5, max_bytes=100, mode=BrowserMode.HIDDEN, profile_dir=profile
+    )
+
+    await fetcher.fetch(Request("GET", "https://example.test/page"))
+    await fetcher.aclose()
+
+    config = scenario.launched[0]["config"]
+    assert isinstance(config, FakeConfig)
+    assert "user_data_dir" not in config.options
+
+
+@pytest.mark.asyncio
 async def test_waits_for_required_page_state(scenario: Scenario) -> None:
     scenario.tab.content_sequence = ["<html>loading</html>", "<html>READY</html>"]
     fetcher = NodriverFetcher(timeout=5, max_bytes=100, challenge_wait=1)

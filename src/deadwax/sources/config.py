@@ -235,7 +235,10 @@ class HttpSettings(_Model):
     )
     nodriver_profile_dir: Path | None = Field(
         default=None,
-        description="Optional dedicated Chrome profile for Nodriver, retained between lookups",
+        description=(
+            "Optional dedicated Chrome profile for Nodriver, retained between lookups; "
+            "hidden mode always uses a temporary profile"
+        ),
     )
     nodriver_sandbox: bool = Field(
         default=True,

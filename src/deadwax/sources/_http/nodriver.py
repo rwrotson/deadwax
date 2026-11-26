@@ -372,7 +372,12 @@ class NodriverFetcher:
         }
         if self._browser_path is not None:
             options["browser_executable_path"] = str(self._browser_path)
-        if self._profile_dir is not None:
+        # A hidden browser starts without a window, and Chrome creates hidden targets only
+        # while some debuggable target exists (target_handler.cc). On a fresh profile the
+        # component extensions' service workers are such targets as they install; on a
+        # reused one nothing runs and every hidden target is refused. Nodriver's temporary
+        # profile, removed on close, keeps hidden mode working.
+        if self._profile_dir is not None and self._mode is not BrowserMode.HIDDEN:
             options["user_data_dir"] = str(self._profile_dir)
         if not self._sandbox:
             options["sandbox"] = False
