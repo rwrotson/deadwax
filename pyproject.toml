@@ -327,7 +327,7 @@ layers = [
     "client",
     "sessions",
     "impersonate | browser | nodriver | plain | cache",
-    "challenge | launch | profiles | ratelimit | retry | messages",
+    "challenge | launch | profiles | ratelimit | retry | messages | solve",
 ]
 
 [[tool.importlinter.contracts]]

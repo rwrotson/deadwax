@@ -70,7 +70,7 @@ Inside `deadwax.sources._http` (contract "R4: HTTP stack modules"), from top to 
 client
 sessions
 impersonate | browser | nodriver | plain | cache
-challenge | launch | profiles | ratelimit | retry | messages
+challenge | launch | profiles | ratelimit | retry | messages | solve
 ```
 
 ### R5. Inside `core` (contract)
