@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ import pytest
 
 from deadwax.core import ConfigurationError
 from deadwax.sources import HttpSettings
-from deadwax.sources._http import BrowserMode, NodriverFetcher, Request, TransportError
+from deadwax.sources._http import BrowserMode, NodriverFetcher, Request, TransportError, solve
 from deadwax.sources._http import client as client_module
 from deadwax.sources._http import nodriver as nodriver_module
 
@@ -29,14 +30,17 @@ class FakeTab:
     ready_states: list[str] = field(default_factory=list)
     target: SimpleNamespace = field(default_factory=lambda: SimpleNamespace(target_id="target-1"))
     commands: list[object] = field(default_factory=list)
+    document: object = None
+    frames: list[FakeFrame] = field(default_factory=list)
+    frame_requests: int = 0
 
     def add_handler(self, event: object, callback: Callable[[object], None]) -> None:
         self.callback = callback
 
-    async def send(self, command: object) -> None:
+    async def send(self, command: object) -> object:
         if not isinstance(command, str):
             self.commands.append(command)
-            return
+            return self.answer(command)
         self.url = command
         if self.status is not None and self.callback is not None:
             self.callback(
@@ -49,14 +53,28 @@ class FakeTab:
                     ),
                 ),
             )
+        return None
+
+    def answer(self, command: object) -> object:
+        match command:
+            case ("get_document", _):
+                return self.document
+            case ("quads", _):
+                return [[272, 304, 572, 304, 572, 369, 272, 369]]
+            case ("mouse", "mouseReleased", _):
+                self.content = "<html>ready</html>"
+        return None
+
+    async def get_frames(self) -> list[FakeFrame]:
+        self.frame_requests += 1
+        return self.frames
 
     async def bring_to_front(self) -> None:
         self.fronts += 1
 
     async def evaluate(self, expression: str, *, return_by_value: bool) -> object:
-        if expression == "document.readyState":
-            return self.ready_states.pop(0) if self.ready_states else "complete"
-        return self.navigation_status
+        state = self.ready_states.pop(0) if self.ready_states else "complete"
+        return json.dumps([state == "loading", 0, self.url, self.navigation_status])
 
     async def sleep(self, seconds: float) -> None:
         pass
@@ -68,6 +86,49 @@ class FakeTab:
 
     async def close(self) -> None:
         self.closed = True
+
+
+@dataclass
+class FakeFrame:
+    """The target of the Turnstile widget."""
+
+    document: object
+    target: SimpleNamespace = field(
+        default_factory=lambda: SimpleNamespace(url=nodriver_module._WIDGET + "turnstile/x"),
+    )
+    fails: bool = False
+    closed: bool = False
+
+    async def send(self, command: object) -> object:
+        if self.fails:
+            raise FakeProtocolError("No target with given id")
+        if command[0] == "get_document":  # type: ignore[index]
+            return self.document
+        return [[9, 20, 177, 20, 177, 44, 9, 44]]
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+def node(name: str, *children: object, shadow: object = None, **attributes: str) -> object:
+    return SimpleNamespace(
+        node_name=name,
+        backend_node_id=len(attributes),
+        attributes=[item for pair in attributes.items() for item in pair],
+        children=list(children),
+        shadow_roots=[shadow] if shadow is not None else None,
+        content_document=None,
+    )
+
+
+def challenge_tree() -> object:
+    """A challenge page whose widget sits in a closed shadow root, and the widget's document."""
+    widget = node("IFRAME", src=nodriver_module._WIDGET + "turnstile/x")
+    return node("#document", node("HTML", node("DIV", shadow=node("#document-fragment", widget))))
+
+
+def widget_tree() -> object:
+    return node("#document", node("BODY", node("LABEL"), node("INPUT", type="checkbox")))
 
 
 @dataclass
@@ -92,14 +153,16 @@ class FakeBrowser:
     targets: list[FakeTab] = field(default_factory=list)
     commands: list[object] = field(default_factory=list)
     refuses_targets: bool = False
+    refusals: int = 0
 
     async def get(self, url: str, *, new_tab: bool) -> FakeTab:
         return self.tab
 
     async def send(self, command: object) -> str:
         self.commands.append(command)
-        if self.refuses_targets:
-            raise FakeProtocolError("Hidden target can be created only when ...")
+        if self.refuses_targets or self.refusals:
+            self.refusals = max(self.refusals - 1, 0)
+            raise FakeProtocolError("Hidden target can be created only when remote debugging ...")
         return "target-1"
 
     async def update_targets(self) -> None:
@@ -154,7 +217,22 @@ def scenario(monkeypatch: pytest.MonkeyPatch) -> Scenario:
         set_focus_emulation_enabled=lambda **options: ("focus", options),
         set_device_metrics_override=lambda **options: ("metrics", options),
     )
-    cdp = SimpleNamespace(network=network, page=page, target=target, emulation=emulation)
+    dom = SimpleNamespace(
+        get_document=lambda **options: ("get_document", options),
+        get_content_quads=lambda **options: ("quads", options),
+    )
+    input_ = SimpleNamespace(
+        dispatch_mouse_event=lambda type_, **options: ("mouse", type_, options),
+        MouseButton=str,
+    )
+    cdp = SimpleNamespace(
+        network=network,
+        page=page,
+        target=target,
+        emulation=emulation,
+        dom=dom,
+        input_=input_,
+    )
     module = SimpleNamespace(
         start=start,
         cdp=cdp,
@@ -484,5 +562,119 @@ async def test_a_refused_hidden_target_is_a_transport_error(scenario: Scenario) 
     browser.refuses_targets = True
 
     with pytest.raises(TransportError, match="could not open a tab"):
+        await fetcher.fetch(Request("GET", "https://example.test/page"))
+    await fetcher.aclose()
+
+
+def mouse_commands(tab: FakeTab) -> list[object]:
+    return [item for item in tab.commands if isinstance(item, tuple) and item[0] == "mouse"]
+
+
+@pytest.fixture
+def still(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treat a page as static at once and skip the pauses of the mouse."""
+    monkeypatch.setattr(solve.Wait.__init__, "__defaults__", (0.0, True))
+    monkeypatch.setattr(solve, "MOUSE_STEP_SECONDS", 0.0)
+    monkeypatch.setattr(solve, "CLICK_SECONDS", 0.0)
+    monkeypatch.setattr(solve, "POLL_SECONDS", 0.001)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("still")
+async def test_a_hidden_browser_clicks_the_checkbox_in_the_widget_frame(
+    scenario: Scenario,
+) -> None:
+    scenario.tab.content = "<html><title>Just a moment...</title></html>"
+    scenario.tab.document = challenge_tree()
+    frame = FakeFrame(widget_tree())
+    scenario.tab.frames = [FakeFrame(None, SimpleNamespace(url="https://ads.test/")), frame]
+    fetcher = NodriverFetcher(timeout=5, max_bytes=1000, mode=BrowserMode.HIDDEN, auto_solve=True)
+
+    response = await fetcher.fetch(Request("GET", "https://example.test/page"))
+    await fetcher.aclose()
+
+    assert response.text == "<html>ready</html>"
+    mouse = mouse_commands(scenario.tab)
+    assert len(mouse) == solve.MOUSE_STEPS + 2
+    press = {"x": 293.0, "y": 336.0, "button": "left", "click_count": 1}
+    assert mouse[-2:] == [
+        ("mouse", "mousePressed", {"buttons": 1, **press}),
+        ("mouse", "mouseReleased", {"buttons": 0, **press}),
+    ]
+    assert frame.closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("still")
+@pytest.mark.parametrize("case", ["no widget", "no frame", "no checkbox", "frame gone"])
+async def test_a_checkbox_that_cannot_be_found_is_not_clicked(
+    scenario: Scenario,
+    case: str,
+) -> None:
+    scenario.tab.content = "<html><title>Just a moment...</title></html>"
+    scenario.tab.document = node("#document") if case == "no widget" else challenge_tree()
+    if case != "no frame":
+        tree = node("#document") if case == "no checkbox" else widget_tree()
+        scenario.tab.frames = [FakeFrame(tree, fails=case == "frame gone")]
+    fetcher = NodriverFetcher(
+        timeout=5,
+        max_bytes=1000,
+        mode=BrowserMode.HIDDEN,
+        auto_solve=True,
+        challenge_wait=0.05,
+    )
+
+    response = await fetcher.fetch(Request("GET", "https://example.test/page"))
+    await fetcher.aclose()
+
+    assert "Just a moment" in response.text
+    assert not mouse_commands(scenario.tab)
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_browser_retries_its_first_target_while_chrome_starts(
+    scenario: Scenario,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def start(**kwargs: object) -> FakeBrowser:
+        scenario.launched.append(kwargs)
+        scenario.browser = FakeBrowser(scenario.tab, refusals=2)
+        return scenario.browser
+
+    monkeypatch.setattr(nodriver_module, "_KEEPER_RETRY_SECONDS", 0.0)
+    vars(nodriver_module._module())["start"] = start
+    fetcher = NodriverFetcher(timeout=5, max_bytes=1000, mode=BrowserMode.HIDDEN)
+
+    await fetcher.fetch(Request("GET", "https://example.test/page"))
+    await fetcher.aclose()
+
+    assert scenario.browser is not None
+    assert len(scenario.browser.commands) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_browser_that_keeps_refusing_targets_fails_to_launch(
+    scenario: Scenario,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def start(**kwargs: object) -> FakeBrowser:
+        scenario.browser = FakeBrowser(scenario.tab, refuses_targets=True)
+        return scenario.browser
+
+    vars(nodriver_module._module())["start"] = start
+    fetcher = NodriverFetcher(timeout=0.05, max_bytes=1000, mode=BrowserMode.HIDDEN)
+
+    with pytest.raises(TransportError, match="could not open a hidden tab"):
+        await fetcher.fetch(Request("GET", "https://example.test/page"))
+    await fetcher.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_tab_that_never_shows_a_document_fails(scenario: Scenario) -> None:
+    scenario.tab.status = None
+    scenario.tab.content = ""
+    fetcher = NodriverFetcher(timeout=0.05, max_bytes=1000)
+
+    with pytest.raises(TransportError, match="did not load a document"):
         await fetcher.fetch(Request("GET", "https://example.test/page"))
     await fetcher.aclose()

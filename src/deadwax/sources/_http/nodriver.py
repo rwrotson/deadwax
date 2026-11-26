@@ -1,11 +1,19 @@
 import asyncio
+import contextlib
 import logging
 import re
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from pathlib import Path
 from typing import Protocol, cast
 
-from deadwax.core import ConfigurationError, SourceError, pause_adapter_timeout
+from deadwax.core import (
+    ConfigurationError,
+    SourceError,
+    TraceEvent,
+    pause_adapter_timeout,
+    trace,
+)
+from deadwax.sources._http import solve
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
 from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, window_args
 from deadwax.sources._http.messages import (
@@ -35,6 +43,23 @@ class _ResponseEvent(Protocol):
 
 class _TargetInfo(Protocol):
     target_id: str
+    url: str
+
+
+class _Node(Protocol):
+    node_name: str
+    backend_node_id: int
+    attributes: list[str] | None
+    children: list[_Node] | None
+    shadow_roots: list[_Node] | None
+    content_document: _Node | None
+
+
+class _Frame(Protocol):
+    target: _TargetInfo
+
+    async def send(self, command: object) -> object: ...
+    async def aclose(self) -> None: ...
 
 
 class _Tab(Protocol):
@@ -47,6 +72,7 @@ class _Tab(Protocol):
     async def get_content(self) -> str: ...
     async def bring_to_front(self) -> object: ...
     async def close(self) -> object: ...
+    async def get_frames(self) -> list[_Frame]: ...
     def add_handler(self, event: object, callback: Callable[[object], None]) -> None: ...
 
 
@@ -73,8 +99,14 @@ MISSING_EXTRA = (
 MISSING_BROWSER = "Chrome for Nodriver is not installed"
 _MIN_HTTP_STATUS = 100
 _MIN_ERROR_STATUS = 400
-_POLL_SECONDS = 0.25
 _ALLOW_ORIGINS = "--remote-allow-origins"
+
+# The frame of the Turnstile widget of a Cloudflare challenge.
+_WIDGET = "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/"
+
+# Chrome refuses hidden targets for a moment after it starts; the first one is retried.
+_REFUSED_TARGET = "remote debugging"
+_KEEPER_RETRY_SECONDS = 0.1
 
 logger = logging.getLogger(__name__)
 
@@ -99,46 +131,163 @@ def _chrome_error_page(content: bytes) -> bool:
     )
 
 
-def _page_response(
-    url: str,
-    content: bytes,
-    responses: list[_NavigationResponse],
-    navigation_status: object,
-    max_bytes: int,
-) -> Response:
-    final = next(
+def _final(url: str, responses: list[_NavigationResponse]) -> _NavigationResponse | None:
+    """Return the document response of a page's URL, or the last one when none matches."""
+    return next(
         (item for item in reversed(responses) if item.url == url),
         responses[-1] if responses else None,
     )
-    if final is None and (url == "about:blank" or not content.strip()):
-        raise TransportError("Nodriver did not load a document")
-    if len(content) > max_bytes:
-        raise ResponseTooLargeError(f"response is larger than {max_bytes} bytes")
-    status = final.status if final is not None else navigation_status
-    if not isinstance(status, int) or status < _MIN_HTTP_STATUS:
-        status = 200
-    return Response(
-        url=url,
-        status=status,
-        content=content,
-        headers=lower_headers(final.headers) if final is not None else {},
+
+
+def _find(node: _Node, name: str, attribute: str, prefix: str) -> _Node | None:
+    """Return the first descendant element with an attribute value, through shadow roots."""
+    values = node.attributes or []
+    if node.node_name == name and dict(zip(values[::2], values[1::2], strict=False)).get(
+        attribute,
+        "",
+    ).startswith(prefix):
+        return node
+    nested = [
+        *(node.children or []),
+        *(node.shadow_roots or []),
+        *([node.content_document] if node.content_document is not None else []),
+    ]
+    return next(
+        (found for child in nested if (found := _find(child, name, attribute, prefix))), None
     )
 
 
-async def _navigation_status(
-    tab: _Tab,
-    responses: list[_NavigationResponse],
-    wait_seconds: float,
-) -> object:
-    if responses:
-        return 0
-    return await asyncio.wait_for(
-        tab.evaluate(
-            "performance.getEntriesByType('navigation')[0]?.responseStatus || 0",
-            return_by_value=True,
-        ),
-        timeout=wait_seconds,
-    )
+class _ErrorStatus(Exception):  # noqa: N818 -- a result, not an error
+    """Chrome rendered its own page for an error status with an empty body."""
+
+    def __init__(self, response: Response) -> None:
+        super().__init__(response.status)
+        self.response = response
+
+
+class _TabView:
+    """A Nodriver tab as `solve` reads it and clicks in it."""
+
+    def __init__(
+        self,
+        tab: _Tab,
+        module: object,
+        responses: list[_NavigationResponse],
+        timeout: float,
+    ) -> None:
+        self._tab = tab
+        self._cdp = vars(vars(module)["cdp"])
+        self._protocol_error = cast(type[Exception], vars(module)["ProtocolException"])
+        self._responses = responses
+        self._timeout = timeout
+        self._frame: _Frame | None = None
+        self._clicks = 0
+        self.response: Response | None = None
+
+    async def read(self) -> solve.State | None:
+        """Return what the tab shows, or None while it has no document to read."""
+        try:
+            content = await asyncio.wait_for(self._tab.get_content(), timeout=self._timeout)
+            value = await asyncio.wait_for(
+                self._tab.evaluate(solve.PAGE_STATE, return_by_value=True),
+                timeout=self._timeout,
+            )
+        except self._protocol_error:
+            return None
+        if (decoded := solve.decode_state(value)) is None:
+            return None
+        loading, activity, url, navigation_status = decoded
+        page = content.encode()
+        if _chrome_error_page(page):
+            final = self._responses[-1] if self._responses else None
+            if final is None or final.status < _MIN_ERROR_STATUS:
+                raise TransportError("Chrome could not load the page")
+            headers = lower_headers(final.headers)
+            raise _ErrorStatus(
+                Response(url=final.url, status=final.status, content=b"", headers=headers),
+            )
+
+        # A new tab shows about:blank until the navigation commits.
+        final = _final(url, self._responses)
+        if url == "about:blank" or (final is None and not page.strip()):
+            return None
+        status = final.status if final is not None else navigation_status
+        if status < _MIN_HTTP_STATUS:
+            status = 200
+        headers = lower_headers(final.headers) if final is not None else {}
+        self.response = Response(url=url, status=status, content=page, headers=headers)
+        return solve.State(
+            content=page,
+            url=url,
+            loaded=not loading,
+            activity=activity,
+            challenge=detect_challenge(status, headers, page),
+        )
+
+    async def checkbox(self) -> solve.Point | None:
+        """Return the center of the Turnstile checkbox, which has a target of its own."""
+        dom = vars(self._cdp["dom"])
+        try:
+            root = cast(_Node, await self._tab.send(dom["get_document"](depth=-1, pierce=True)))
+            widget = _find(root, "IFRAME", "src", _WIDGET)
+            if widget is None or (frame := await self._widget_frame()) is None:
+                return None
+            quads = await self._tab.send(
+                dom["get_content_quads"](backend_node_id=widget.backend_node_id),
+            )
+            inner = cast(_Node, await frame.send(dom["get_document"](depth=-1, pierce=True)))
+            checkbox = _find(inner, "INPUT", "type", "checkbox")
+            if checkbox is None:
+                return None
+            boxes = await frame.send(
+                dom["get_content_quads"](backend_node_id=checkbox.backend_node_id),
+            )
+        except self._protocol_error:
+            await self.aclose()
+            return None
+        if not quads or not boxes:
+            return None
+        left, top = cast(list[list[float]], quads)[0][:2]
+        box = cast(list[list[float]], boxes)[0]
+        height = box[5] - box[1]
+        return solve.Point(left + box[0] + height / 2, top + box[1] + height / 2)
+
+    async def _widget_frame(self) -> _Frame | None:
+        if self._frame is None:
+            frames = await self._tab.get_frames()
+            self._frame = next(
+                (frame for frame in frames if frame.target.url.startswith(_WIDGET)),
+                None,
+            )
+        return self._frame
+
+    async def click(self, point: solve.Point) -> None:
+        """Move the mouse to the checkbox in steps and click it once."""
+        self._clicks += 1
+        trace(
+            logger,
+            TraceEvent.HTTP_SOLVE,
+            url=self.response.url if self.response is not None else None,
+            fetcher=NodriverFetcher.name,
+            attempt=self._clicks,
+        )
+        input_ = vars(self._cdp["input_"])
+        mouse = input_["dispatch_mouse_event"]
+        for step in solve.mouse_path(point):
+            await self._tab.send(mouse("mouseMoved", x=step.x, y=step.y))
+            await asyncio.sleep(solve.MOUSE_STEP_SECONDS)
+        left = input_["MouseButton"]("left")
+        press = {"x": point.x, "y": point.y, "button": left, "click_count": 1}
+        await self._tab.send(mouse("mousePressed", buttons=1, **press))
+        await asyncio.sleep(solve.CLICK_SECONDS)
+        await self._tab.send(mouse("mouseReleased", buttons=0, **press))
+
+    async def aclose(self) -> None:
+        """Close the connection to the widget's frame."""
+        if self._frame is not None:
+            frame, self._frame = self._frame, None
+            with contextlib.suppress(OSError, RuntimeError, self._protocol_error):
+                await frame.aclose()
 
 
 class NodriverFetcher:
@@ -155,7 +304,8 @@ class NodriverFetcher:
         mode: BrowserMode = BrowserMode.HEADLESS,
         browser_path: Path | None = None,
         sandbox: bool = True,
-        challenge_wait: float = 5.0,
+        challenge_wait: float = 10.0,
+        auto_solve: bool = False,
         manual_challenge_wait: float = 60.0,
         profile_dir: Path | None = None,
         window_size: str = "1440x900",
@@ -174,6 +324,7 @@ class NodriverFetcher:
         self._browser_path = browser_path
         self._sandbox = sandbox
         self._challenge_wait = challenge_wait
+        self._auto_solve = auto_solve and mode is not BrowserMode.HEADLESS
         self._manual_challenge_wait = manual_challenge_wait
         self._profile_dir = profile_dir
         self._window_size = window_size
@@ -252,14 +403,20 @@ class NodriverFetcher:
         network = vars(cdp["network"])
         navigate = vars(cdp["page"])["navigate"]
         tab.add_handler(network["ResponseReceived"], record)
+        view = _TabView(tab, module, responses, self._timeout)
         try:
             await asyncio.wait_for(tab.send(network["enable"]()), timeout=self._timeout)
             await asyncio.wait_for(tab.send(navigate(request.full_url)), timeout=self._timeout)
-            response = await self._ready_response(tab, request, responses)
+            response = await self._ready_response(tab, view, request.required_marker)
+        except _ErrorStatus as error:
+            return error.response
         except (TimeoutError, OSError, RuntimeError, protocol_error) as error:
             raise TransportError(f"{type(error).__name__}: {error}") from error
         finally:
+            await view.aclose()
             await tab.close()
+        if len(response.content) > self._max_bytes:
+            raise ResponseTooLargeError(f"response is larger than {self._max_bytes} bytes")
         return response
 
     async def _keep_profile(self, browser: _Browser, module: object) -> None:
@@ -269,7 +426,20 @@ class NodriverFetcher:
         refuses to create hidden targets.
         """
         target = vars(vars(vars(module)["cdp"])["target"])
-        await browser.send(target["create_target"]("about:blank", hidden=True))
+        protocol_error = cast(type[Exception], vars(module)["ProtocolException"])
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._timeout
+        while True:
+            try:
+                await browser.send(target["create_target"]("about:blank", hidden=True))
+            except protocol_error as error:
+                if _REFUSED_TARGET not in str(error) or loop.time() >= deadline:
+                    raise TransportError(
+                        f"Nodriver could not open a hidden tab: {error}"
+                    ) from error
+                await asyncio.sleep(_KEEPER_RETRY_SECONDS)
+            else:
+                return
 
     async def _new_tab(self, browser: _Browser, module: object) -> _Tab:
         """Open a tab; a hidden browser opens a hidden target, which has no window."""
@@ -300,73 +470,21 @@ class NodriverFetcher:
     async def _ready_response(
         self,
         tab: _Tab,
-        request: Request,
-        responses: list[_NavigationResponse],
+        view: _TabView,
+        marker: bytes | None,
     ) -> Response:
         """Wait for the page to clear; a visible browser then asks the visitor for help."""
-        response, ready = await self._poll(tab, request, responses, self._challenge_wait)
-        if ready or self._mode is not BrowserMode.HEADED:
-            return response
-        challenge = detect_challenge(response.status, response.headers, response.content)
-        if challenge not in SOLVABLE_CHALLENGES:
-            return response
-        async with pause_adapter_timeout(), self._front:
-            await tab.bring_to_front()
-            logger.warning(SOLVE_PROMPT, tab.url, self._manual_challenge_wait)
-            response, _ = await self._poll(tab, request, responses, self._manual_challenge_wait)
-        return response
-
-    async def _poll(
-        self,
-        tab: _Tab,
-        request: Request,
-        responses: list[_NavigationResponse],
-        wait: float,
-    ) -> tuple[Response, bool]:
-        """Return the page once it is ready or the wait ends, and whether it is ready."""
-        deadline = asyncio.get_running_loop().time() + wait
-        while True:
-            content = (await asyncio.wait_for(tab.get_content(), timeout=self._timeout)).encode()
-            if _chrome_error_page(content):
-                final = responses[-1] if responses else None
-                if final is None or final.status < _MIN_ERROR_STATUS:
-                    raise TransportError("Chrome could not load the page")
-
-                # Chrome shows its own page for an error status with an empty body.
-                headers = lower_headers(final.headers)
-                return Response(
-                    url=final.url,
-                    status=final.status,
-                    content=b"",
-                    headers=headers,
-                ), True
-            navigation_status = await _navigation_status(tab, responses, self._timeout)
-            response = _page_response(
-                tab.url,
-                content,
-                responses,
-                navigation_status,
-                self._max_bytes,
-            )
-            loading = (
-                await asyncio.wait_for(
-                    tab.evaluate("document.readyState", return_by_value=True),
-                    timeout=self._timeout,
-                )
-                == "loading"
-            )
-            incomplete = loading or (
-                request.required_marker is not None and request.required_marker not in content
-            )
-            if (
-                not incomplete
-                and detect_challenge(response.status, response.headers, content) is None
-            ):
-                return response, True
-            remaining = deadline - asyncio.get_running_loop().time()
-            if remaining <= 0:
-                return response, False
-            await asyncio.sleep(min(_POLL_SECONDS, remaining))
+        wait = solve.Wait(self._timeout, self._challenge_wait)
+        state = await solve.settle(view, marker, wait, auto_solve=self._auto_solve)
+        if state is None or view.response is None:
+            raise TransportError("Nodriver did not load a document")
+        if self._mode is BrowserMode.HEADED and state.challenge in SOLVABLE_CHALLENGES:
+            async with pause_adapter_timeout(), self._front:
+                await tab.bring_to_front()
+                logger.warning(SOLVE_PROMPT, view.response.url, self._manual_challenge_wait)
+                manual = solve.Wait(self._timeout, self._manual_challenge_wait, None, shared=False)
+                await solve.settle(view, marker, manual)
+        return view.response
 
     async def aclose(self) -> None:
         """Stop the browser and discard its temporary profile."""

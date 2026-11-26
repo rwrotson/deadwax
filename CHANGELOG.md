@@ -7,9 +7,11 @@ All notable changes to this project will be documented in this file.
 ### Feat
 
 - **sources**: add a hidden browser mode (`http.browser_hidden`, `lookup --hidden`) that runs Patchright and Nodriver out of sight with no manual challenge prompt
+- **sources**: add `http.browser_auto_solve` and `http.browser_solve_wait`: a hidden or headed browser clicks the checkbox of a Cloudflare challenge, at most twice per page; each click is traced as `http.solve`
 
 ### Behaviour changes
 
+- **sources**: browser transports wait while a challenged page keeps changing, and a static Cloudflare challenge ends the wait early; `http.browser_challenge_wait` defaults to 10 s instead of 5 and is shared by the browser steps of one request. Patchright navigates until the response commits instead of `DOMContentLoaded`, so a page whose parser waits on slow scripts no longer fails the 15 s navigation timeout.
 - **cli**: Patchright and Nodriver profiles now default to `profiles/patchright` and `profiles/nodriver` in the user data directory, so cookies and challenge clearances persist between runs; the library default stays a temporary profile. Two lookups that use the same browser transport can no longer run at the same time.
 
 ## v0.3.0 (2026-11-25)

@@ -192,9 +192,27 @@ class HttpSettings(_Model):
         description="Optional dedicated Chrome profile for Patchright, retained between lookups",
     )
     browser_challenge_wait: float = Field(
-        default=5.0,
+        default=10.0,
         ge=0,
-        description="Seconds to wait for a challenge or required page state in a browser",
+        description=(
+            "Seconds the browser transports of one request wait together for a challenge or "
+            "required page state; a Cloudflare challenge that stops changing ends the wait early"
+        ),
+    )
+    browser_auto_solve: bool = Field(
+        default=False,
+        description=(
+            "Click the checkbox of a Cloudflare challenge in a hidden or visible Patchright or "
+            "Nodriver page, at most twice per page"
+        ),
+    )
+    browser_solve_wait: float = Field(
+        default=20.0,
+        ge=0,
+        description=(
+            "Seconds that replace browser_challenge_wait while browser_auto_solve is on; a click "
+            "needs about 18 s from the page's load to its result"
+        ),
     )
     headed_fallback: bool = Field(
         default=True,

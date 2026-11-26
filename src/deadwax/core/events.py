@@ -30,6 +30,7 @@ class TraceEvent(StrEnum):
     HTTP_CHALLENGE = "http.challenge"
     HTTP_HEADED_FALLBACK = "http.headed_fallback"
     HTTP_PAGE_INCOMPLETE = "http.page_incomplete"
+    HTTP_SOLVE = "http.solve"
     HTTP_STEP_DROPPED = "http.step_dropped"
     HTTP_STEP_FAILED = "http.step_failed"
     SEARCH_PICK = "search.pick"

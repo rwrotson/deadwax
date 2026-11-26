@@ -7,7 +7,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit, urlunsplit
 
-from deadwax.core import ConfigurationError, SourceError, pause_adapter_timeout
+from deadwax.core import (
+    ConfigurationError,
+    SourceError,
+    TraceEvent,
+    pause_adapter_timeout,
+    trace,
+)
+from deadwax.sources._http import solve
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
 from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, window_args
 from deadwax.sources._http.messages import (
@@ -29,10 +36,16 @@ MISSING_EXTRA = (
 )
 MISSING_BROWSER = "Chromium for Patchright is not installed: run 'patchright install chromium'"
 
-_POLL_SECONDS = 0.25
+_POLL_SECONDS = solve.POLL_SECONDS
 
 # Page errors while a navigation replaces the document; the next poll reads the new one.
 _NAVIGATING = ("page is navigating and changing the content", "Execution context was destroyed")
+
+# The Turnstile widget of a Cloudflare challenge, its checkbox, and how long a found checkbox
+# may take to report its position.
+_WIDGET = "iframe[src^='https://challenges.cloudflare.com/cdn-cgi/challenge-platform/']"
+_CHECKBOX = "input[type=checkbox]"
+_LOCATE_MS = 1000
 
 # Chromium's navigation error for an error status whose body it does not render.
 _STATUS_WITHOUT_PAGE = "net::ERR_HTTP_RESPONSE_CODE_FAILURE"
@@ -120,6 +133,65 @@ def _status(navigations: list[PageResponse]) -> int:
     return navigations[-1].status if navigations else 200
 
 
+class _PageView:
+    """A Patchright page as `solve` reads it and clicks in it."""
+
+    def __init__(self, page: Page, navigations: list[PageResponse]) -> None:
+        self._page = page
+        self._navigations = navigations
+        self._clicks = 0
+
+    async def read(self) -> solve.State | None:
+        """Return what the page shows, or None while a navigation replaces its document."""
+        from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
+
+        try:
+            content = (await self._page.content()).encode()
+            value = await self._page.evaluate(solve.PAGE_STATE)
+        except Error as error:
+            if any(marker in str(error) for marker in _NAVIGATING):
+                return None
+            raise
+        if (decoded := solve.decode_state(value)) is None:
+            return None
+        loading, activity, url, _ = decoded
+        return solve.State(
+            content=content,
+            url=url,
+            loaded=not loading,
+            activity=activity,
+            challenge=detect_challenge(_status(self._navigations), {}, content),
+        )
+
+    async def checkbox(self) -> solve.Point | None:
+        """Return the center of the Turnstile checkbox; locators pierce closed shadow roots."""
+        checkbox = self._page.frame_locator(_WIDGET).locator(_CHECKBOX).first
+        if not await checkbox.count():
+            return None
+        box = await checkbox.bounding_box(timeout=_LOCATE_MS)
+        if box is None:
+            return None
+        return solve.Point(box["x"] + box["height"] / 2, box["y"] + box["height"] / 2)
+
+    async def click(self, point: solve.Point) -> None:
+        """Move the mouse to the checkbox in steps and click it once."""
+        self._clicks += 1
+        trace(
+            logger,
+            TraceEvent.HTTP_SOLVE,
+            url=self._page.url,
+            fetcher=BrowserFetcher.name,
+            attempt=self._clicks,
+        )
+        mouse = self._page.mouse
+        for step in solve.mouse_path(point):
+            await mouse.move(step.x, step.y)
+            await asyncio.sleep(solve.MOUSE_STEP_SECONDS)
+        await mouse.down()
+        await asyncio.sleep(solve.CLICK_SECONDS)
+        await mouse.up()
+
+
 class BrowserFetcher:
     """Patchright Chromium that loads pages the way a visitor's browser does."""
 
@@ -134,7 +206,8 @@ class BrowserFetcher:
         mode: BrowserMode = BrowserMode.HEADLESS,
         channel: str = "chromium",
         sandbox: bool = True,
-        challenge_wait: float = 5.0,
+        challenge_wait: float = 10.0,
+        auto_solve: bool = False,
         manual_challenge_wait: float = 60.0,
         profile_dir: Path | None = None,
         window_size: str = "1440x900",
@@ -145,6 +218,7 @@ class BrowserFetcher:
             import patchright.async_api  # noqa: F401, PLC0415 -- optional extra (R7)
         except ImportError as error:
             raise ConfigurationError(MISSING_EXTRA) from error
+        self._timeout = timeout
         self._timeout_ms = timeout * 1000
         self._max_bytes = max_bytes
         self._proxy = proxy
@@ -152,6 +226,7 @@ class BrowserFetcher:
         self._channel = channel
         self._sandbox = sandbox
         self._challenge_wait = challenge_wait
+        self._auto_solve = auto_solve and mode is not BrowserMode.HEADLESS
         self._manual_challenge_wait = manual_challenge_wait
         self._profile_dir = profile_dir
         self._window_size = window_size
@@ -325,11 +400,7 @@ class BrowserFetcher:
         page.on("response", record)
         try:
             try:
-                await page.goto(
-                    request.full_url,
-                    wait_until="domcontentloaded",
-                    timeout=self._timeout_ms,
-                )
+                await page.goto(request.full_url, wait_until="commit", timeout=self._timeout_ms)
             except Error as error:
                 if _STATUS_WITHOUT_PAGE not in str(error) or not navigations:
                     raise
@@ -342,7 +413,7 @@ class BrowserFetcher:
                     headers=headers,
                 )
 
-            content = await self._ready_content(page, request, navigations)
+            content = (await self._ready(page, request.required_marker, navigations)).content
             final = navigations[-1] if navigations else None
             headers = await final.all_headers() if final is not None else {}
             url = page.url
@@ -361,8 +432,8 @@ class BrowserFetcher:
         """Send a same-origin POST with the profile's browser cookies."""
         parts = urlsplit(request.full_url)
         origin = urlunsplit((parts.scheme, parts.netloc, "/", "", ""))
-        await page.goto(origin, wait_until="domcontentloaded", timeout=self._timeout_ms)
-        await self._ready_content(page, Request("GET", origin), [])
+        await page.goto(origin, wait_until="commit", timeout=self._timeout_ms)
+        await self._ready(page, None, [])
         result = await page.evaluate(
             """async ({url, headers, body}) => {
                 const response = await fetch(url, {method: 'POST', headers, body});
@@ -386,61 +457,26 @@ class BrowserFetcher:
             headers=result["headers"],
         )
 
-    async def _ready_content(
+    async def _ready(
         self,
         page: Page,
-        request: Request,
+        marker: bytes | None,
         navigations: list[PageResponse],
-    ) -> bytes:
+    ) -> solve.State:
         """Wait for the page to clear; a visible browser then asks the visitor for help."""
-        content, ready = await self._poll(page, request, navigations, self._challenge_wait)
-        if ready or self._mode is not BrowserMode.HEADED:
-            return content
-        if detect_challenge(_status(navigations), {}, content) not in SOLVABLE_CHALLENGES:
-            return content
+        view = _PageView(page, navigations)
+        wait = solve.Wait(self._timeout, self._challenge_wait)
+        state = await solve.settle(view, marker, wait, auto_solve=self._auto_solve)
+        if state is None:
+            raise TransportError(f"the page did not finish loading within {self._timeout:g} s")
+        if self._mode is not BrowserMode.HEADED or state.challenge not in SOLVABLE_CHALLENGES:
+            return state
         async with pause_adapter_timeout(), self._front:
             await page.bring_to_front()
             logger.warning(SOLVE_PROMPT, page.url, self._manual_challenge_wait)
-            content, _ = await self._poll(
-                page,
-                request,
-                navigations,
-                self._manual_challenge_wait,
-            )
-        return content
-
-    async def _poll(
-        self,
-        page: Page,
-        request: Request,
-        navigations: list[PageResponse],
-        wait: float,
-    ) -> tuple[bytes, bool]:
-        """Return the content once it is ready or the wait ends, and whether it is ready."""
-        from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
-
-        deadline = asyncio.get_running_loop().time() + wait
-        while True:
-            try:
-                content = (await page.content()).encode()
-                loading = await page.evaluate("document.readyState") == "loading"
-            except Error as error:
-                if (
-                    not any(marker in str(error) for marker in _NAVIGATING)
-                    or asyncio.get_running_loop().time() >= deadline
-                ):
-                    raise
-                await asyncio.sleep(_POLL_SECONDS)
-                continue
-            incomplete = loading or (
-                request.required_marker is not None and request.required_marker not in content
-            )
-            if not incomplete and detect_challenge(_status(navigations), {}, content) is None:
-                return content, True
-            remaining = deadline - asyncio.get_running_loop().time()
-            if remaining <= 0:
-                return content, False
-            await asyncio.sleep(min(_POLL_SECONDS, remaining))
+            manual = solve.Wait(self._timeout, self._manual_challenge_wait, None, shared=False)
+            settled = await solve.settle(view, marker, manual)
+        return settled or state
 
     async def aclose(self) -> None:
         """Close the browser and stop Patchright."""

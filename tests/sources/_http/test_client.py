@@ -42,6 +42,7 @@ from deadwax.sources._http import (
     redact,
     route,
     route_profile,
+    solve,
 )
 from deadwax.sources._http import client as client_module
 
@@ -221,6 +222,63 @@ async def test_a_challenged_headless_browser_retries_headed_and_stays_headed() -
     assert first.text == second.text == "<html>ok</html>"
     assert setup.headless == [True, False]
     assert len(browser.requests) == 3
+
+
+@dataclass
+class DeadlineFetcher(FakeFetcher):
+    """Records the challenge deadline each request sees, then lets loop time pass."""
+
+    deadlines: list[float] = field(default_factory=list)
+
+    async def fetch(self, request: Request) -> Response:
+        self.deadlines.append(solve.challenge_deadline(99))
+        await asyncio.sleep(0.01)
+        return await super().fetch(request)
+
+
+@pytest.mark.asyncio
+async def test_the_browser_steps_of_a_request_share_one_challenge_wait() -> None:
+    setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]))
+    setup.http = {"browser_challenge_wait": 7.0}
+    browser = DeadlineFetcher("browser", [page(200, CHALLENGE)])
+    nodriver = DeadlineFetcher("nodriver", [page(200, CHALLENGE), page()])
+    setup.fetchers = {
+        Escalation.IMPERSONATE: FakeFetcher("impersonate", [page(403, CHALLENGE)]),
+        Escalation.BROWSER: browser,
+        Escalation.NODRIVER: nodriver,
+    }
+
+    async with setup.client(Profile.BROWSER) as client:
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        with pytest.raises(BlockedError):
+            await client.get(URL)
+        await client.get(URL)
+
+    first = browser.deadlines[0]
+    assert first == nodriver.deadlines[0]
+    assert started + 7 <= first < started + 8
+    assert nodriver.deadlines[1] > first
+
+
+@pytest.mark.asyncio
+async def test_a_headed_fallback_gets_the_challenge_wait_anew() -> None:
+    setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]), headed_fallback=True)
+    browser = DeadlineFetcher("browser", [page(200, CHALLENGE), page()])
+    setup.fetchers = {Escalation.BROWSER: browser}
+
+    async with setup.client(Profile.BROWSER, escalation=Escalation.BROWSER) as client:
+        await client.get(URL)
+
+    headless, headed = browser.deadlines
+    assert headed > headless
+
+
+@pytest.mark.parametrize(("auto_solve", "expected"), [(False, 10.0), (True, 20.0)])
+def test_auto_solve_replaces_the_challenge_wait(auto_solve: bool, expected: float) -> None:
+    settings = HttpSettings(browser_auto_solve=auto_solve)
+
+    assert client_module.challenge_seconds(settings) == expected
 
 
 @pytest.mark.asyncio

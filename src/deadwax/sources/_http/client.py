@@ -43,6 +43,7 @@ from deadwax.sources._http.profiles import CHROME, Profile, api_headers, browser
 from deadwax.sources._http.ratelimit import HostLimiters, Sleep
 from deadwax.sources._http.retry import RETRY_STATUSES, RetryPolicy
 from deadwax.sources._http.sessions import BROWSER_STEPS, BrowserSessions, FetcherFactory
+from deadwax.sources._http.solve import challenge_budget, renew_budget
 from deadwax.sources.config import DIRECT, ClientSettings, Escalation, HttpSettings
 
 logger = logging.getLogger(__name__)
@@ -86,7 +87,8 @@ def _nodriver(settings: HttpSettings, proxy: str | None) -> Fetcher:
         mode=BrowserMode.of(settings),
         browser_path=settings.nodriver_browser_path,
         sandbox=settings.nodriver_sandbox,
-        challenge_wait=settings.browser_challenge_wait,
+        challenge_wait=challenge_seconds(settings),
+        auto_solve=settings.browser_auto_solve,
         manual_challenge_wait=settings.headed_challenge_wait,
         profile_dir=settings.nodriver_profile_dir,
         window_size=settings.browser_window_size,
@@ -102,7 +104,8 @@ def _browser(settings: HttpSettings, proxy: str | None) -> Fetcher:
         proxy=proxy,
         mode=BrowserMode.of(settings),
         channel=settings.patchright_channel,
-        challenge_wait=settings.browser_challenge_wait,
+        challenge_wait=challenge_seconds(settings),
+        auto_solve=settings.browser_auto_solve,
         manual_challenge_wait=settings.headed_challenge_wait,
         profile_dir=settings.patchright_profile_dir,
         sandbox=settings.patchright_sandbox,
@@ -110,6 +113,13 @@ def _browser(settings: HttpSettings, proxy: str | None) -> Fetcher:
         args=settings.browser_args,
         bypass=settings.proxy_bypass,
     )
+
+
+def challenge_seconds(settings: HttpSettings) -> float:
+    """Return how long the browser transports of one request may wait for a challenge."""
+    if settings.browser_auto_solve:
+        return settings.browser_solve_wait
+    return settings.browser_challenge_wait
 
 
 def _installed(package: str) -> bool:
@@ -275,7 +285,7 @@ class HttpClient:
             f"{self._settings.patchright_profile_dir}|{self._settings.nodriver_profile_dir}|"
             f"{self._settings.headed_fallback}|{self._settings.headed_challenge_wait}|"
             f"{self._settings.browser_window_size}|{self._settings.browser_args}|"
-            f"{self._settings.proxy_bypass}"
+            f"{self._settings.proxy_bypass}|{self._settings.browser_auto_solve}"
         )
         self._policy_signature = (
             f"{','.join(self._steps)}:{hashlib.sha256(profile_policy.encode()).hexdigest()}"
@@ -405,7 +415,8 @@ class HttpClient:
             exchange.cache = "miss"
 
         try:
-            response = await self._fetch(request, exchange)
+            with challenge_budget(challenge_seconds(self._settings)):
+                response = await self._fetch(request, exchange)
         except BlockedError as error:
             if cache is not None and error.url is not None:
                 marker = Response(
@@ -510,6 +521,7 @@ class HttpClient:
             challenge_reason = reason if challenge else challenge_reason
             if challenge and self._falls_back(step, reason):
                 self._mode = BrowserMode.HEADED
+                renew_budget()
                 trace(logger, TraceEvent.HTTP_HEADED_FALLBACK, url=safe_url, fetcher=label)
                 continue
             level += 1

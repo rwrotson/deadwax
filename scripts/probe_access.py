@@ -158,12 +158,19 @@ async def chrome_for_testing() -> Path:
         return Path(playwright.chromium.executable_path)
 
 
-def http_settings(mode: BrowserMode, *, nodriver_path: Path | None, retries: int) -> HttpSettings:
+def http_settings(
+    mode: BrowserMode,
+    *,
+    nodriver_path: Path | None,
+    retries: int,
+    auto_solve: bool = False,
+) -> HttpSettings:
     """Library defaults with temporary profiles, no headed fallback, and the chosen mode."""
     settings = HttpSettings(
         headed_fallback=False,
         retries=retries,
         nodriver_browser_path=nodriver_path,
+        browser_auto_solve=auto_solve,
     )
     return settings.model_copy(update=mode.settings())
 
@@ -290,34 +297,34 @@ async def _load(
 
 async def matrix(
     targets: Sequence[Target],
-    transports: Sequence[Escalation],
+    ladders: Sequence[tuple[Escalation, ...]],
     http: HttpSettings,
 ) -> None:
-    """Load every target through each transport alone and print one row per pair.
+    """Load every target through each ladder of transports and print one row per pair.
 
-    The transports run one after another, each with resources of its own, so that one
+    The ladders run one after another, each with resources of its own, so that one
     browser and one temporary profile are open at a time.
     """
     config = LookupConfig(http=http)
-    rows: list[tuple[Target, Escalation, Cell]] = []
-    for transport in transports:
+    rows: list[tuple[Target, str, Cell]] = []
+    for ladder in ladders:
+        name = ",".join(ladder)
         resources = HttpResources()
         specs = _specs(config, resources)
         try:
             for target in targets:
                 settings = config.client_settings(target.source).model_copy(
-                    update={"html_transports": (transport,), "http": http},
+                    update={"html_transports": ladder, "http": http},
                 )
                 cell = await _load(target, specs[target.source], settings, resources)
-                rows.append((target, transport, cell))
-                sys.stderr.write(
-                    f"{target.source} {transport}: {cell.result} {cell.seconds:.1f}s\n"
-                )
+                rows.append((target, name, cell))
+                sys.stderr.write(f"{target.source} {name}: {cell.result} {cell.seconds:.1f}s\n")
         finally:
             await resources.sessions.aclose()
 
     sys.stdout.write(
-        f"Matrix, {BrowserMode.of(http)}, fresh profiles, retries {http.retries}\n\n",
+        f"Matrix, {BrowserMode.of(http)}, auto-solve {http.browser_auto_solve}, "
+        f"fresh profiles, retries {http.retries}\n\n",
     )
     sys.stdout.write("| Source | Transport | Result | Challenge | Status | Server | s | Detail |\n")
     sys.stdout.write("| --- | --- | --- | --- | --- | --- | --- | --- |\n")
@@ -364,6 +371,16 @@ def _parser() -> argparse.ArgumentParser:
         help="comma-separated transports, each in a client of its own (default: %(default)s)",
     )
     loaded.add_argument("--retries", type=int, default=0, help="retries per request (default: 0)")
+    loaded.add_argument(
+        "--ladder",
+        action="store_true",
+        help="try the transports in order in one client, as a lookup does",
+    )
+    loaded.add_argument(
+        "--auto-solve",
+        action="store_true",
+        help="click the checkbox of a Cloudflare challenge (http.browser_auto_solve)",
+    )
 
     for command in (printed, loaded):
         mode = command.add_mutually_exclusive_group()
@@ -410,8 +427,14 @@ async def main() -> None:
         transports = [Escalation(name) for name in args.transports.split(",")]
     except ValueError as error:
         parser.error(str(error))
-    settings = http_settings(mode, nodriver_path=nodriver_path, retries=args.retries)
-    await matrix(targets, transports, settings)
+    settings = http_settings(
+        mode,
+        nodriver_path=nodriver_path,
+        retries=args.retries,
+        auto_solve=args.auto_solve,
+    )
+    ladders = [tuple(transports)] if args.ladder else [(transport,) for transport in transports]
+    await matrix(targets, ladders, settings)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,10 @@ MOUSE_STEPS = 20
 MOUSE_STEP_SECONDS = 0.02
 CLICK_SECONDS = 0.05
 
+# A Turnstile widget took about 4 s from a click to the next navigation; the page gets this long
+# beyond STATIC_SECONDS before a second click.
+AFTER_CLICK_SECONDS = 2.0
+
 # Where the mouse starts, relative to the checkbox it clicks.
 APPROACH_X = -80.0
 APPROACH_Y = 30.0
@@ -73,14 +77,15 @@ class Page(Protocol):
 class Wait:
     """How long a browser reads a page that is not ready yet.
 
-    The document gets `load` seconds. A page that then shows a challenge or lacks its required
-    marker is read until `until` on the loop clock, and a Cloudflare challenge also until it has not
-    changed for `still` seconds.
+    The document gets `load` seconds. A loaded page that shows a challenge or lacks its required
+    marker gets `challenge` more seconds, taken from the request's shared budget when `shared`;
+    a Cloudflare challenge ends the wait once it has not changed for `still` seconds.
     """
 
     load: float
-    until: float | None
+    challenge: float
     still: float | None = STATIC_SECONDS
+    shared: bool = True
 
 
 @dataclass(slots=True)
@@ -147,29 +152,41 @@ class _Watch:
     """Follows a page from one read to the next and says when to stop."""
 
     marker: bytes | None
+    wait: Wait
     load_until: float
-    until: float | None
-    still: float | None
     auto_solve: bool
+    until: float | None = None
     signature: tuple[bytes, str, int] | None = None
     changed_at: float = 0.0
     tries: int = 0
 
     def verdict(self, state: State | None, now: float) -> _Verdict:
         """Decide what to do after a read."""
-        if state is None or not state.loaded:
+        # A parser that waits on slow scripts can keep a document loading for longer than the
+        # load timeout; once that has passed, the document is read as it is.
+        if state is None or (not state.loaded and now < self.load_until):
             limit = self.load_until if self.until is None else max(self.load_until, self.until)
             return _Verdict.WAIT if now < limit else _Verdict.UNLOADED
         if state.challenge is None and (self.marker is None or self.marker in state.content):
             return _Verdict.READY
-        if self.until is not None and now >= self.until:
+        if self.until is None:
+            self.until = self._deadline(now)
+        if now >= self.until:
             return _Verdict.DONE
-        quiet = self.still is not None and now - self.changed_at < self.still
-        if state.challenge != CLOUDFLARE or self.changed(state, now) or quiet:
+        if state.challenge != CLOUDFLARE or self.changed(state, now) or self.recent(now):
             return _Verdict.WAIT
         if not self.auto_solve or self.tries == CLICK_TRIES:
             return _Verdict.DONE
         return _Verdict.CLICK
+
+    def _deadline(self, now: float) -> float:
+        if self.wait.shared:
+            return challenge_deadline(self.wait.challenge)
+        return now + self.wait.challenge
+
+    def recent(self, now: float) -> bool:
+        """Whether the page changed too recently to click it or give up on it."""
+        return self.wait.still is None or now - self.changed_at < self.wait.still
 
     def changed(self, state: State, now: float) -> bool:
         """Note a read; return whether the page differs from the one before."""
@@ -182,7 +199,7 @@ class _Watch:
     def clicked(self, now: float) -> None:
         """Count a click and give the page time to react to it."""
         self.tries += 1
-        self.changed_at = now
+        self.changed_at = now + AFTER_CLICK_SECONDS
 
 
 def mouse_path(point: Point) -> list[Point]:
@@ -205,18 +222,13 @@ async def settle(
 ) -> State | None:
     """Read a page until it is ready, stops changing, or runs out of time.
 
-    A page is ready when it shows no challenge and contains `marker`, if any. Returns None when the
-    document does not load. With `auto_solve`, a Cloudflare challenge that stopped changing is
-    clicked on its Turnstile checkbox, at most `CLICK_TRIES` times.
+    A page is ready when it shows no challenge and contains `marker`, if any; a document still
+    parsing after `wait.load` seconds is read as it is. Returns None when no document can be
+    read. With `auto_solve`, a Cloudflare challenge that stopped changing is clicked on its
+    Turnstile checkbox, at most `CLICK_TRIES` times.
     """
     loop = asyncio.get_running_loop()
-    watch = _Watch(
-        marker,
-        loop.time() + wait.load,
-        wait.until,
-        wait.still,
-        auto_solve,
-    )
+    watch = _Watch(marker, wait, loop.time() + wait.load, auto_solve)
     while True:
         state = await page.read()
         verdict = watch.verdict(state, loop.time())

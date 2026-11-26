@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import sys
 import tempfile
@@ -21,6 +22,7 @@ from deadwax.sources._http import (
     ResponseTooLargeError,
     TransportError,
     launch_proxy,
+    solve,
 )
 from deadwax.sources._http import browser as browser_module
 from deadwax.sources._http import client as client_module
@@ -55,6 +57,10 @@ class Scenario:
     process_ignores_close: bool = False
     connections: list[str] = field(default_factory=list)
     commands: list[tuple[str, object]] = field(default_factory=list)
+    checkbox: dict[str, float] | None = None
+    unreadable: bool = False
+    mouse: list[tuple[str, float, float] | str] = field(default_factory=list)
+    locators: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -75,9 +81,50 @@ class FakeResponse:
         return {"content-type": "text/html", "x-status": str(self.status)}
 
 
+@dataclass
+class FakeMouse:
+    scenario: Scenario
+
+    async def move(self, x: float, y: float) -> None:
+        self.scenario.mouse.append(("move", x, y))
+
+    async def down(self) -> None:
+        self.scenario.mouse.append("down")
+
+    async def up(self) -> None:
+        self.scenario.mouse.append("up")
+        self.scenario.html = "<html>page</html>"
+
+
+@dataclass
+class FakeLocator:
+    scenario: Scenario
+
+    def frame_locator(self, selector: str) -> FakeLocator:
+        self.scenario.locators.append(selector)
+        return self
+
+    def locator(self, selector: str) -> FakeLocator:
+        self.scenario.locators.append(selector)
+        return self
+
+    @property
+    def first(self) -> FakeLocator:
+        return self
+
+    async def count(self) -> int:
+        return int(self.scenario.checkbox is not None)
+
+    async def bounding_box(self, **options: object) -> dict[str, float] | None:
+        box, self.scenario.checkbox = self.scenario.checkbox, None
+        return box or None
+
+
 class FakePage:
     def __init__(self, scenario: Scenario) -> None:
         self.scenario = scenario
+        self.mouse = FakeMouse(scenario)
+        self.frame_locator = FakeLocator(scenario).frame_locator
         self.main_frame = object()
         self.handlers: list[Callable[[FakeResponse], None]] = []
         self.url = "about:blank"
@@ -119,8 +166,11 @@ class FakePage:
         script: str,
         arguments: dict[str, object] | None = None,
     ) -> object:
+        if arguments is None and self.scenario.unreadable:
+            return None
         if arguments is None:
-            return self.scenario.ready_states.pop(0) if self.scenario.ready_states else "complete"
+            state = self.scenario.ready_states.pop(0) if self.scenario.ready_states else "complete"
+            return json.dumps([state == "loading", 0, self.url, 0])
         return {
             "url": arguments["url"],
             "status": 200,
@@ -818,3 +868,91 @@ async def test_a_hidden_browser_that_does_not_exit_is_killed(
     await fetcher.aclose()
 
     assert scenario.processes[0].killed
+
+
+@pytest.fixture
+def still(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treat a page as static at once and skip the pauses of the mouse."""
+    monkeypatch.setattr(solve.Wait.__init__, "__defaults__", (0.0, True))
+    monkeypatch.setattr(solve, "MOUSE_STEP_SECONDS", 0.0)
+    monkeypatch.setattr(solve, "CLICK_SECONDS", 0.0)
+    monkeypatch.setattr(solve, "POLL_SECONDS", 0.001)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("still")
+async def test_a_hidden_browser_clicks_the_turnstile_checkbox(
+    scenario: Scenario,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    scenario.html = CHALLENGE
+    scenario.checkbox = {"x": 281.0, "y": 324.5, "width": 168.0, "height": 24.0}
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=HIDDEN, auto_solve=True)
+
+    with caplog.at_level(logging.DEBUG, logger="deadwax.sources._http.browser"):
+        response = await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    assert response.text == "<html>page</html>"
+    assert scenario.locators == [browser_module._WIDGET, "input[type=checkbox]"]
+    assert scenario.mouse[-3:] == [("move", 293.0, 336.5), "down", "up"]
+    assert len(scenario.mouse) == solve.MOUSE_STEPS + 2
+    assert scenario.fronts == []
+    assert "http.solve" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("still")
+async def test_a_headless_browser_does_not_click(scenario: Scenario) -> None:
+    scenario.html = CHALLENGE
+    scenario.checkbox = {"x": 281.0, "y": 324.5, "width": 168.0, "height": 24.0}
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, auto_solve=True)
+
+    response = await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    assert response.text == CHALLENGE
+    assert scenario.mouse == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("still")
+async def test_a_checkbox_without_a_position_is_not_clicked(scenario: Scenario) -> None:
+    scenario.html = CHALLENGE
+    scenario.checkbox = {}
+    fetcher = BrowserFetcher(
+        timeout=5,
+        max_bytes=100,
+        mode=HIDDEN,
+        auto_solve=True,
+        challenge_wait=0.05,
+    )
+
+    response = await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    assert response.text == CHALLENGE
+    assert scenario.mouse == []
+
+
+@pytest.mark.asyncio
+async def test_a_page_whose_document_cannot_be_read_fails(scenario: Scenario) -> None:
+    scenario.unreadable = True
+    fetcher = BrowserFetcher(timeout=0.05, max_bytes=100)
+
+    with pytest.raises(TransportError, match=r"did not finish loading within 0\.05 s"):
+        await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_document_still_parsing_after_the_timeout_is_read_as_it_is(
+    scenario: Scenario,
+) -> None:
+    scenario.ready_states = ["loading"] * 1000
+    fetcher = BrowserFetcher(timeout=0.05, max_bytes=100)
+
+    response = await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    assert response.text == "<html>page</html>"

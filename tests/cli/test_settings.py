@@ -169,6 +169,8 @@ def test_shared_settings_have_the_library_defaults() -> None:
     ("variable", "value", "name", "expected"),
     [
         ("PATCHRIGHT_SANDBOX", "false", "patchright_sandbox", False),
+        ("BROWSER_AUTO_SOLVE", "true", "browser_auto_solve", True),
+        ("BROWSER_SOLVE_WAIT", "25", "browser_solve_wait", 25.0),
         ("BROWSER_WINDOW_SIZE", "1280x720", "browser_window_size", "1280x720"),
         (
             "BROWSER_ARGS",
@@ -200,6 +202,8 @@ def test_browser_launch_settings_from_the_environment(
     ("variable", "value"),
     [
         ("PATCHRIGHT_SANDBOX", "maybe"),
+        ("BROWSER_AUTO_SOLVE", "maybe"),
+        ("BROWSER_SOLVE_WAIT", "-1"),
         ("BROWSER_WINDOW_SIZE", "1440"),
         ("BROWSER_ARGS", '["en-US"]'),
         ("PROXY_BYPASS", '["http://musicbrainz.org"]'),
