@@ -174,6 +174,14 @@ class HttpSettings(_Model):
         pattern=r"^[1-9]\d*x[1-9]\d*$",
         description="Window size of Patchright and Nodriver, as WIDTHxHEIGHT",
     )
+    browser_mask_headless: bool = Field(
+        default=False,
+        description=(
+            "Give headless Patchright and Nodriver pages the User-Agent and Client Hints of a "
+            "windowed browser: those a headed or hidden session kept in the profile, otherwise "
+            "the browser's own without the headless tokens"
+        ),
+    )
     browser_args: Switches = Field(
         default=(),
         description="Extra Chromium switches appended by Patchright and Nodriver; a JSON array",

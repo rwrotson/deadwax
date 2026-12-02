@@ -92,6 +92,7 @@ def _nodriver(settings: HttpSettings, proxy: str | None) -> Fetcher:
         auto_solve=settings.browser_auto_solve,
         manual_challenge_wait=settings.headed_challenge_wait,
         profile_dir=settings.nodriver_profile_dir,
+        mask_headless=settings.browser_mask_headless,
         window_size=settings.browser_window_size,
         args=settings.browser_args,
         bypass=settings.proxy_bypass,
@@ -109,6 +110,7 @@ def _browser(settings: HttpSettings, proxy: str | None) -> Fetcher:
         auto_solve=settings.browser_auto_solve,
         manual_challenge_wait=settings.headed_challenge_wait,
         profile_dir=settings.patchright_profile_dir,
+        mask_headless=settings.browser_mask_headless,
         sandbox=settings.patchright_sandbox,
         window_size=settings.browser_window_size,
         args=settings.browser_args,
@@ -286,7 +288,8 @@ class HttpClient:
             f"{self._settings.patchright_profile_dir}|{self._settings.nodriver_profile_dir}|"
             f"{self._settings.headed_fallback}|{self._settings.headed_challenge_wait}|"
             f"{self._settings.browser_window_size}|{self._settings.browser_args}|"
-            f"{self._settings.proxy_bypass}|{self._settings.browser_auto_solve}"
+            f"{self._settings.proxy_bypass}|{self._settings.browser_auto_solve}|"
+            f"{self._settings.browser_mask_headless}"
         )
         self._policy_signature = (
             f"{','.join(self._steps)}:{hashlib.sha256(profile_policy.encode()).hexdigest()}"

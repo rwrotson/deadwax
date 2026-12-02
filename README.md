@@ -115,7 +115,7 @@ Names written in a non-Latin script are compared as written: a store that lists 
 
 ### Deferred
 
-Rate Your Music (Stage 18): the adapter exists but its parser has been checked only on synthetic pages, because RYM search and record pages could not be fetched. Boomkat and Norman Records need a windowed browser, which by default runs hidden.
+Rate Your Music (Stage 18): the adapter exists but its parser has been checked only on synthetic pages, because RYM search and record pages could not be fetched. Boomkat and Norman Records need a windowed browser, which by default runs hidden. On a machine without a display, `DEADWAX_HTTP__BROWSER_MASK_HEADLESS=true` lets headless Patchright and Nodriver present the identity of a windowed session instead of `HeadlessChrome`; see the Proxies section of `docs/sources.md`.
 
 Never used: Juno Download (shut down), Every Noise at Once, direct Metacritic scraping (Metacritic scores come from Wikipedia), Spotify audio features.
 

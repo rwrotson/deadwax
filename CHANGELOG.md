@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - **sources**: add a hidden browser mode (`http.browser_hidden`, `lookup --hidden`) that runs Patchright and Nodriver out of sight with no manual challenge prompt
 - **sources**: add `http.browser_auto_solve` and `http.browser_solve_wait`: a hidden or headed browser clicks the checkbox of a Cloudflare challenge, at most twice per page; each click is traced as `http.solve`
+- **sources**: add `http.browser_mask_headless`: headless Patchright and Nodriver pages present the identity of a windowed session of the same profile, or their own without the headless tokens, instead of `HeadlessChrome`
 
 ### Behaviour changes
 
@@ -15,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - **sources**: inside a lookup, a browser's challenge wait ends 2 s before the adapter timeout, and a request starts no further browser transport when less adapter time is left than `http.timeout`; a source that stays challenged now ends as `blocked` rather than `timeout`. Skipped transports are traced as `http.step_skipped`.
 - **cli**: Patchright and Nodriver profiles now default to `profiles/patchright` and `profiles/nodriver` in the user data directory, so cookies and challenge clearances persist between runs; the library default stays a temporary profile. Two lookups that use the same browser transport can no longer run at the same time. Hidden Nodriver always uses a temporary profile: Chrome refuses hidden targets on a reused profile.
 - **sources**: Boomkat, Norman Records, WhoSampled, and 1001Tracklists run their browsers hidden by default instead of in a visible window, so they no longer open a window or ask for a manual solve. Boomkat and 1001Tracklists fall back from Patchright to Nodriver, Norman Records from Nodriver to Patchright.
+- **sources**: a headed or hidden browser of a kept profile writes `deadwax-identity.json` into it, the identity that `http.browser_mask_headless` gives to headless pages.
 
 ## v0.3.0 (2026-11-25)
 

@@ -13,7 +13,7 @@ from deadwax.core import (
     pause_adapter_timeout,
     trace,
 )
-from deadwax.sources._http import solve
+from deadwax.sources._http import identity, solve
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
 from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, window_args
 from deadwax.sources._http.messages import (
@@ -67,7 +67,9 @@ class _Tab(Protocol):
     target: _TargetInfo
 
     async def send(self, command: object) -> object: ...
-    async def evaluate(self, expression: str, *, return_by_value: bool) -> object: ...
+    async def evaluate(
+        self, expression: str, *, await_promise: bool = False, return_by_value: bool = False
+    ) -> object: ...
     async def sleep(self, seconds: float) -> object: ...
     async def get_content(self) -> str: ...
     async def bring_to_front(self) -> object: ...
@@ -224,6 +226,16 @@ class _TabView:
             challenge=detect_challenge(status, headers, page),
         )
 
+    async def identity(self) -> identity.PageIdentity | None:
+        """Return what the tab reports of its browser; a page that cannot be read gives none."""
+        try:
+            value = await self._tab.evaluate(
+                identity.READ, await_promise=True, return_by_value=True
+            )
+        except OSError, RuntimeError, self._protocol_error:
+            return None
+        return identity.decode(value)
+
     async def checkbox(self) -> solve.Point | None:
         """Return the center of the Turnstile checkbox, which has a target of its own."""
         dom = vars(self._cdp["dom"])
@@ -290,6 +302,27 @@ class _TabView:
                 await frame.aclose()
 
 
+def _hints(module: object, seen: identity.PageIdentity) -> object:
+    """Return Nodriver's Client Hints of an identity, for `network.set_user_agent_override`."""
+    emulation = vars(vars(vars(module)["cdp"])["emulation"])
+    brand, metadata = emulation["UserAgentBrandVersion"], emulation["UserAgentMetadata"]
+
+    def listed(brands: tuple[identity.Brand, ...]) -> list[object]:
+        return [brand(brand=item.brand, version=item.version) for item in brands]
+
+    return metadata(
+        brands=listed(seen.brands),
+        full_version_list=listed(seen.full_versions),
+        platform=seen.platform,
+        platform_version=seen.platform_version,
+        architecture=seen.architecture,
+        model=seen.model,
+        mobile=seen.mobile,
+        bitness=seen.bitness,
+        wow64=seen.wow64,
+    )
+
+
 class NodriverFetcher:
     """Chrome transport controlled through Nodriver."""
 
@@ -308,6 +341,7 @@ class NodriverFetcher:
         auto_solve: bool = False,
         manual_challenge_wait: float = 60.0,
         profile_dir: Path | None = None,
+        mask_headless: bool = False,
         window_size: str = "1440x900",
         args: Collection[str] = (),
         bypass: Collection[str] = (),
@@ -327,10 +361,18 @@ class NodriverFetcher:
         self._auto_solve = auto_solve and mode is not BrowserMode.HEADLESS
         self._manual_challenge_wait = manual_challenge_wait
         self._profile_dir = profile_dir
+        self._mask_headless = mask_headless and mode is BrowserMode.HEADLESS
         self._window_size = window_size
         self._args = tuple(args)
         self._browser: _Browser | None = None
         self._opening = asyncio.Lock()
+
+        # The identity a masked headless browser presents: the one its profile kept, or its own
+        # without the headless tokens.
+        self._kept: identity.PageIdentity | None = None
+        self._mask: identity.Mask | None = None
+        self._masking = asyncio.Lock()
+        self._stored = False
 
         # One challenged tab at a time is brought to the front of a visible browser.
         self._front = asyncio.Lock()
@@ -348,9 +390,15 @@ class NodriverFetcher:
         module = _module()
 
         if self._browser is None:
+            self._kept = (
+                identity.load(self._profile_dir)
+                if self._mask_headless and self._profile_dir is not None
+                else None
+            )
+            self._mask, self._stored = None, False
             args = [
                 *proxy_args(self._proxy, self._bypass, "Nodriver"),
-                *window_args(self._window_size, headless=self._mode is BrowserMode.HEADLESS),
+                *self._window_args(headless=self._mode is BrowserMode.HEADLESS),
                 *([HIDDEN_SWITCH] if self._mode is BrowserMode.HIDDEN else []),
                 *self._args,
             ]
@@ -364,6 +412,13 @@ class NodriverFetcher:
             except (OSError, RuntimeError) as error:
                 raise TransportError(f"browser launch failed: {error}") from error
         return self._browser
+
+    def _window_args(self, *, headless: bool) -> list[str]:
+        """Return the window switches; a masked headless browser takes those of the kept window."""
+        if self._kept is not None:
+            size, screen = identity.window(self._kept)
+            return window_args(size, headless=headless, screen=screen)
+        return window_args(self._window_size, headless=headless)
 
     def _start_options(self, module: object, args: list[str]) -> dict[str, object]:
         options: dict[str, object] = {
@@ -449,7 +504,13 @@ class NodriverFetcher:
     async def _new_tab(self, browser: _Browser, module: object) -> _Tab:
         """Open a tab; a hidden browser opens a hidden target, which has no window."""
         if self._mode is not BrowserMode.HIDDEN:
-            return await browser.get("about:blank", new_tab=True)
+            tab = await browser.get("about:blank", new_tab=True)
+        else:
+            tab = await self._hidden_tab(browser, module)
+        await self._prepare(browser, module, tab)
+        return tab
+
+    async def _hidden_tab(self, browser: _Browser, module: object) -> _Tab:
         cdp = vars(vars(module)["cdp"])
         target_id = await browser.send(
             vars(cdp["target"])["create_target"]("about:blank", hidden=True),
@@ -472,6 +533,71 @@ class NodriverFetcher:
         )
         return tab
 
+    async def _prepare(self, browser: _Browser, module: object, tab: _Tab) -> None:
+        """Give a tab the identity its headless browser presents, before its first navigation."""
+        if not self._mask_headless:
+            return
+        async with self._masking:
+            if self._mask is None:
+                self._mask = await self._read_mask(browser, module)
+            mask = self._mask
+        if mask is None:
+            return
+        seen = mask.identity
+        cdp = vars(vars(module)["cdp"])
+        network = vars(cdp["network"])["set_user_agent_override"]
+        await tab.send(network(seen.user_agent, user_agent_metadata=_hints(module, seen)))
+        if mask.window:
+            metrics = vars(cdp["emulation"])["set_device_metrics_override"]
+            await tab.send(metrics(**identity.metrics(seen)))
+
+    async def _read_mask(self, browser: _Browser, module: object) -> identity.Mask | None:
+        """Read once what this headless browser reports of itself, in a tab of its own."""
+        protocol_error = cast(type[Exception], vars(module)["ProtocolException"])
+        navigate = vars(vars(vars(module)["cdp"])["page"])["navigate"]
+        try:
+            tab = await browser.get("about:blank", new_tab=True)
+            own: object = await tab.evaluate(identity.USER_AGENT, return_by_value=True)
+            kept = self._kept
+            if kept is not None and isinstance(own, str) and identity.belongs_to(kept, own):
+                logger.info("headless Nodriver presents the identity its profile kept")
+                return identity.Mask(kept, window=True)
+            await tab.send(navigate(identity.OWN_PAGE))
+            seen = await self._own_identity(tab)
+        except (OSError, RuntimeError, protocol_error) as error:
+            logger.warning("headless Nodriver is not masked: %s", error)
+            return None
+        finally:
+            with contextlib.suppress(OSError, RuntimeError, protocol_error):
+                await tab.close()
+        if self._kept is not None:
+            if self._profile_dir is not None:
+                identity.discard(self._profile_dir)
+            self._kept = None
+        logger.info("headless Nodriver presents its own identity without the headless tokens")
+        return identity.Mask(identity.unheadless(seen), window=False)
+
+    async def _own_identity(self, tab: _Tab) -> identity.PageIdentity:
+        """Wait for the browser's own page to load and return what it reports."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._timeout
+        while True:
+            value = await tab.evaluate(identity.READ, await_promise=True, return_by_value=True)
+            if (seen := identity.decode(value)) is not None:
+                return seen
+            if loop.time() >= deadline:
+                raise TimeoutError(
+                    f"Chrome did not load {identity.OWN_PAGE} within {self._timeout:g} s"
+                )
+            await asyncio.sleep(_KEEPER_RETRY_SECONDS)
+
+    async def _keep_identity(self, view: _TabView) -> None:
+        """Keep what a windowed page reports of its browser, for the headless sessions to come."""
+        if self._stored or self._mode is BrowserMode.HEADLESS or self._profile_dir is None:
+            return
+        if (seen := await view.identity()) is not None:
+            self._stored = identity.store(self._profile_dir, seen)
+
     async def _ready_response(
         self,
         tab: _Tab,
@@ -483,6 +609,7 @@ class NodriverFetcher:
         state = await solve.settle(view, marker, wait, auto_solve=self._auto_solve)
         if state is None or view.response is None:
             raise TransportError("Nodriver did not load a document")
+        await self._keep_identity(view)
         if self._mode is BrowserMode.HEADED and state.challenge in SOLVABLE_CHALLENGES:
             async with pause_adapter_timeout(), self._front:
                 await tab.bring_to_front()

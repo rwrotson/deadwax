@@ -3,6 +3,8 @@
 `fingerprint` prints what a page can read from a browser transport launched with the
 library's options. `matrix` loads one URL per source through `HttpClient`, one transport
 per client, and prints a Markdown table. Both reach the network; run them by hand.
+`--profile-dir` keeps a profile per transport, so that a windowed session leaves its
+identity there and `--mask-headless --headless` presents it.
 """
 
 import argparse
@@ -35,6 +37,7 @@ from deadwax.sources._http import (
     Response,
     TransportError,
     detect_challenge,
+    identity,
 )
 from deadwax.sources.config import ClientSettings
 
@@ -165,14 +168,16 @@ def http_settings(
     *,
     nodriver_path: Path | None,
     retries: int,
-    auto_solve: bool = False,
+    changes: dict[str, object],
 ) -> HttpSettings:
-    """Library defaults with temporary profiles, no headed fallback, and the chosen mode."""
-    settings = HttpSettings(
-        headed_fallback=False,
-        retries=retries,
-        nodriver_browser_path=nodriver_path,
-        browser_auto_solve=auto_solve,
+    """Library defaults with no headed fallback, the chosen mode, and `changes` applied."""
+    settings = HttpSettings.model_validate(
+        {
+            "headed_fallback": False,
+            "retries": retries,
+            "nodriver_browser_path": nodriver_path,
+            **changes,
+        }
     )
     return settings.model_copy(update=mode.settings())
 
@@ -186,11 +191,17 @@ async def _patchright_fingerprint(settings: HttpSettings, url: str) -> dict[str,
         sandbox=settings.patchright_sandbox,
         window_size=settings.browser_window_size,
         args=settings.browser_args,
+        profile_dir=settings.patchright_profile_dir,
+        mask_headless=settings.browser_mask_headless,
     )
+    windowed = BrowserMode.of(settings) is not BrowserMode.HEADLESS
     try:
         context = await fetcher._open()
         page = await fetcher._new_page(context)
+        await fetcher._prepare(context, page)
         await page.goto(url, wait_until="load")
+        if settings.patchright_profile_dir is not None and windowed:
+            _store_identity(settings.patchright_profile_dir, await page.evaluate(identity.READ))
         await page.evaluate(START_SCRIPT)
         await asyncio.sleep(SETTLE_SECONDS)
         return cast(dict[str, object], json.loads(await page.evaluate(READ_SCRIPT)))
@@ -207,12 +218,18 @@ async def _nodriver_fingerprint(settings: HttpSettings, url: str) -> dict[str, o
         sandbox=settings.nodriver_sandbox,
         window_size=settings.browser_window_size,
         args=settings.browser_args,
+        profile_dir=settings.nodriver_profile_dir,
+        mask_headless=settings.browser_mask_headless,
     )
+    windowed = BrowserMode.of(settings) is not BrowserMode.HEADLESS
     try:
         browser = await fetcher._open()
         tab = await fetcher._new_tab(browser, nodriver)
         await tab.send(nodriver.cdp.page.navigate(url))
         await asyncio.sleep(SETTLE_SECONDS)
+        if settings.nodriver_profile_dir is not None and windowed:
+            value = await tab.evaluate(identity.READ, await_promise=True, return_by_value=True)
+            _store_identity(settings.nodriver_profile_dir, value)
         await tab.evaluate(START_SCRIPT, return_by_value=True)
         await asyncio.sleep(SETTLE_SECONDS)
         value = await tab.evaluate(READ_SCRIPT, return_by_value=True)
@@ -221,6 +238,12 @@ async def _nodriver_fingerprint(settings: HttpSettings, url: str) -> dict[str, o
         return cast(dict[str, object], json.loads(value))
     finally:
         await fetcher.aclose()
+
+
+def _store_identity(profile: Path, value: object) -> None:
+    """Keep what a windowed page reports, as a lookup does."""
+    if (seen := identity.decode(value)) is not None:
+        identity.store(profile, seen)
 
 
 def _cell(value: object) -> str:
@@ -236,7 +259,10 @@ async def fingerprint(transports: Sequence[str], settings: HttpSettings, url: st
             seen[transport] = await _patchright_fingerprint(settings, url)
         else:
             seen[transport] = await _nodriver_fingerprint(settings, url)
-    sys.stdout.write(f"Fingerprint, {BrowserMode.of(settings)}, {url}\n\n")
+    mode = BrowserMode.of(settings)
+    masked = ", masked" if settings.browser_mask_headless and mode is BrowserMode.HEADLESS else ""
+    profiles = "" if settings.patchright_profile_dir is None else ", kept profiles"
+    sys.stdout.write(f"Fingerprint, {mode}{masked}{profiles}, {url}\n\n")
     sys.stdout.write(f"| | {' | '.join(seen)} |\n| --- |{' --- |' * len(seen)}\n")
     for key, label in FINGERPRINT_FIELDS:
         cells = " | ".join(_cell(values.get(key)) for values in seen.values())
@@ -342,9 +368,12 @@ async def matrix(
         finally:
             await resources.sessions.aclose()
 
+    mode = BrowserMode.of(http)
+    masked = ", masked" if http.browser_mask_headless and mode is BrowserMode.HEADLESS else ""
+    profiles = "kept profiles" if http.patchright_profile_dir is not None else "fresh profiles"
     sys.stdout.write(
-        f"Matrix, {BrowserMode.of(http)}, auto-solve {http.browser_auto_solve}, "
-        f"fresh profiles, retries {http.retries}\n\n",
+        f"Matrix, {mode}{masked}, auto-solve {http.browser_auto_solve}, {profiles}, "
+        f"retries {http.retries}\n\n",
     )
     sys.stdout.write("| Source | Transport | Result | Challenge | Status | Server | s | Detail |\n")
     sys.stdout.write("| --- | --- | --- | --- | --- | --- | --- | --- |\n")
@@ -403,6 +432,16 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     for command in (printed, loaded):
+        command.add_argument(
+            "--mask-headless",
+            action="store_true",
+            help="headless pages take a windowed session's identity (http.browser_mask_headless)",
+        )
+        command.add_argument(
+            "--profile-dir",
+            type=Path,
+            help="keep a profile per transport under this directory, instead of temporary profiles",
+        )
         mode = command.add_mutually_exclusive_group()
         mode.add_argument("--headless", action="store_true", help="no window (the default)")
         mode.add_argument(
@@ -431,9 +470,15 @@ async def main() -> None:
         if args.hidden
         else BrowserMode.HEADLESS
     )
+    changes: dict[str, object] = {"browser_mask_headless": args.mask_headless}
+    if args.profile_dir is not None:
+        changes |= {
+            "patchright_profile_dir": args.profile_dir / "patchright",
+            "nodriver_profile_dir": args.profile_dir / "nodriver",
+        }
     if args.command == "fingerprint":
         browsers = ("patchright", "nodriver") if args.transport == "all" else (args.transport,)
-        settings = http_settings(mode, nodriver_path=nodriver_path, retries=0)
+        settings = http_settings(mode, nodriver_path=nodriver_path, retries=0, changes=changes)
         await fingerprint(browsers, settings, args.url)
         return
 
@@ -451,7 +496,7 @@ async def main() -> None:
         mode,
         nodriver_path=nodriver_path,
         retries=args.retries,
-        auto_solve=args.auto_solve,
+        changes={**changes, "browser_auto_solve": args.auto_solve},
     )
     ladders = [tuple(transports)] if args.ladder else [(transport,) for transport in transports]
     await matrix(targets, ladders, settings, adapter_timeout=args.ladder)

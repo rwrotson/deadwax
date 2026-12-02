@@ -21,6 +21,7 @@ from deadwax.sources._http import (
     Request,
     ResponseTooLargeError,
     TransportError,
+    identity,
     launch_proxy,
     solve,
 )
@@ -61,6 +62,15 @@ class Scenario:
     unreadable: bool = False
     mouse: list[tuple[str, float, float] | str] = field(default_factory=list)
     locators: list[str] = field(default_factory=list)
+
+    # What the browser answers `identity`: its own User-Agent, and what a page reports of it.
+    owner: object = None
+    reported: object = None
+    own_page_fails: bool = False
+    reads: int = 0
+
+    # Navigations and CDP commands, in their order.
+    events: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -134,8 +144,9 @@ class FakePage:
         self.handlers.append(handler)
 
     async def goto(self, url: str, **options: object) -> None:
-        if self.scenario.goto_fails:
+        if self.scenario.goto_fails or (self.scenario.own_page_fails and url == identity.OWN_PAGE):
             raise FakeError("net::ERR_CONNECTION_RESET")
+        self.scenario.events.append(f"goto {url}")
         self.url = url
         responses = [
             FakeResponse(s, FakeRequest(navigation=True), self.main_frame)
@@ -166,6 +177,11 @@ class FakePage:
         script: str,
         arguments: dict[str, object] | None = None,
     ) -> object:
+        if arguments is None and script == identity.USER_AGENT:
+            return self.scenario.owner
+        if arguments is None and script == identity.READ:
+            self.scenario.reads += 1
+            return self.scenario.reported
         if arguments is None and self.scenario.unreadable:
             return None
         if arguments is None:
@@ -221,6 +237,9 @@ class FakeContext:
         self.scenario.pages.append(page)
         return page
 
+    async def new_cdp_session(self, page: FakePage) -> FakeSession:
+        return FakeSession(self.scenario)
+
     @asynccontextmanager
     async def expect_page(self, **options: object) -> AsyncIterator[FakePageEvent]:
         yield FakePageEvent(self.scenario)
@@ -237,6 +256,7 @@ class FakeSession:
 
     async def send(self, method: str, params: object = None) -> object:
         self.scenario.commands.append((method, params))
+        self.scenario.events.append(method)
         if method == "Target.createTarget":
             self.scenario.pages.append(FakePage(self.scenario))
         if method == "Browser.close" and not self.scenario.process_ignores_close:
@@ -365,6 +385,8 @@ async def test_page_keeps_the_browser_own_identity(scenario: Scenario) -> None:
     assert first.text == "<html>page</html>"
     assert first.headers["x-status"] == "200"
     assert scenario.launches == [launch()]
+    assert scenario.commands == []
+    assert scenario.reads == 0
     assert all(page.closed for page in scenario.pages)
     assert scenario.closed == ["context", "playwright"]
 
@@ -956,3 +978,222 @@ async def test_a_document_still_parsing_after_the_timeout_is_read_as_it_is(
     await fetcher.aclose()
 
     assert response.text == "<html>page</html>"
+
+
+MASKED = HttpSettings(browser_mask_headless=True)
+
+
+def decoded(report: str) -> identity.PageIdentity:
+    seen = identity.decode(report)
+    assert seen is not None
+    return seen
+
+
+def emulations(scenario: Scenario) -> list[tuple[str, object]]:
+    return [command for command in scenario.commands if command[0].startswith("Emulation")]
+
+
+@pytest.mark.asyncio
+async def test_a_masked_headless_browser_presents_its_own_identity(
+    scenario: Scenario,
+    page_report: Callable[..., str],
+) -> None:
+    scenario.reported = page_report()
+    fetcher = client_module._browser(MASKED, None)
+
+    first = await fetcher.fetch(PAGE)
+    second = await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    masked = identity.unheadless(decoded(page_report()))
+    page, scratch, other = scenario.pages
+    assert (first.text, second.text) == ("<html>page</html>", "<html>page</html>")
+    assert scratch.closed
+    assert scratch.url == identity.OWN_PAGE
+    assert page.closed
+    assert other.closed
+    assert scenario.launches == [launch()]
+    assert scenario.reads == 1
+    assert scenario.events == [
+        f"goto {identity.OWN_PAGE}",
+        "Emulation.setUserAgentOverride",
+        f"goto {PAGE.full_url}",
+        "Emulation.setUserAgentOverride",
+        f"goto {PAGE.full_url}",
+    ]
+    assert (
+        emulations(scenario) == [("Emulation.setUserAgentOverride", identity.override(masked))] * 2
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_masked_headless_browser_presents_the_identity_its_profile_kept(
+    scenario: Scenario,
+    tmp_path: Path,
+    page_report: Callable[..., str],
+) -> None:
+    profile = tmp_path / "profile"
+    kept = decoded(
+        page_report(
+            windowed=True,
+            outerWidth=1280,
+            outerHeight=720,
+            innerWidth=1280,
+            innerHeight=633,
+            screenWidth=1920,
+            screenHeight=1080,
+        )
+    )
+    identity.store(profile, kept)
+    scenario.owner = json.loads(page_report())["userAgent"]
+    scenario.reported = page_report()
+    settings = HttpSettings(browser_mask_headless=True, patchright_profile_dir=profile)
+    fetcher = client_module._browser(settings, None)
+
+    await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    page, scratch = scenario.pages
+    assert page.closed
+    assert scratch.closed
+    assert scratch.url == "about:blank"
+    assert scenario.reads == 0
+    assert scenario.events == [
+        "Emulation.setUserAgentOverride",
+        "Emulation.setDeviceMetricsOverride",
+        f"goto {PAGE.full_url}",
+    ]
+    assert emulations(scenario) == [
+        ("Emulation.setUserAgentOverride", identity.override(kept)),
+        ("Emulation.setDeviceMetricsOverride", identity.device_metrics(kept)),
+    ]
+    assert scenario.launches == [
+        launch(
+            user_data_dir=str(profile), args=["--window-size=1280,720", "--screen-info={1920x1080}"]
+        )
+    ]
+    assert identity.load(profile) == kept
+
+
+@pytest.mark.asyncio
+async def test_the_identity_of_another_browser_gives_way_to_the_browser_s_own(
+    scenario: Scenario,
+    tmp_path: Path,
+    page_report: Callable[..., str],
+) -> None:
+    profile = tmp_path / "profile"
+    identity.store(
+        profile,
+        decoded(
+            page_report(windowed=True, userAgent="Mozilla/5.0 (Windows NT 10.0) Chrome/155.0.0.0")
+        ),
+    )
+    scenario.owner = json.loads(page_report())["userAgent"]
+    scenario.reported = page_report()
+    settings = HttpSettings(browser_mask_headless=True, patchright_profile_dir=profile)
+    fetcher = client_module._browser(settings, None)
+
+    await fetcher.fetch(PAGE)
+
+    [options] = scenario.launches
+    assert options["args"] == ["--window-size=1440,900", "--screen-info={2056x1329}"]
+    assert not (profile / identity.IDENTITY_FILE).exists()
+    own = identity.unheadless(decoded(page_report()))
+    assert emulations(scenario) == [("Emulation.setUserAgentOverride", identity.override(own))]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["no identity", "own page fails"])
+async def test_a_headless_browser_whose_own_identity_cannot_be_read_is_not_masked(
+    scenario: Scenario,
+    caplog: pytest.LogCaptureFixture,
+    page_report: Callable[..., str],
+    case: str,
+) -> None:
+    scenario.own_page_fails = case == "own page fails"
+    scenario.reported = None
+    fetcher = client_module._browser(MASKED, None)
+
+    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.browser"):
+        response = await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    page, scratch = scenario.pages
+    assert page.closed
+    assert scratch.closed
+    assert response.text == "<html>page</html>"
+    assert emulations(scenario) == []
+    assert scenario.reads == (1 if case == "no identity" else 0)
+    assert scratch.closed
+    assert "headless Patchright is not masked" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_browser_post_is_masked_before_its_origin_loads(
+    scenario: Scenario,
+    page_report: Callable[..., str],
+) -> None:
+    scenario.reported = page_report()
+    fetcher = client_module._browser(MASKED, None)
+
+    response = await fetcher.fetch(Request("POST", "https://example.com/search", body=b"id=0"))
+
+    assert response.json() == {"results": 1}
+    assert scenario.events == [
+        f"goto {identity.OWN_PAGE}",
+        "Emulation.setUserAgentOverride",
+        "goto https://example.com/",
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", [BrowserMode.HEADED, HIDDEN])
+async def test_a_windowed_browser_keeps_what_its_page_reports_of_it(
+    scenario: Scenario,
+    tmp_path: Path,
+    page_report: Callable[..., str],
+    mode: BrowserMode,
+) -> None:
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    scenario.reported = page_report(windowed=True)
+    settings = HttpSettings(browser_mask_headless=True, patchright_profile_dir=profile)
+    fetcher = client_module._browser(settings.model_copy(update=mode.settings()), None)
+
+    await fetcher.fetch(PAGE)
+    await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    assert identity.load(profile) == decoded(page_report(windowed=True))
+    assert scenario.reads == 1
+    assert emulations(scenario) == []
+
+
+@pytest.mark.asyncio
+async def test_a_windowed_browser_keeps_nothing_from_an_insecure_page(
+    scenario: Scenario,
+    tmp_path: Path,
+    page_report: Callable[..., str],
+) -> None:
+    profile = tmp_path / "profile"
+    scenario.reported = None
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=BrowserMode.HEADED, profile_dir=profile)
+
+    await fetcher.fetch(PAGE)
+    await fetcher.fetch(PAGE)
+
+    assert scenario.reads == 2
+    assert not (profile / identity.IDENTITY_FILE).exists()
+
+
+@pytest.mark.asyncio
+async def test_a_temporary_profile_keeps_no_identity(
+    scenario: Scenario,
+    page_report: Callable[..., str],
+) -> None:
+    scenario.reported = page_report(windowed=True)
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=BrowserMode.HEADED)
+
+    await fetcher.fetch(PAGE)
+
+    assert scenario.reads == 0

@@ -14,7 +14,7 @@ from deadwax.core import (
     pause_adapter_timeout,
     trace,
 )
-from deadwax.sources._http import solve
+from deadwax.sources._http import identity, solve
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
 from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, window_args
 from deadwax.sources._http.messages import (
@@ -210,6 +210,7 @@ class BrowserFetcher:
         auto_solve: bool = False,
         manual_challenge_wait: float = 60.0,
         profile_dir: Path | None = None,
+        mask_headless: bool = False,
         window_size: str = "1440x900",
         args: Collection[str] = (),
         bypass: Collection[str] = (),
@@ -229,6 +230,7 @@ class BrowserFetcher:
         self._auto_solve = auto_solve and mode is not BrowserMode.HEADLESS
         self._manual_challenge_wait = manual_challenge_wait
         self._profile_dir = profile_dir
+        self._mask_headless = mask_headless and mode is BrowserMode.HEADLESS
         self._window_size = window_size
         self._args = tuple(args)
         self._bypass = tuple(bypass)
@@ -242,6 +244,13 @@ class BrowserFetcher:
         self._browser: Browser | None = None
         self._cdp: CDPSession | None = None
         self._creating = asyncio.Lock()
+
+        # The identity a masked headless browser presents: the one its profile kept, or its own
+        # without the headless tokens.
+        self._kept: identity.PageIdentity | None = None
+        self._mask: identity.Mask | None = None
+        self._masking = asyncio.Lock()
+        self._stored = False
 
         # One challenged page at a time is brought to the front of a visible browser.
         self._front = asyncio.Lock()
@@ -264,6 +273,12 @@ class BrowserFetcher:
                 temporary_profile = tempfile.TemporaryDirectory(prefix="deadwax-patchright-")
                 self._profile = temporary_profile
                 profile_dir = Path(temporary_profile.name)
+            self._kept = (
+                identity.load(self._profile_dir)
+                if self._mask_headless and self._profile_dir is not None
+                else None
+            )
+            self._mask, self._stored = None, False
             self._playwright = await async_playwright().start()
             try:
                 if self._mode is BrowserMode.HIDDEN:
@@ -280,6 +295,14 @@ class BrowserFetcher:
                 raise
         return self._context
 
+    def _window_args(self, *, headless: bool) -> list[str]:
+        """Return the window switches; a masked headless browser takes those of the kept window."""
+        kept = self._kept
+        if kept is not None:
+            size, screen = identity.window(kept)
+            return window_args(size, headless=headless, screen=screen)
+        return window_args(self._window_size, headless=headless)
+
     async def _launch_persistent(self, playwright: Playwright, profile_dir: Path) -> BrowserContext:
         headless = self._mode is BrowserMode.HEADLESS
         proxy = launch_proxy(self._proxy, self._bypass)
@@ -288,11 +311,7 @@ class BrowserFetcher:
             channel=self._channel,
             headless=headless,
             no_viewport=True,
-            args=[
-                *window_args(self._window_size, headless=headless),
-                *self._args,
-                *proxy.pop("args", []),
-            ],
+            args=[*self._window_args(headless=headless), *self._args, *proxy.pop("args", [])],
             chromium_sandbox=self._sandbox,
             **proxy,
         )
@@ -312,7 +331,7 @@ class BrowserFetcher:
             HIDDEN_SWITCH,
             *_HIDDEN_ARGS,
             *([] if self._sandbox else ["--no-sandbox"]),
-            *window_args(self._window_size, headless=False),
+            *self._window_args(headless=False),
             *proxy_args(self._proxy, self._bypass, "Hidden Patchright"),
             *self._args,
         ]
@@ -365,6 +384,70 @@ class BrowserFetcher:
             await cdp.send("Target.createTarget", target)
         return await event.value
 
+    async def _prepare(self, context: BrowserContext, page: Page) -> None:
+        """Give a page the identity its headless browser presents, before its first navigation."""
+        if not self._mask_headless:
+            return
+        async with self._masking:
+            if self._mask is None:
+                self._mask = await self._read_mask(context)
+            mask = self._mask
+        if mask is None:
+            return
+        cdp = await context.new_cdp_session(page)
+        await cdp.send("Emulation.setUserAgentOverride", identity.override(mask.identity))
+        if mask.window:
+            await cdp.send(
+                "Emulation.setDeviceMetricsOverride", identity.device_metrics(mask.identity)
+            )
+
+    async def _read_mask(self, context: BrowserContext) -> identity.Mask | None:
+        """Read once what this headless browser reports of itself."""
+        from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
+
+        page = await self._new_page(context)
+        try:
+            own: str | None = await page.evaluate(identity.USER_AGENT)
+            if self._kept is not None and own is not None and identity.belongs_to(self._kept, own):
+                logger.info("headless Patchright presents the identity its profile kept")
+                return identity.Mask(self._kept, window=True)
+            await page.goto(identity.OWN_PAGE, wait_until="load", timeout=self._timeout_ms)
+            seen = identity.decode(await page.evaluate(identity.READ))
+        except Error as error:
+            logger.warning("headless Patchright is not masked: %s", error)
+            return None
+        finally:
+            with contextlib.suppress(Error):
+                await page.close()
+        if seen is None:
+            logger.warning(
+                "headless Patchright is not masked: %s gave no identity", identity.OWN_PAGE
+            )
+            return None
+        if self._kept is not None:
+            self._forget_kept()
+        logger.info("headless Patchright presents its own identity without the headless tokens")
+        return identity.Mask(identity.unheadless(seen), window=False)
+
+    def _forget_kept(self) -> None:
+        """Remove the kept identity: it belongs to another browser."""
+        if self._profile_dir is not None:
+            identity.discard(self._profile_dir)
+        self._kept = None
+
+    async def _keep_identity(self, page: Page) -> None:
+        """Keep what a windowed page reports of its browser, for the headless sessions to come."""
+        from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
+
+        if self._stored or self._mode is BrowserMode.HEADLESS or self._profile_dir is None:
+            return
+        try:
+            seen = identity.decode(await page.evaluate(identity.READ))
+        except Error:
+            return
+        if seen is not None:
+            self._stored = identity.store(self._profile_dir, seen)
+
     async def fetch(self, request: Request) -> Response:
         """Fetch a rendered page or a same-origin browser POST."""
         if request.method == "POST":
@@ -379,6 +462,7 @@ class BrowserFetcher:
         context = await self._open()
         page = await self._new_page(context)
         try:
+            await self._prepare(context, page)
             return await self._post_from_page(page, request)
         except Error as error:
             raise TransportError(f"{type(error).__name__}: {error}") from error
@@ -399,6 +483,7 @@ class BrowserFetcher:
 
         page.on("response", record)
         try:
+            await self._prepare(context, page)
             try:
                 await page.goto(request.full_url, wait_until="commit", timeout=self._timeout_ms)
             except Error as error:
@@ -414,6 +499,7 @@ class BrowserFetcher:
                 )
 
             content = (await self._ready(page, request.required_marker, navigations)).content
+            await self._keep_identity(page)
             final = navigations[-1] if navigations else None
             headers = await final.all_headers() if final is not None else {}
             url = page.url
@@ -434,6 +520,7 @@ class BrowserFetcher:
         origin = urlunsplit((parts.scheme, parts.netloc, "/", "", ""))
         await page.goto(origin, wait_until="commit", timeout=self._timeout_ms)
         await self._ready(page, None, [])
+        await self._keep_identity(page)
         result = await page.evaluate(
             """async ({url, headers, body}) => {
                 const response = await fetch(url, {method: 'POST', headers, body});

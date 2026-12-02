@@ -10,7 +10,14 @@ import pytest
 
 from deadwax.core import ConfigurationError
 from deadwax.sources import HttpSettings
-from deadwax.sources._http import BrowserMode, NodriverFetcher, Request, TransportError, solve
+from deadwax.sources._http import (
+    BrowserMode,
+    NodriverFetcher,
+    Request,
+    TransportError,
+    identity,
+    solve,
+)
 from deadwax.sources._http import client as client_module
 from deadwax.sources._http import nodriver as nodriver_module
 
@@ -33,6 +40,11 @@ class FakeTab:
     document: object = None
     frames: list[FakeFrame] = field(default_factory=list)
     frame_requests: int = 0
+
+    # What the browser answers `identity`: its own User-Agent, and what a page reports of it.
+    owner: object = None
+    reported: object = None
+    identity_reads: int = 0
 
     def add_handler(self, event: object, callback: Callable[[object], None]) -> None:
         self.callback = callback
@@ -72,7 +84,14 @@ class FakeTab:
     async def bring_to_front(self) -> None:
         self.fronts += 1
 
-    async def evaluate(self, expression: str, *, return_by_value: bool) -> object:
+    async def evaluate(
+        self, expression: str, *, await_promise: bool = False, return_by_value: bool = False
+    ) -> object:
+        if expression == identity.USER_AGENT:
+            return self.owner
+        if expression == identity.READ:
+            self.identity_reads += 1
+            return self.reported
         state = self.ready_states.pop(0) if self.ready_states else "complete"
         return json.dumps([state == "loading", 0, self.url, self.navigation_status])
 
@@ -154,9 +173,14 @@ class FakeBrowser:
     commands: list[object] = field(default_factory=list)
     refuses_targets: bool = False
     refusals: int = 0
+    opens: int = 0
+
+    # The second tab opened, when the test gives one: the browser's own page is read there.
+    scratch: FakeTab | None = None
 
     async def get(self, url: str, *, new_tab: bool) -> FakeTab:
-        return self.tab
+        self.opens += 1
+        return self.scratch if self.opens == 2 and self.scratch is not None else self.tab
 
     async def send(self, command: object) -> str:
         self.commands.append(command)
@@ -195,6 +219,7 @@ class Scenario:
     launched: list[dict[str, object]] = field(default_factory=list)
     browser: FakeBrowser | None = None
     launch_error: Exception | None = None
+    scratch: FakeTab | None = None
 
 
 @pytest.fixture
@@ -206,16 +231,43 @@ def scenario(monkeypatch: pytest.MonkeyPatch) -> Scenario:
         if state.launch_error is not None:
             raise state.launch_error
         state.launched.append(kwargs)
-        state.browser = FakeBrowser(state.tab)
+        state.browser = FakeBrowser(state.tab, scratch=state.scratch)
         return state.browser
 
-    network = SimpleNamespace(ResponseReceived=object)
+    def set_user_agent_override(
+        user_agent: object,
+        accept_language: object = None,
+        platform: object = None,
+        user_agent_metadata: object = None,
+    ) -> tuple[str, object, dict[str, object]]:
+        """Nodriver's signature: a parameter it does not have is rejected."""
+        return "user_agent", user_agent, {"user_agent_metadata": user_agent_metadata}
+
+    def set_device_metrics_override(**options: object) -> tuple[str, dict[str, object]]:
+        """Nodriver's parameters, by their names: another name is rejected."""
+        assert {"width", "height", "device_scale_factor", "mobile"} <= set(options)
+        assert set(options) <= {
+            "width",
+            "height",
+            "device_scale_factor",
+            "mobile",
+            "screen_width",
+            "screen_height",
+        }
+        return "metrics", options
+
+    network = SimpleNamespace(
+        ResponseReceived=object,
+        set_user_agent_override=set_user_agent_override,
+    )
     network.enable = object
     page = SimpleNamespace(navigate=str)
     target = SimpleNamespace(create_target=lambda url, **options: ("create_target", url, options))
     emulation = SimpleNamespace(
         set_focus_emulation_enabled=lambda **options: ("focus", options),
-        set_device_metrics_override=lambda **options: ("metrics", options),
+        set_device_metrics_override=set_device_metrics_override,
+        UserAgentBrandVersion=lambda **options: ("brand", options),
+        UserAgentMetadata=lambda **options: ("metadata", options),
     )
     dom = SimpleNamespace(
         get_document=lambda **options: ("get_document", options),
@@ -695,3 +747,204 @@ async def test_a_tab_that_never_shows_a_document_fails(scenario: Scenario) -> No
     with pytest.raises(TransportError, match="did not load a document"):
         await fetcher.fetch(Request("GET", "https://example.test/page"))
     await fetcher.aclose()
+
+
+MASKED = HttpSettings(browser_mask_headless=True)
+PAGE = Request("GET", "https://example.test/page")
+
+
+def decoded(report: str) -> identity.PageIdentity:
+    seen = identity.decode(report)
+    assert seen is not None
+    return seen
+
+
+def hints(seen: identity.PageIdentity) -> dict[str, object]:
+    """Return what Nodriver is given besides the User-Agent of an identity."""
+
+    def listed(brands: tuple[identity.Brand, ...]) -> list[object]:
+        return [("brand", {"brand": item.brand, "version": item.version}) for item in brands]
+
+    return {
+        "user_agent_metadata": (
+            "metadata",
+            {
+                "brands": listed(seen.brands),
+                "full_version_list": listed(seen.full_versions),
+                "platform": seen.platform,
+                "platform_version": seen.platform_version,
+                "architecture": seen.architecture,
+                "model": seen.model,
+                "mobile": seen.mobile,
+                "bitness": seen.bitness,
+                "wow64": seen.wow64,
+            },
+        )
+    }
+
+
+def identity_commands(tab: FakeTab) -> list[object]:
+    return [item for item in tab.commands if isinstance(item, tuple) and item[0] != "quads"]
+
+
+@pytest.mark.asyncio
+async def test_a_masked_headless_browser_presents_its_own_identity(
+    scenario: Scenario,
+    page_report: Callable[..., str],
+) -> None:
+    scenario.scratch = scratch = FakeTab(reported=page_report())
+    fetcher = client_module._nodriver(MASKED, None)
+
+    response = await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    masked = identity.unheadless(decoded(page_report()))
+    assert response.text == "<html>ready</html>"
+    assert scratch.closed
+    assert scratch.url == identity.OWN_PAGE
+    assert scratch.identity_reads == 1
+    assert scenario.tab.url == PAGE.url
+    assert scenario.launched == [
+        {"headless": True, "browser_args": ["--window-size=1440,900", "--screen-info={1440x900}"]}
+    ]
+    assert identity_commands(scenario.tab) == [("user_agent", masked.user_agent, hints(masked))]
+
+
+@pytest.mark.asyncio
+async def test_a_masked_headless_browser_presents_the_identity_its_profile_kept(
+    scenario: Scenario,
+    tmp_path: Path,
+    page_report: Callable[..., str],
+) -> None:
+    profile = tmp_path / "profile"
+    kept = decoded(
+        page_report(
+            windowed=True,
+            outerWidth=1280,
+            outerHeight=720,
+            innerWidth=1280,
+            innerHeight=633,
+            screenWidth=1920,
+            screenHeight=1080,
+        )
+    )
+    identity.store(profile, kept)
+    scenario.scratch = scratch = FakeTab(owner=json.loads(page_report())["userAgent"])
+    settings = HttpSettings(browser_mask_headless=True, nodriver_profile_dir=profile)
+    fetcher = client_module._nodriver(settings, None)
+
+    await fetcher.fetch(PAGE)
+    await fetcher.aclose()
+
+    [launch] = scenario.launched
+    assert scratch.closed
+    assert scratch.url == "about:blank"  # the browser's own page is not loaded
+    assert scratch.identity_reads == 0
+    assert launch["user_data_dir"] == str(profile)
+    assert launch["browser_args"] == ["--window-size=1280,720", "--screen-info={1920x1080}"]
+    assert identity_commands(scenario.tab) == [
+        ("user_agent", kept.user_agent, hints(kept)),
+        ("metrics", identity.metrics(kept)),
+    ]
+    assert identity.load(profile) == kept
+
+
+@pytest.mark.asyncio
+async def test_the_identity_of_another_browser_gives_way_to_the_browser_s_own(
+    scenario: Scenario,
+    tmp_path: Path,
+    page_report: Callable[..., str],
+) -> None:
+    profile = tmp_path / "profile"
+    identity.store(
+        profile,
+        decoded(
+            page_report(windowed=True, userAgent="Mozilla/5.0 (Windows NT 10.0) Chrome/155.0.0.0")
+        ),
+    )
+    scenario.scratch = FakeTab(owner=json.loads(page_report())["userAgent"], reported=page_report())
+    settings = HttpSettings(browser_mask_headless=True, nodriver_profile_dir=profile)
+    fetcher = client_module._nodriver(settings, None)
+
+    await fetcher.fetch(PAGE)
+
+    [launch] = scenario.launched
+    assert launch["browser_args"] == ["--window-size=1440,900", "--screen-info={2056x1329}"]
+    assert not (profile / identity.IDENTITY_FILE).exists()
+    own = identity.unheadless(decoded(page_report()))
+    assert identity_commands(scenario.tab) == [("user_agent", own.user_agent, hints(own))]
+
+
+class RefusingTab(FakeTab):
+    """A tab whose browser answers every command with an error."""
+
+    async def send(self, command: object) -> object:
+        raise FakeProtocolError("No target with given id")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scratch", [FakeTab(), RefusingTab()])
+async def test_a_headless_browser_whose_own_identity_cannot_be_read_is_not_masked(
+    scenario: Scenario,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    scratch: FakeTab,
+) -> None:
+    monkeypatch.setattr(nodriver_module, "_KEEPER_RETRY_SECONDS", 0.0)
+    scenario.scratch = scratch
+    fetcher = client_module._nodriver(MASKED.model_copy(update={"timeout": 0.05}), None)
+
+    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.nodriver"):
+        response = await fetcher.fetch(PAGE)
+
+    assert response.text == "<html>ready</html>"
+    assert scratch.closed
+    assert identity_commands(scenario.tab) == []
+    assert "headless Nodriver is not masked" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", [BrowserMode.HEADED, BrowserMode.HIDDEN])
+async def test_a_windowed_browser_keeps_what_its_page_reports_of_it(
+    scenario: Scenario,
+    tmp_path: Path,
+    page_report: Callable[..., str],
+    mode: BrowserMode,
+) -> None:
+    profile = tmp_path / "profile"
+    scenario.tab.reported = page_report(windowed=True)
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100, mode=mode, profile_dir=profile)
+
+    await fetcher.fetch(PAGE)
+    await fetcher.fetch(PAGE)
+
+    assert identity.load(profile) == decoded(page_report(windowed=True))
+    assert scenario.tab.identity_reads == 1
+
+
+@pytest.mark.asyncio
+async def test_a_windowed_browser_keeps_nothing_from_an_insecure_page(
+    scenario: Scenario,
+    tmp_path: Path,
+) -> None:
+    profile = tmp_path / "profile"
+    scenario.tab.reported = None
+    fetcher = NodriverFetcher(
+        timeout=5, max_bytes=100, mode=BrowserMode.HEADED, profile_dir=profile
+    )
+
+    await fetcher.fetch(PAGE)
+    await fetcher.fetch(PAGE)
+
+    assert scenario.tab.identity_reads == 2
+    assert not (profile / identity.IDENTITY_FILE).exists()
+
+
+@pytest.mark.asyncio
+async def test_a_temporary_profile_keeps_no_identity(scenario: Scenario) -> None:
+    scenario.tab.reported = "{}"
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100, mode=BrowserMode.HEADED)
+
+    await fetcher.fetch(PAGE)
+
+    assert scenario.tab.identity_reads == 0

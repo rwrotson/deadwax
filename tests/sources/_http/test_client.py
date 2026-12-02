@@ -28,12 +28,15 @@ from deadwax.sources import (
     PerSourceSettings,
 )
 from deadwax.sources._http import (
+    BrowserFetcher,
     BrowserMode,
     ClientSpec,
     Fetcher,
+    FetcherFactory,
     HostLimiters,
     HttpClient,
     HttpResources,
+    NodriverFetcher,
     Profile,
     Request,
     Response,
@@ -745,9 +748,34 @@ async def test_a_block_cached_under_other_launch_settings_is_not_reused(tmp_path
     async with setup.client(Profile.BROWSER, escalation=Escalation.BROWSER) as client:
         with pytest.raises(BlockedError, match=r"\(tried httpx, browser\)$"):
             await client.get(URL)
+    setup.http["browser_mask_headless"] = True
+    async with setup.client(Profile.BROWSER, escalation=Escalation.BROWSER) as client:
+        with pytest.raises(BlockedError, match=r"\(tried httpx, browser\)$"):
+            await client.get(URL)
     setup.cache.close()
 
-    assert len(setup.server.requests) == 2
+    assert len(setup.server.requests) == 3
+
+
+@pytest.mark.parametrize("build", [client_module._browser, client_module._nodriver])
+@pytest.mark.parametrize(
+    ("changes", "masked"),
+    [
+        ({}, False),
+        ({"browser_mask_headless": True}, True),
+        ({"browser_mask_headless": True, "browser_headless": False}, False),
+        ({"browser_mask_headless": True, "browser_headless": False, "browser_hidden": True}, False),
+    ],
+)
+def test_the_mask_setting_reaches_a_headless_browser_only(
+    build: FetcherFactory,
+    changes: dict[str, object],
+    masked: bool,
+) -> None:
+    fetcher = build(HttpSettings.model_validate(changes), None)
+
+    assert isinstance(fetcher, (BrowserFetcher, NodriverFetcher))
+    assert fetcher._mask_headless is masked
 
 
 @pytest.mark.asyncio
