@@ -9,6 +9,11 @@ All notable changes to this project will be documented in this file.
 - **sources**: add a hidden browser mode (`http.browser_hidden`, `lookup --hidden`) that runs Patchright and Nodriver out of sight with no manual challenge prompt
 - **sources**: add `http.browser_auto_solve` and `http.browser_solve_wait`: a hidden or headed browser clicks the checkbox of a Cloudflare challenge, at most twice per page; each click is traced as `http.solve`
 - **sources**: add `http.browser_mask_headless`: headless Patchright and Nodriver pages present the identity of a windowed session of the same profile, or their own without the headless tokens, instead of `HeadlessChrome`
+- **sources**: a request can pass `required_marker` to `HttpClient.request`/`get`, bytes a usable response must contain, overriding the client spec's marker for that one request; a cached page that lacks the request's marker is fetched again
+
+### Fix
+
+- **sources**: 1001Tracklists answers a client its JavaScript has not cleared with its home page, on HTTP 206, 401, and 503 alike; the client now recognises that page as the `1001Tracklists captcha` challenge instead of accepting it, and the source reports `blocked` instead of a false pass. The track and set pages also carry a required marker each, so the shells the site serves in between are reported as a missing page state instead of a track with no sets
 
 ### Behaviour changes
 

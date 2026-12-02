@@ -84,6 +84,57 @@ async def test_blocked_page() -> None:
 
 
 @pytest.mark.asyncio
+async def test_generic_page_is_blocked() -> None:
+    search = (FIXTURES / "search.html").read_bytes()
+    generic = (FIXTURES / "generic.html").read_bytes()
+    config = LookupConfig(
+        sources=PerSourceSettings(
+            tracklists=TracklistsSettings(html_transports=(Escalation.HTTPX,)),
+        ),
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(200, content=search)
+        return httpx.Response(206, content=generic)
+
+    dossier = await lookup(
+        TrackQuery(artist="Daft Punk", title="One More Time"),
+        config,
+        include=["tracklists"],
+        transport=httpx.MockTransport(respond),
+    )
+    assert dossier.errors[0].kind is ErrorKind.BLOCKED
+    assert "1001Tracklists captcha" in dossier.errors[0].reason
+
+
+@pytest.mark.asyncio
+async def test_shell_page_is_refused() -> None:
+    search = (FIXTURES / "search.html").read_bytes()
+    # The shell the site serves instead of a track page: title and heading, no sections.
+    shell = b'<html><body><h1 id="pageTitle"><a href="/artist/daft-punk/">Daft Punk</a>'
+    config = LookupConfig(
+        sources=PerSourceSettings(
+            tracklists=TracklistsSettings(html_transports=(Escalation.HTTPX,)),
+        ),
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(200, content=search)
+        return httpx.Response(200, content=shell)
+
+    dossier = await lookup(
+        TrackQuery(artist="Daft Punk", title="One More Time"),
+        config,
+        include=["tracklists"],
+        transport=httpx.MockTransport(respond),
+    )
+    assert dossier.errors[0].kind is ErrorKind.FAILED
+    assert "required page state missing" in dossier.errors[0].reason
+
+
+@pytest.mark.asyncio
 async def test_another_version_adds_no_set_relations() -> None:
     track = (FIXTURES / "tracklists.html").read_bytes()
     config = LookupConfig(

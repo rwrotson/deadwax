@@ -26,6 +26,29 @@ from deadwax.sources._http import detect_challenge
         (403, {"Server": "cloudflare"}, b"denied", "Cloudflare HTTP 403"),
         (429, {"server": "cloudflare"}, b"slow down", None),
         (404, {"server": "cloudflare"}, b"missing", None),
+        (
+            206,
+            {},
+            b"<html><head><title>1001Tracklists &sdot; The World's Leading DJ Tracklist/Playlist"
+            b" Database</title></head><body>Please wait, you will be forwarded</body></html>",
+            "1001Tracklists captcha",
+        ),
+        (
+            401,
+            {"www-authenticate": "reCaptcha"},
+            b"<title>1001Tracklists &sdot; The World's Leading DJ Tracklist/Playlist"
+            b" Database</title>",
+            "1001Tracklists captcha",
+        ),
+        (
+            503,
+            {},
+            b"<title>1001Tracklists &sdot; The World's Leading DJ Tracklist/Playlist"
+            b" Database</title>",
+            "1001Tracklists captcha",
+        ),
+        (200, {}, b"<title>Track search result</title>", None),
+        (200, {}, b"<title>Burial - Archangel [HYPERDUB]</title>", None),
     ],
 )
 def test_detects_challenges(

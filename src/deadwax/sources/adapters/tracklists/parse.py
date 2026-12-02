@@ -16,6 +16,11 @@ ROOT = "https://www.1001tracklists.com"
 SEARCH = f"{ROOT}/search/result.php"
 MAX_SETS = 5
 
+# The site also serves shells of these pages, with the title and heading but without the
+# content, when it distrusts the client; these mark a page that is complete instead.
+TRACK_MARKER = b'id="sDivTracklists"'  # the section that lists the sets playing a track
+SET_MARKER = b'itemprop="tracks"'  # the tracklist rows of a set page
+
 
 def row_key(row: Node) -> RecordKey | None:
     """Record listed in a tracklist row."""

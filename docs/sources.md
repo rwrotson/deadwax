@@ -150,7 +150,7 @@ The README lists deferred sources and those deadwax will not use.
 ## 1001Tracklists
 
 - **Group:** `radio`; opt-in.
-- **Access:** public track search form followed by track and set pages through a hidden browser by default: Patchright, which sends the search POST, then Nodriver for pages Patchright cannot load. The adapter waits eight seconds between requests by default; use `--timeout 120` for a lookup with up to five sets.
+- **Access:** public track search form followed by track and set pages through a hidden browser by default: Patchright, which sends the search POST, then Nodriver for pages Patchright cannot load. The site serves a client its JavaScript has not cleared its home page instead of the page asked for, on HTTP 206, 401, and 503 alike; the client recognises that page as the `1001Tracklists captcha` challenge, so the source reports `blocked`, never a false pass. A profile that has loaded any of the site's pages once in a window (`--headed`) keeps the trust in its cookies and hidden runs pass with no window afterwards. The track and set pages carry a required marker each, so the shells the site serves in between — a title and heading without the sets — are reported as a missing page state. The adapter waits eight seconds between requests by default; use `--timeout 120` for a lookup with up to five sets.
 - **Contributes:** up to five verified `mix` relations with set date and supporting DJ, plus immediate neighbours as `co_played` relations. Sets are checked against the track and version before contributing facts.
 
 ## WhoSampled

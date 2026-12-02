@@ -332,11 +332,18 @@ class HttpClient:
         *,
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
+        required_marker: bytes | None = None,
     ) -> Response:
         """Send a GET request; see `request`."""
-        return await self.request("GET", url, params=params, headers=headers)
+        return await self.request(
+            "GET",
+            url,
+            params=params,
+            headers=headers,
+            required_marker=required_marker,
+        )
 
-    async def request(
+    async def request(  # noqa: PLR0913 -- the parts of one HTTP call
         self,
         method: str,
         url: str,
@@ -344,11 +351,14 @@ class HttpClient:
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
         body: bytes | None = None,
+        required_marker: bytes | None = None,
     ) -> Response:
         """Return a 2xx response from the cache or the source.
 
-        Raises `NotFoundError` on 404, `RateLimitedError` when the source keeps refusing,
-        `BlockedError` when every transport meets a challenge, and `SourceError` otherwise.
+        A `required_marker` names bytes a usable response must contain; it overrides the
+        client spec's for this request. Raises `NotFoundError` on 404, `RateLimitedError`
+        when the source keeps refusing, `BlockedError` when every transport meets a
+        challenge, and `SourceError` otherwise.
         """
         request = Request(
             method=method,
@@ -356,7 +366,9 @@ class HttpClient:
             params=tuple((params or {}).items()),
             headers=tuple((headers or {}).items()),
             body=body,
-            required_marker=self.spec.required_marker,
+            required_marker=required_marker
+            if required_marker is not None
+            else self.spec.required_marker,
         )
         exchange = _Exchange(cache="off" if self._resources.cache is None else "miss")
         started = time.monotonic()
@@ -401,22 +413,46 @@ class HttpClient:
             fields["error"] = {"type": type(error).__name__, "message": str(error)}
         trace(logger, TraceEvent.HTTP_REQUEST, **fields)
 
+    async def _cache_hit(
+        self,
+        cache: ResponseCache,
+        request: Request,
+        exchange: _Exchange,
+    ) -> Response | None:
+        """Return a cached response this request can use, or None to fetch it instead."""
+        cached = await cache.get(cache_key(self.spec.source, request, self.spec.secret_params))
+        if cached is None:
+            return None
+        exchange.cache = "hit"
+        blocked = cached.headers.get(_BLOCKED_HEADER)
+        if blocked is None:
+            if (
+                request.required_marker is not None
+                and request.required_marker not in cached.content
+            ):
+                # The cached page passed a weaker check than this request needs.
+                exchange.cache = "miss"
+            else:
+                return cached
+        elif (
+            cached.headers.get(_ROUTE_HEADER, _ENVIRONMENT_ROUTE) == self._route
+            and cached.headers.get("x-deadwax-transports") == self._policy_signature
+        ):
+            exchange.cache = "blocked"
+            raise BlockedError(f"{blocked} (cached)", url=cached.url)
+        else:
+            exchange.cache = "miss"
+        return None
+
     async def _request(self, request: Request, exchange: _Exchange) -> Response:
         """Return the response from the cache or the source, without checking its status."""
         cache = self._resources.cache
+        if (
+            cache is not None
+            and (hit := await self._cache_hit(cache, request, exchange)) is not None
+        ):
+            return hit
         key = cache_key(self.spec.source, request, self.spec.secret_params)
-        if cache is not None and (cached := await cache.get(key)) is not None:
-            exchange.cache = "hit"
-            blocked = cached.headers.get(_BLOCKED_HEADER)
-            if blocked is None:
-                return cached
-            if (
-                cached.headers.get(_ROUTE_HEADER, _ENVIRONMENT_ROUTE) == self._route
-                and cached.headers.get("x-deadwax-transports") == self._policy_signature
-            ):
-                exchange.cache = "blocked"
-                raise BlockedError(f"{blocked} (cached)", url=cached.url)
-            exchange.cache = "miss"
 
         try:
             with challenge_budget(challenge_seconds(self._settings)):
@@ -537,7 +573,9 @@ class HttpClient:
                 continue
             label = self._label(step)
             tried.append(label)
-            problem = self._problem(response, safe_url, label, self._route_of(request))
+            problem = self._problem(
+                response, safe_url, label, self._route_of(request), request.required_marker
+            )
             if problem is None:
                 self._level = level
                 return response
@@ -560,6 +598,7 @@ class HttpClient:
         safe_url: str,
         label: str,
         route_name: str,
+        marker: bytes | None,
     ) -> tuple[str, bool] | None:
         """Return why a page is unusable and whether it is a challenge, or None when usable."""
         if challenge := detect_challenge(response.status, response.headers, response.content):
@@ -572,10 +611,7 @@ class HttpClient:
                 route=route_name,
             )
             return challenge, True
-        if (
-            self.spec.required_marker is not None
-            and self.spec.required_marker not in response.content
-        ):
+        if marker is not None and marker not in response.content:
             trace(logger, TraceEvent.HTTP_PAGE_INCOMPLETE, url=safe_url, fetcher=label)
             return "required page state missing", False
         return None

@@ -417,6 +417,45 @@ async def test_a_missing_page_state_does_not_open_a_headed_browser() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_request_marker_overrides_the_spec_marker_for_one_request() -> None:
+    setup = Setup(
+        Server(
+            [
+                httpx.Response(200, content=b"<html>plain page</html>"),
+                httpx.Response(200, content=b"<html>plain and ready</html>"),
+            ],
+        ),
+    )
+
+    async with setup.client(required_marker=b"plain") as client:
+        with pytest.raises(SourceError, match="required page state missing"):
+            await client.get(URL, required_marker=b"ready")
+        assert b"plain and ready" in (await client.get(URL, required_marker=b"ready")).content
+
+    assert len(setup.server.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_cached_page_without_the_request_marker_is_fetched_again(tmp_path: Path) -> None:
+    setup = Setup(
+        Server(
+            [
+                httpx.Response(200, content=b"<html>plain page</html>"),
+                httpx.Response(200, content=b"<html>plain and ready</html>"),
+            ],
+        ),
+    )
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite")
+
+    async with setup.client() as client:
+        assert b"plain page" in (await client.get(URL)).content
+        assert b"plain and ready" in (await client.get(URL, required_marker=b"ready")).content
+    setup.cache.close()
+
+    assert len(setup.server.requests) == 2
+
+
+@pytest.mark.asyncio
 async def test_not_found_is_raised_and_cached(tmp_path: Path) -> None:
     setup = Setup(Server([httpx.Response(404)]))
     setup.cache = ResponseCache(tmp_path / "cache.sqlite")

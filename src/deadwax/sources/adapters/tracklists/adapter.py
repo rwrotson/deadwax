@@ -63,7 +63,7 @@ class TracklistsAdapter(SearchPageAdapter):
         return parse.page_partial(content, url, key)
 
     async def _set(self, url: str, key: RecordKey) -> list[Relation]:
-        response = await self.client.get(url)
+        response = await self.client.get(url, required_marker=parse.SET_MARKER)
         page = parse_html(response.content)
         rows = page.css('[itemprop="tracks"]')
         positions = [
@@ -123,7 +123,7 @@ class TracklistsAdapter(SearchPageAdapter):
         if key is None and not self.resolves(query):
             raise NotFoundError("1001Tracklists needs an artist and track title")
         url = await self._page_url(query, context, key)
-        response = await self.client.get(url)
+        response = await self.client.get(url, required_marker=parse.TRACK_MARKER)
         partial = self.read_page(response.content, response.url, key)
         sets = []
         for link in parse_html(response.content).css('a[href*="/tracklist/"]'):

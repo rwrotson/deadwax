@@ -3,6 +3,7 @@ from collections.abc import Mapping
 # Challenges a visitor can complete in a browser; the others refuse the address outright.
 SOLVABLE_CHALLENGES = frozenset(
     {
+        "1001Tracklists captcha",
         "Cloudflare challenge",
         "Cloudflare Turnstile",
         "DataDome captcha",
@@ -27,6 +28,11 @@ _CHALLENGE_MARKERS = (
     ("/_fs-ch-", "Fastly client challenge"),
     ("sucuri_cloudproxy_js", "Sucuri challenge"),
     ("awswafcookiedomainlist", "AWS WAF challenge"),
+    # 1001Tracklists answers with its home page, on 206, 401, and 503 alike, in place of
+    # the page asked for; the title is the one stable early signal of that substitution.
+    # The site's real home page shares the title, but nothing in the library asks for it:
+    # the adapter requests only search, track, and set pages, which never carry it.
+    ("the world's leading dj tracklist/playlist database", "1001Tracklists captcha"),
 )
 
 # Captcha widgets also appear on ordinary pages, so they count only on a refusal.
