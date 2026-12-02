@@ -23,13 +23,6 @@ WINDOWED_PAGE = {
     "mobile": False,
     "bitness": "64",
     "wow64": False,
-    "outerWidth": 1440,
-    "outerHeight": 900,
-    "innerWidth": 1440,
-    "innerHeight": 813,
-    "screenWidth": 2056,
-    "screenHeight": 1329,
-    "devicePixelRatio": 2,
 }
 
 

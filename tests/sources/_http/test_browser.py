@@ -452,7 +452,9 @@ def test_missing_extra_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.asyncio
 async def test_chromium_is_launched_with_the_proxy_and_its_bypass_list(
     scenario: Scenario,
+    page_report: Callable[..., str],
 ) -> None:
+    scenario.reported = page_report()
     settings = HttpSettings(proxy_bypass=("a.example", ".b.example"))
     fetcher = client_module._browser(settings, "http://proxy.example:8080")
 
@@ -470,7 +472,11 @@ async def test_chromium_is_launched_with_the_proxy_and_its_bypass_list(
 
 
 @pytest.mark.asyncio
-async def test_switches_window_size_and_sandbox_reach_the_browser(scenario: Scenario) -> None:
+async def test_switches_window_size_and_sandbox_reach_the_browser(
+    scenario: Scenario,
+    page_report: Callable[..., str],
+) -> None:
+    scenario.reported = page_report()
     settings = HttpSettings(
         patchright_sandbox=False,
         browser_window_size="1280x720",
@@ -1033,17 +1039,7 @@ async def test_a_masked_headless_browser_presents_the_identity_its_profile_kept(
     page_report: Callable[..., str],
 ) -> None:
     profile = tmp_path / "profile"
-    kept = decoded(
-        page_report(
-            windowed=True,
-            outerWidth=1280,
-            outerHeight=720,
-            innerWidth=1280,
-            innerHeight=633,
-            screenWidth=1920,
-            screenHeight=1080,
-        )
-    )
+    kept = decoded(page_report(windowed=True))
     identity.store(profile, kept)
     scenario.owner = json.loads(page_report())["userAgent"]
     scenario.reported = page_report()
@@ -1056,22 +1052,11 @@ async def test_a_masked_headless_browser_presents_the_identity_its_profile_kept(
     page, scratch = scenario.pages
     assert page.closed
     assert scratch.closed
-    assert scratch.url == "about:blank"
+    assert scratch.url == "about:blank"  # the browser's own page is not loaded
     assert scenario.reads == 0
-    assert scenario.events == [
-        "Emulation.setUserAgentOverride",
-        "Emulation.setDeviceMetricsOverride",
-        f"goto {PAGE.full_url}",
-    ]
-    assert emulations(scenario) == [
-        ("Emulation.setUserAgentOverride", identity.override(kept)),
-        ("Emulation.setDeviceMetricsOverride", identity.device_metrics(kept)),
-    ]
-    assert scenario.launches == [
-        launch(
-            user_data_dir=str(profile), args=["--window-size=1280,720", "--screen-info={1920x1080}"]
-        )
-    ]
+    assert scenario.events == ["Emulation.setUserAgentOverride", f"goto {PAGE.full_url}"]
+    assert emulations(scenario) == [("Emulation.setUserAgentOverride", identity.override(kept))]
+    assert scenario.launches == [launch(user_data_dir=str(profile))]
     assert identity.load(profile) == kept
 
 
@@ -1095,8 +1080,7 @@ async def test_the_identity_of_another_browser_gives_way_to_the_browser_s_own(
 
     await fetcher.fetch(PAGE)
 
-    [options] = scenario.launches
-    assert options["args"] == ["--window-size=1440,900", "--screen-info={2056x1329}"]
+    assert scenario.launches == [launch(user_data_dir=str(profile))]
     assert not (profile / identity.IDENTITY_FILE).exists()
     own = identity.unheadless(decoded(page_report()))
     assert emulations(scenario) == [("Emulation.setUserAgentOverride", identity.override(own))]

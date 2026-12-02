@@ -1,6 +1,5 @@
 import logging
 import os
-from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -44,13 +43,6 @@ READ = """navigator.userAgentData
           mobile: navigator.userAgentData.mobile,
           bitness: hints.bitness,
           wow64: hints.wow64,
-          outerWidth: window.outerWidth,
-          outerHeight: window.outerHeight,
-          innerWidth: window.innerWidth,
-          innerHeight: window.innerHeight,
-          screenWidth: screen.width,
-          screenHeight: screen.height,
-          devicePixelRatio: window.devicePixelRatio,
         }),
       )
   : null"""
@@ -68,7 +60,7 @@ class Brand(BaseModel):
 
 
 class PageIdentity(BaseModel):
-    """What a secure page reports of its browser and of the window it is in."""
+    """What a secure page reports of its browser."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
 
@@ -82,22 +74,6 @@ class PageIdentity(BaseModel):
     mobile: bool
     bitness: str
     wow64: bool
-    outer_width: int = Field(alias="outerWidth", ge=1)
-    outer_height: int = Field(alias="outerHeight", ge=1)
-    inner_width: int = Field(alias="innerWidth", ge=1)
-    inner_height: int = Field(alias="innerHeight", ge=1)
-    screen_width: int = Field(alias="screenWidth", ge=1)
-    screen_height: int = Field(alias="screenHeight", ge=1)
-    device_pixel_ratio: float = Field(alias="devicePixelRatio", gt=0)
-
-
-@dataclass(frozen=True, slots=True)
-class Mask:
-    """The identity a headless browser gives its pages."""
-
-    identity: PageIdentity
-    # Whether the window and the screen of a windowed session are copied as well.
-    window: bool
 
 
 def decode(value: object) -> PageIdentity | None:
@@ -188,39 +164,3 @@ def override(seen: PageIdentity) -> dict[str, object]:
             "wow64": seen.wow64,
         },
     }
-
-
-# The parameters of the device metrics that CDP names differently from Nodriver's wrapper.
-_CAMEL = {
-    "device_scale_factor": "deviceScaleFactor",
-    "screen_width": "screenWidth",
-    "screen_height": "screenHeight",
-}
-
-
-def metrics(seen: PageIdentity) -> dict[str, object]:
-    """Return the parameters that copy the window of an identity to a page.
-
-    They are named as Nodriver's `emulation.set_device_metrics_override` takes them;
-    `device_metrics` gives them the names of the CDP protocol.
-    """
-    return {
-        "width": seen.inner_width,
-        "height": seen.inner_height,
-        "device_scale_factor": seen.device_pixel_ratio,
-        "mobile": seen.mobile,
-        "screen_width": seen.screen_width,
-        "screen_height": seen.screen_height,
-    }
-
-
-def device_metrics(seen: PageIdentity) -> dict[str, object]:
-    """Return the parameters of `Emulation.setDeviceMetricsOverride` that copy its window."""
-    return {_CAMEL.get(key, key): value for key, value in metrics(seen).items()}
-
-
-def window(seen: PageIdentity) -> tuple[str, str]:
-    """Return the window size and the screen size of a headless launch, as WIDTHxHEIGHT."""
-    width = max(seen.screen_width, seen.outer_width)
-    height = max(seen.screen_height, seen.outer_height)
-    return f"{seen.outer_width}x{seen.outer_height}", f"{width}x{height}"

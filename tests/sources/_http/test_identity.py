@@ -20,17 +20,6 @@ def brands(seen: identity.PageIdentity) -> list[tuple[str, str]]:
     return [(item.brand, item.version) for item in seen.brands]
 
 
-def window(seen: identity.PageIdentity) -> tuple[int, ...]:
-    return (
-        seen.outer_width,
-        seen.outer_height,
-        seen.inner_width,
-        seen.inner_height,
-        seen.screen_width,
-        seen.screen_height,
-    )
-
-
 def test_a_secure_page_gives_the_identity_of_its_browser(page_report: Callable[..., str]) -> None:
     own = json.loads(page_report())["userAgent"]
 
@@ -47,8 +36,6 @@ def test_a_secure_page_gives_the_identity_of_its_browser(page_report: Callable[.
         "64",
     )
     assert (seen.model, seen.mobile, seen.wow64) == ("", False, False)
-    assert window(seen) == (1440, 900, 1440, 813, 2056, 1329)
-    assert seen.device_pixel_ratio == 2.0
 
 
 @pytest.mark.parametrize("value", [None, 7, "", "not json", "{}", '{"userAgent": "Mozilla/5.0"}'])
@@ -59,12 +46,13 @@ def test_what_another_page_gives_is_no_identity(value: object) -> None:
 @pytest.mark.parametrize(
     "changes",
     [
-        {"outerWidth": 0},
-        {"innerHeight": -1},
-        {"devicePixelRatio": 0},
         {"userAgent": ""},
         {"brands": "Chromium"},
+        {"fullVersionList": "Chromium"},
+        {"brands": [{"brand": "Chromium"}]},
+        {"platform": None},
         {"formFactors": ["Desktop"]},
+        {"outerWidth": 1440},
     ],
 )
 def test_a_report_that_is_not_an_identity_is_dropped(
@@ -145,8 +133,8 @@ def test_an_identity_belongs_to_the_browser_that_shares_its_user_agent(
 def test_a_headless_page_takes_the_identity_of_a_window_in_the_same_browser(
     page_report: Callable[..., str],
 ) -> None:
-    seen = decoded(page_report(brands=[], fullVersionList=[]))
-    branded = seen.model_copy(
+    headless = decoded(page_report())
+    branded = headless.model_copy(
         update={
             "brands": (identity.Brand(brand="HeadlessChromium", version="156"),),
             "full_versions": (identity.Brand(brand="HeadlessChromium", version="156.0.8078.4"),),
@@ -160,9 +148,8 @@ def test_a_headless_page_takes_the_identity_of_a_window_in_the_same_browser(
     assert [(item.brand, item.version) for item in masked.full_versions] == [
         ("Chromium", "156.0.8078.4")
     ]
-    windowed = decoded(page_report(windowed=True))
-    strip = {"user_agent": "", "brands": (), "full_versions": ()}
-    assert masked.model_copy(update=strip) == windowed.model_copy(update=strip)
+    untouched = {"user_agent": "", "brands": (), "full_versions": ()}
+    assert masked.model_copy(update=untouched) == headless.model_copy(update=untouched)
 
 
 def test_the_override_parameters_carry_the_whole_identity(
@@ -186,41 +173,3 @@ def test_the_override_parameters_carry_the_whole_identity(
             "wow64": False,
         },
     }
-
-
-def test_the_metrics_parameters_copy_the_window_and_the_screen(
-    page_report: Callable[..., str],
-) -> None:
-    seen = decoded(page_report(windowed=True))
-
-    assert identity.metrics(seen) == {
-        "width": 1440,
-        "height": 813,
-        "device_scale_factor": 2.0,
-        "mobile": False,
-        "screen_width": 2056,
-        "screen_height": 1329,
-    }
-    assert identity.device_metrics(seen) == {
-        "width": 1440,
-        "height": 813,
-        "deviceScaleFactor": 2.0,
-        "mobile": False,
-        "screenWidth": 2056,
-        "screenHeight": 1329,
-    }
-
-
-@pytest.mark.parametrize(
-    ("changes", "expected"),
-    [
-        ({}, ("1440x900", "2056x1329")),
-        ({"screenWidth": 800, "screenHeight": 600}, ("1440x900", "1440x900")),
-    ],
-)
-def test_a_headless_launch_takes_the_window_and_a_screen_that_fits_it(
-    page_report: Callable[..., str],
-    changes: dict[str, object],
-    expected: tuple[str, str],
-) -> None:
-    assert identity.window(decoded(page_report(windowed=True, **changes))) == expected

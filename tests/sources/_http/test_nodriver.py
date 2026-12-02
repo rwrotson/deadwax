@@ -378,7 +378,11 @@ async def test_explicit_browser_and_sandbox_settings(scenario: Scenario) -> None
 
 
 @pytest.mark.asyncio
-async def test_launch_settings_reach_chrome(scenario: Scenario) -> None:
+async def test_launch_settings_reach_chrome(
+    scenario: Scenario,
+    page_report: Callable[..., str],
+) -> None:
+    scenario.scratch = FakeTab(reported=page_report())
     settings = HttpSettings(
         browser_window_size="1280x720",
         browser_args=("--disable-features=Translate", "--lang=en-US"),
@@ -817,17 +821,7 @@ async def test_a_masked_headless_browser_presents_the_identity_its_profile_kept(
     page_report: Callable[..., str],
 ) -> None:
     profile = tmp_path / "profile"
-    kept = decoded(
-        page_report(
-            windowed=True,
-            outerWidth=1280,
-            outerHeight=720,
-            innerWidth=1280,
-            innerHeight=633,
-            screenWidth=1920,
-            screenHeight=1080,
-        )
-    )
+    kept = decoded(page_report(windowed=True))
     identity.store(profile, kept)
     scenario.scratch = scratch = FakeTab(owner=json.loads(page_report())["userAgent"])
     settings = HttpSettings(browser_mask_headless=True, nodriver_profile_dir=profile)
@@ -841,11 +835,8 @@ async def test_a_masked_headless_browser_presents_the_identity_its_profile_kept(
     assert scratch.url == "about:blank"  # the browser's own page is not loaded
     assert scratch.identity_reads == 0
     assert launch["user_data_dir"] == str(profile)
-    assert launch["browser_args"] == ["--window-size=1280,720", "--screen-info={1920x1080}"]
-    assert identity_commands(scenario.tab) == [
-        ("user_agent", kept.user_agent, hints(kept)),
-        ("metrics", identity.metrics(kept)),
-    ]
+    assert launch["browser_args"] == ["--window-size=1440,900", "--screen-info={1440x900}"]
+    assert identity_commands(scenario.tab) == [("user_agent", kept.user_agent, hints(kept))]
     assert identity.load(profile) == kept
 
 
@@ -869,7 +860,7 @@ async def test_the_identity_of_another_browser_gives_way_to_the_browser_s_own(
     await fetcher.fetch(PAGE)
 
     [launch] = scenario.launched
-    assert launch["browser_args"] == ["--window-size=1440,900", "--screen-info={2056x1329}"]
+    assert launch["browser_args"] == ["--window-size=1440,900", "--screen-info={1440x900}"]
     assert not (profile / identity.IDENTITY_FILE).exists()
     own = identity.unheadless(decoded(page_report()))
     assert identity_commands(scenario.tab) == [("user_agent", own.user_agent, hints(own))]

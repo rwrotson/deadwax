@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 - **cli**: Patchright and Nodriver profiles now default to `profiles/patchright` and `profiles/nodriver` in the user data directory, so cookies and challenge clearances persist between runs; the library default stays a temporary profile. Two lookups that use the same browser transport can no longer run at the same time. Hidden Nodriver always uses a temporary profile: Chrome refuses hidden targets on a reused profile.
 - **sources**: Boomkat, Norman Records, WhoSampled, and 1001Tracklists run their browsers hidden by default instead of in a visible window, so they no longer open a window or ask for a manual solve. Boomkat and 1001Tracklists fall back from Patchright to Nodriver, Norman Records from Nodriver to Patchright.
 - **sources**: a headed or hidden browser of a kept profile writes `deadwax-identity.json` into it, the identity that `http.browser_mask_headless` gives to headless pages.
+- **sources**: headless Patchright and Nodriver pages present the identity of a windowed browser by default (`http.browser_mask_headless`, on): that of a headed or hidden session of the same profile, otherwise their own without the `HeadlessChrome` token. Set it to `false` for the browser's own identity as before.
 
 ## v0.3.0 (2026-11-25)
 

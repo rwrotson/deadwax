@@ -245,10 +245,9 @@ class BrowserFetcher:
         self._cdp: CDPSession | None = None
         self._creating = asyncio.Lock()
 
-        # The identity a masked headless browser presents: the one its profile kept, or its own
-        # without the headless tokens.
-        self._kept: identity.PageIdentity | None = None
-        self._mask: identity.Mask | None = None
+        # The identity a masked headless browser presents, read once per launch: the one its
+        # profile kept, or its own without the headless tokens.
+        self._mask: identity.PageIdentity | None = None
         self._masking = asyncio.Lock()
         self._stored = False
 
@@ -273,11 +272,6 @@ class BrowserFetcher:
                 temporary_profile = tempfile.TemporaryDirectory(prefix="deadwax-patchright-")
                 self._profile = temporary_profile
                 profile_dir = Path(temporary_profile.name)
-            self._kept = (
-                identity.load(self._profile_dir)
-                if self._mask_headless and self._profile_dir is not None
-                else None
-            )
             self._mask, self._stored = None, False
             self._playwright = await async_playwright().start()
             try:
@@ -295,14 +289,6 @@ class BrowserFetcher:
                 raise
         return self._context
 
-    def _window_args(self, *, headless: bool) -> list[str]:
-        """Return the window switches; a masked headless browser takes those of the kept window."""
-        kept = self._kept
-        if kept is not None:
-            size, screen = identity.window(kept)
-            return window_args(size, headless=headless, screen=screen)
-        return window_args(self._window_size, headless=headless)
-
     async def _launch_persistent(self, playwright: Playwright, profile_dir: Path) -> BrowserContext:
         headless = self._mode is BrowserMode.HEADLESS
         proxy = launch_proxy(self._proxy, self._bypass)
@@ -311,7 +297,11 @@ class BrowserFetcher:
             channel=self._channel,
             headless=headless,
             no_viewport=True,
-            args=[*self._window_args(headless=headless), *self._args, *proxy.pop("args", [])],
+            args=[
+                *window_args(self._window_size, headless=headless),
+                *self._args,
+                *proxy.pop("args", []),
+            ],
             chromium_sandbox=self._sandbox,
             **proxy,
         )
@@ -331,7 +321,7 @@ class BrowserFetcher:
             HIDDEN_SWITCH,
             *_HIDDEN_ARGS,
             *([] if self._sandbox else ["--no-sandbox"]),
-            *self._window_args(headless=False),
+            *window_args(self._window_size, headless=False),
             *proxy_args(self._proxy, self._bypass, "Hidden Patchright"),
             *self._args,
         ]
@@ -395,22 +385,19 @@ class BrowserFetcher:
         if mask is None:
             return
         cdp = await context.new_cdp_session(page)
-        await cdp.send("Emulation.setUserAgentOverride", identity.override(mask.identity))
-        if mask.window:
-            await cdp.send(
-                "Emulation.setDeviceMetricsOverride", identity.device_metrics(mask.identity)
-            )
+        await cdp.send("Emulation.setUserAgentOverride", identity.override(mask))
 
-    async def _read_mask(self, context: BrowserContext) -> identity.Mask | None:
-        """Read once what this headless browser reports of itself."""
+    async def _read_mask(self, context: BrowserContext) -> identity.PageIdentity | None:
+        """Read once what this headless browser presents: its profile's identity, or its own."""
         from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
 
+        kept = identity.load(self._profile_dir) if self._profile_dir is not None else None
         page = await self._new_page(context)
         try:
             own: str | None = await page.evaluate(identity.USER_AGENT)
-            if self._kept is not None and own is not None and identity.belongs_to(self._kept, own):
+            if kept is not None and own is not None and identity.belongs_to(kept, own):
                 logger.info("headless Patchright presents the identity its profile kept")
-                return identity.Mask(self._kept, window=True)
+                return kept
             await page.goto(identity.OWN_PAGE, wait_until="load", timeout=self._timeout_ms)
             seen = identity.decode(await page.evaluate(identity.READ))
         except Error as error:
@@ -424,16 +411,10 @@ class BrowserFetcher:
                 "headless Patchright is not masked: %s gave no identity", identity.OWN_PAGE
             )
             return None
-        if self._kept is not None:
-            self._forget_kept()
-        logger.info("headless Patchright presents its own identity without the headless tokens")
-        return identity.Mask(identity.unheadless(seen), window=False)
-
-    def _forget_kept(self) -> None:
-        """Remove the kept identity: it belongs to another browser."""
         if self._profile_dir is not None:
             identity.discard(self._profile_dir)
-        self._kept = None
+        logger.info("headless Patchright presents its own identity without the headless tokens")
+        return identity.unheadless(seen)
 
     async def _keep_identity(self, page: Page) -> None:
         """Keep what a windowed page reports of its browser, for the headless sessions to come."""

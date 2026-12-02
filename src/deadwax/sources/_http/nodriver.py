@@ -367,10 +367,9 @@ class NodriverFetcher:
         self._browser: _Browser | None = None
         self._opening = asyncio.Lock()
 
-        # The identity a masked headless browser presents: the one its profile kept, or its own
-        # without the headless tokens.
-        self._kept: identity.PageIdentity | None = None
-        self._mask: identity.Mask | None = None
+        # The identity a masked headless browser presents, read once per launch: the one its
+        # profile kept, or its own without the headless tokens.
+        self._mask: identity.PageIdentity | None = None
         self._masking = asyncio.Lock()
         self._stored = False
 
@@ -390,15 +389,10 @@ class NodriverFetcher:
         module = _module()
 
         if self._browser is None:
-            self._kept = (
-                identity.load(self._profile_dir)
-                if self._mask_headless and self._profile_dir is not None
-                else None
-            )
             self._mask, self._stored = None, False
             args = [
                 *proxy_args(self._proxy, self._bypass, "Nodriver"),
-                *self._window_args(headless=self._mode is BrowserMode.HEADLESS),
+                *window_args(self._window_size, headless=self._mode is BrowserMode.HEADLESS),
                 *([HIDDEN_SWITCH] if self._mode is BrowserMode.HIDDEN else []),
                 *self._args,
             ]
@@ -412,13 +406,6 @@ class NodriverFetcher:
             except (OSError, RuntimeError) as error:
                 raise TransportError(f"browser launch failed: {error}") from error
         return self._browser
-
-    def _window_args(self, *, headless: bool) -> list[str]:
-        """Return the window switches; a masked headless browser takes those of the kept window."""
-        if self._kept is not None:
-            size, screen = identity.window(self._kept)
-            return window_args(size, headless=headless, screen=screen)
-        return window_args(self._window_size, headless=headless)
 
     def _start_options(self, module: object, args: list[str]) -> dict[str, object]:
         options: dict[str, object] = {
@@ -543,25 +530,21 @@ class NodriverFetcher:
             mask = self._mask
         if mask is None:
             return
-        seen = mask.identity
         cdp = vars(vars(module)["cdp"])
         network = vars(cdp["network"])["set_user_agent_override"]
-        await tab.send(network(seen.user_agent, user_agent_metadata=_hints(module, seen)))
-        if mask.window:
-            metrics = vars(cdp["emulation"])["set_device_metrics_override"]
-            await tab.send(metrics(**identity.metrics(seen)))
+        await tab.send(network(mask.user_agent, user_agent_metadata=_hints(module, mask)))
 
-    async def _read_mask(self, browser: _Browser, module: object) -> identity.Mask | None:
-        """Read once what this headless browser reports of itself, in a tab of its own."""
+    async def _read_mask(self, browser: _Browser, module: object) -> identity.PageIdentity | None:
+        """Read once what this headless browser presents: its profile's identity, or its own."""
         protocol_error = cast(type[Exception], vars(module)["ProtocolException"])
         navigate = vars(vars(vars(module)["cdp"])["page"])["navigate"]
+        kept = identity.load(self._profile_dir) if self._profile_dir is not None else None
         try:
             tab = await browser.get("about:blank", new_tab=True)
             own: object = await tab.evaluate(identity.USER_AGENT, return_by_value=True)
-            kept = self._kept
             if kept is not None and isinstance(own, str) and identity.belongs_to(kept, own):
                 logger.info("headless Nodriver presents the identity its profile kept")
-                return identity.Mask(kept, window=True)
+                return kept
             await tab.send(navigate(identity.OWN_PAGE))
             seen = await self._own_identity(tab)
         except (OSError, RuntimeError, protocol_error) as error:
@@ -570,12 +553,10 @@ class NodriverFetcher:
         finally:
             with contextlib.suppress(OSError, RuntimeError, protocol_error):
                 await tab.close()
-        if self._kept is not None:
-            if self._profile_dir is not None:
-                identity.discard(self._profile_dir)
-            self._kept = None
+        if self._profile_dir is not None:
+            identity.discard(self._profile_dir)
         logger.info("headless Nodriver presents its own identity without the headless tokens")
-        return identity.Mask(identity.unheadless(seen), window=False)
+        return identity.unheadless(seen)
 
     async def _own_identity(self, tab: _Tab) -> identity.PageIdentity:
         """Wait for the browser's own page to load and return what it reports."""

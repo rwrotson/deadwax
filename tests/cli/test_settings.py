@@ -171,6 +171,7 @@ def test_shared_settings_have_the_library_defaults() -> None:
         ("PATCHRIGHT_SANDBOX", "false", "patchright_sandbox", False),
         ("BROWSER_AUTO_SOLVE", "true", "browser_auto_solve", True),
         ("BROWSER_MASK_HEADLESS", "true", "browser_mask_headless", True),
+        ("BROWSER_MASK_HEADLESS", "false", "browser_mask_headless", False),
         ("BROWSER_SOLVE_WAIT", "25", "browser_solve_wait", 25.0),
         ("BROWSER_WINDOW_SIZE", "1280x720", "browser_window_size", "1280x720"),
         (

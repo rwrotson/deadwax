@@ -748,7 +748,7 @@ async def test_a_block_cached_under_other_launch_settings_is_not_reused(tmp_path
     async with setup.client(Profile.BROWSER, escalation=Escalation.BROWSER) as client:
         with pytest.raises(BlockedError, match=r"\(tried httpx, browser\)$"):
             await client.get(URL)
-    setup.http["browser_mask_headless"] = True
+    setup.http["browser_mask_headless"] = False
     async with setup.client(Profile.BROWSER, escalation=Escalation.BROWSER) as client:
         with pytest.raises(BlockedError, match=r"\(tried httpx, browser\)$"):
             await client.get(URL)
@@ -761,10 +761,10 @@ async def test_a_block_cached_under_other_launch_settings_is_not_reused(tmp_path
 @pytest.mark.parametrize(
     ("changes", "masked"),
     [
-        ({}, False),
-        ({"browser_mask_headless": True}, True),
-        ({"browser_mask_headless": True, "browser_headless": False}, False),
-        ({"browser_mask_headless": True, "browser_headless": False, "browser_hidden": True}, False),
+        ({}, True),
+        ({"browser_mask_headless": False}, False),
+        ({"browser_headless": False}, False),
+        ({"browser_headless": False, "browser_hidden": True}, False),
     ],
 )
 def test_the_mask_setting_reaches_a_headless_browser_only(

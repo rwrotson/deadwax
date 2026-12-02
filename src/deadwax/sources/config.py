@@ -175,11 +175,11 @@ class HttpSettings(_Model):
         description="Window size of Patchright and Nodriver, as WIDTHxHEIGHT",
     )
     browser_mask_headless: bool = Field(
-        default=False,
+        default=True,
         description=(
             "Give headless Patchright and Nodriver pages the User-Agent and Client Hints of a "
-            "windowed browser: those a headed or hidden session kept in the profile, otherwise "
-            "the browser's own without the headless tokens"
+            "windowed browser instead of HeadlessChrome: those a headed or hidden session kept "
+            "in the profile, otherwise the browser's own without the headless tokens"
         ),
     )
     browser_args: Switches = Field(
