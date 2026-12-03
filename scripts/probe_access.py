@@ -4,7 +4,8 @@
 library's options. `matrix` loads one URL per source through `HttpClient`, one transport
 per client, and prints a Markdown table. Both reach the network; run them by hand.
 `--profile-dir` keeps a profile per transport, so that a windowed session leaves its
-identity there and `--mask-headless --headless` presents it.
+identity there and a headless run presents it (`--mask-headless` is on by default, as
+in the library; `--no-mask-headless` gives the browser's own identity).
 """
 
 import argparse
@@ -434,8 +435,12 @@ def _parser() -> argparse.ArgumentParser:
     for command in (printed, loaded):
         command.add_argument(
             "--mask-headless",
-            action="store_true",
-            help="headless pages take a windowed session's identity (http.browser_mask_headless)",
+            action=argparse.BooleanOptionalAction,
+            default=True,
+            help=(
+                "headless pages take a windowed session's identity "
+                "(http.browser_mask_headless; default on, as in the library)"
+            ),
         )
         command.add_argument(
             "--profile-dir",
