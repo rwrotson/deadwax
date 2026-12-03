@@ -76,6 +76,7 @@ async def test_mainstream_track(replay: Replay, config: LookupConfig) -> None:
     assert {source.source for source in identity.title.sources} == {
         "musicbrainz",
         "itunes",
+        "deezer",
         "discogs",
         "bandcamp",
         "odesli",
@@ -146,6 +147,8 @@ async def test_album_on_a_small_label(replay: Replay, config: LookupConfig) -> N
     }
     assert labels == {
         ("Proibito", "PRB018"): {"musicbrainz", "discogs"},
+        # Deezer names the label without a catalog number, so it stays a separate entry.
+        ("Proibito", None): {"deezer"},
         ("West Mineral Ltd.", None): {"bandcamp"},
     }
     assert ids(dossier)[IdKind.DISCOGS_MASTER] == "1016511"

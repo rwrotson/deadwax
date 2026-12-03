@@ -82,6 +82,7 @@ def fast_config(**changes: object) -> LookupConfig:
         "default_sources": (
             "musicbrainz",
             "itunes",
+            "deezer",
             "odesli",
             "bandcamp",
             "wikipedia",
