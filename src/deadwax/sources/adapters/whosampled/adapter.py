@@ -91,7 +91,7 @@ class WhoSampledAdapter(HttpAdapter):
         """Open a record directly because the site's search path is excluded by robots.txt."""
         key = search_key(query, context)
         url = parse.record_url(query, key)
-        response = await self.client.get(url)
+        response = await self.client.get(url, required_marker=parse.PAGE_MARKER)
 
         # The site redirects an unknown track to its artist's page.
         if len(urlsplit(response.url).path.strip("/").split("/")) == 1:

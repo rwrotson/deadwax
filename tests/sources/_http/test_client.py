@@ -497,6 +497,20 @@ async def test_not_found_is_raised_and_cached(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_required_marker_does_not_hide_a_missing_page(tmp_path: Path) -> None:
+    setup = Setup(Server([httpx.Response(404, content=b"<html>no such page</html>")]))
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite")
+
+    async with setup.client() as client:
+        for _ in range(2):
+            with pytest.raises(NotFoundError):
+                await client.get(URL, required_marker=b"ready")
+    setup.cache.close()
+
+    assert len(setup.server.requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_retry_after_is_honoured(tmp_path: Path) -> None:
     server = Server(
         [httpx.Response(429, headers={"Retry-After": "7"}), httpx.Response(200, text="ok")],

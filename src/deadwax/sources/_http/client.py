@@ -361,7 +361,7 @@ class HttpClient:
     ) -> Response:
         """Return a 2xx response from the cache or the source.
 
-        A `required_marker` names bytes a usable response must contain; it overrides the
+        A `required_marker` names bytes a usable 2xx response must contain; it overrides the
         client spec's for this request. Raises `NotFoundError` on 404, `RateLimitedError`
         when the source keeps refusing, `BlockedError` when every transport meets a
         challenge, and `SourceError` otherwise.
@@ -434,6 +434,7 @@ class HttpClient:
         if blocked is None:
             if (
                 request.required_marker is not None
+                and cached.ok
                 and request.required_marker not in cached.content
             ):
                 # The cached page passed a weaker check than this request needs.
@@ -623,7 +624,8 @@ class HttpClient:
                 route=route_name,
             )
             return challenge, True
-        if marker is not None and marker not in response.content:
+        # An error status is classified by its status; only a 2xx page must show the marker.
+        if marker is not None and response.ok and marker not in response.content:
             trace(logger, TraceEvent.HTTP_PAGE_INCOMPLETE, url=safe_url, fetcher=label)
             return "required page state missing", False
         return None

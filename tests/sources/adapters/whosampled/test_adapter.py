@@ -72,7 +72,8 @@ async def test_redirect_to_the_artist_page_is_not_found() -> None:
 
     def respond(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/Radiohead/":
-            return httpx.Response(200, content=b"<html><h1>Radiohead</h1></html>")
+            artist_page = b'<html><h1>Radiohead</h1><footer id="footer"></footer></html>'
+            return httpx.Response(200, content=artist_page)
         return httpx.Response(301, headers={"location": "https://www.whosampled.com/Radiohead/"})
 
     dossier = await lookup(
@@ -85,6 +86,28 @@ async def test_redirect_to_the_artist_page_is_not_found() -> None:
     [error] = dossier.errors
     assert error.kind is ErrorKind.NOT_FOUND
     assert error.url == "https://www.whosampled.com/Radiohead/"
+
+
+@pytest.mark.asyncio
+async def test_a_page_still_parsing_is_not_read_as_a_page_without_a_recording() -> None:
+    # Recorded from a hidden browser after a click: the head of the recording page, its
+    # document still loading when the browser's load wait had passed.
+    loading = (FIXTURES / "loading.html").read_bytes()
+    config = LookupConfig(
+        sources=PerSourceSettings(
+            whosampled=WhoSampledSettings(html_transports=(Escalation.HTTPX,)),
+        ),
+    )
+    dossier = await lookup(
+        TrackQuery(artist="Radiohead", title="Paranoid Android"),
+        config,
+        include=["whosampled"],
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=loading)),
+    )
+
+    [error] = dossier.errors
+    assert error.kind is ErrorKind.FAILED
+    assert "required page state missing" in error.reason
 
 
 @pytest.mark.asyncio

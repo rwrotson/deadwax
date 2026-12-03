@@ -11,6 +11,9 @@ from deadwax.core import (
 ROOT = "https://www.whosampled.com"
 MIN_CELLS = 3
 MIN_SAMPLE_BOXES = 2
+# The site footer follows the main content, so a page still parsing lacks it; the artist page
+# that an unknown track redirects to carries it too.
+PAGE_MARKER = b'id="footer"'
 SECTION_KINDS = {
     "Contains samples": RelationKind.SAMPLES,
     "Sampled in": RelationKind.SAMPLED_BY,

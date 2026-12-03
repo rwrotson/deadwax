@@ -156,7 +156,7 @@ The README lists deferred sources and those deadwax will not use.
 ## WhoSampled
 
 - **Group:** `samples`; opt-in.
-- **Access:** direct recording pages through hidden Patchright by default. The site's search path is excluded by `robots.txt`, so the adapter constructs the record URL from artist and title and verifies the page's identity.
+- **Access:** direct recording pages through hidden Patchright by default. The site's search path is excluded by `robots.txt`, so the adapter constructs the record URL from artist and title and verifies the page's identity. The recording page must show the site footer, which follows the main content: after a Cloudflare click the real page can arrive late, and the browser keeps waiting while it is still parsing instead of reading its head alone; a page that never finishes is reported as a missing page state.
 - **Contributes:** directional sample, cover, and remix relations; sample element and offsets from linked connection pages when shown.
 
 ## Spotify

@@ -15,6 +15,8 @@ All notable changes to this project will be documented in this file.
 ### Fix
 
 - **sources**: 1001Tracklists answers a client its JavaScript has not cleared with its home page, on HTTP 206, 401, and 503 alike; the client now recognises that page as the `1001Tracklists captcha` challenge instead of accepting it, and the source reports `blocked` instead of a false pass. The track and set pages also carry a required marker each, so the shells the site serves in between are reported as a missing page state instead of a track with no sets
+- **sources**: WhoSampled no longer reports `failed: WhoSampled page names no recording` when a hidden browser's click let the real page arrive after the load wait: the recording page now requires the site footer, so the browser waits while the page is still parsing, and a page that never finishes is a missing page state
+- **sources**: a required marker applies only to 2xx responses; a 404 with a marker is `not_found` again instead of a missing page state, and a cached 404 is not fetched again
 - **sources**: Forced Exposure's and Phonica's flat 403 pages are recognised as `blocked` (`HTTP 403`, `Sucuri 403`) through a per-source refusal marker and escalate to the next transport instead of ending the source as `failed`; they get no headed fallback
 
 ### Behaviour changes
