@@ -145,7 +145,7 @@ The README lists deferred sources and those deadwax will not use.
 - **Group:** `catalogues`; opt-in. Automated access requires express permission from RYM.
 - **Access:** browser first, using the `browser` extra. Searches releases or songs and reads the matched page.
 - **Contributes:** primary and secondary genres, descriptors, average user score and rating count, chart relations with displayed position, and up to ten visible full user reviews.
-- **Limits:** live page parsing is unverified while DNS access to RYM is unavailable in the development environment.
+- **Limits:** live page parsing is unverified. RYM's Cloudflare refuses the development network's address: after a solved check it answers `Cloudflare HTTP 403`, and the site did not open in an ordinary Chrome either. The source stays opt-in and deferred for that reason.
 
 ## 1001Tracklists
 
@@ -184,7 +184,7 @@ The README lists deferred sources and those deadwax will not use.
 ## Beatport
 
 - **Group:** `streaming`; opt-in.
-- **Access:** scraped pages; the record lives in the Next.js state (`__NEXT_DATA__`) of search, track, and release pages. A rendered page without that state triggers the next HTML transport. Beatport answers plain requests with a Cloudflare challenge; each available transport may still be blocked.
+- **Access:** scraped pages; the record lives in the Next.js state (`__NEXT_DATA__`) of search, track, and release pages. A rendered page without that state triggers the next HTML transport. Beatport answers plain requests with a Cloudflare challenge; each available transport may still be blocked. The only sanctioned route to Beatport's data is its API with approved partner credentials (API v4 answers 401 without them), and its terms forbid scraping and crawling. deadwax has no such credentials, so the source stays opt-in, reads pages, and reports `blocked` honestly when refused.
 - **Finds the record by:** a Beatport track or release URL in the query or from an earlier source, else a track or release search through the matching gate. Each result's mix name is part of its title, so an Extended Mix found for an Original Mix query becomes an `other_version` relation.
 - **Contributes:** for a track: artist (remixers apart), title with mix name and the version it denotes, the release's date, tempo, key, ISRC, label and catalog number; genre and sub-genre as `genre` and `style` tags; remixers as credits; the DJ charts that list it as `charted_by` relations; the page's link. For a release: artist, title, date, barcode, label and catalog number, remixers, and the link; release pages list no genres or tempos.
 
@@ -211,7 +211,7 @@ The README lists deferred sources and those deadwax will not use.
 
 ## Forced Exposure and Bleep
 
-Both are opt-in and search release titles through the matching gate. Forced Exposure gives label copy, genre, date, label, catalog number, and related releases. Bleep gives editorial copy, genre sections, date, label, catalog number, and an `appears_on` relation when a track is found on a release. Both try Patchright first. A flat `403 Forbidden` page from Forced Exposure is recognised as `blocked` (`HTTP 403`) and the ladder moves on to the next transport.
+Both are opt-in and search release titles through the matching gate. Forced Exposure gives label copy, genre, date, label, catalog number, and related releases. Bleep gives editorial copy, genre sections, date, label, catalog number, and an `appears_on` relation when a track is found on a release. Bleep tries Patchright first; Forced Exposure tries curl_cffi impersonation first, then Patchright, Nodriver, and plain httpx last, because httpx always meets its AWS WAF challenge. A flat `403 Forbidden` page from Forced Exposure is recognised as `blocked` (`HTTP 403`) and the ladder moves on to the next transport.
 
 ## Phonica, Boomkat, and Norman Records
 
@@ -235,7 +235,7 @@ Phonica is opt-in. It uses headless Patchright and sends search POSTs from the b
 - **Pass:** enrichment; opt-in; group `catalogues`.
 - **Contributes:** critic scores by publication, user score as a metric, genres, and links to original reviews for the later press pass.
 - **Tracks:** a track query searches releases and accepts one, such as the track's single, only when its tracklist lists the track; the track is related to that release, and the release's scores keep the release-group scope.
-- **Limits:** Cloudflare refuses direct requests. The parser was checked against saved real pages, and live lookups succeeded through a headed Patchright persistent profile after a manual challenge solve.
+- **Limits:** Cloudflare refuses direct requests, and its Turnstile check needs a click that a headless page never gets, so the source runs in hidden mode by default; with `http.browser_auto_solve` the hidden window is clicked, though the challenge may still end `blocked`. The parser was checked against saved real pages, and live lookups succeeded through a headed Patchright persistent profile after a manual challenge solve.
 
 ## Press reviews
 
@@ -260,7 +260,7 @@ Bandcamp, Beatport, Hard Wax, Soundohm, Juno, and song.link pages use browser-li
 | Patchright Chromium | `deadwax[browser]` or `deadwax[patchright]`, then `patchright install chromium` |
 | Nodriver Chrome | `deadwax[nodriver]` and a local Chrome installation |
 
-Each HTML source has an ordered `html_transports` list. The default is `httpx,impersonate,browser,nodriver`, except Beatport (`nodriver,browser,impersonate,httpx`), Juno (`impersonate,browser,nodriver,httpx`), Bleep and Forced Exposure (`browser,httpx,impersonate,nodriver`), Boomkat and 1001Tracklists (`browser,nodriver`), Phonica, Rate Your Music and WhoSampled (`browser`), and Norman Records (`nodriver,browser`); each default lives in the source's settings class in `deadwax.sources.config`. `browser` means Patchright. Set a source's list in Python with `LookupConfig.model_validate({"sources": {"beatport": {"html_transports": ["nodriver", "browser"]}}})`, in TOML with `[sources.beatport] html_transports = ["nodriver", "browser"]`, or in the command environment with `DEADWAX_SOURCES__BEATPORT__HTML_TRANSPORTS='["nodriver","browser"]'`. `http.escalation` is a JSON or TOML list of optional transports allowed globally; its default allows all three. A missing or unlaunchable transport is skipped. API requests use httpx only, including Bandcamp's JSON endpoints and the Hard Wax search feed. Browser mode defaults to headless except for Boomkat, Norman Records, WhoSampled and 1001Tracklists, which default to hidden. `patchright` is accepted as another name of `browser`; a list that repeats a transport is rejected when the settings load. Set `DEADWAX_SOURCES__<SOURCE>__BROWSER_HEADLESS` or `DEADWAX_SOURCES__<SOURCE>__BROWSER_HIDDEN` to override one source; `--headless`, `--hidden`, and `--headed` override all selected sources for one lookup.
+Each HTML source has an ordered `html_transports` list. The default is `httpx,impersonate,browser,nodriver`, except Beatport (`nodriver,browser,impersonate,httpx`), Juno (`impersonate,browser,nodriver,httpx`), Bleep (`browser,httpx,impersonate,nodriver`), Forced Exposure (`impersonate,browser,nodriver,httpx`), Boomkat and 1001Tracklists (`browser,nodriver`), Phonica, Rate Your Music and WhoSampled (`browser`), and Norman Records (`nodriver,browser`); each default lives in the source's settings class in `deadwax.sources.config`. `browser` means Patchright. Set a source's list in Python with `LookupConfig.model_validate({"sources": {"beatport": {"html_transports": ["nodriver", "browser"]}}})`, in TOML with `[sources.beatport] html_transports = ["nodriver", "browser"]`, or in the command environment with `DEADWAX_SOURCES__BEATPORT__HTML_TRANSPORTS='["nodriver","browser"]'`. `http.escalation` is a JSON or TOML list of optional transports allowed globally; its default allows all three. A missing or unlaunchable transport is skipped. API requests use httpx only, including Bandcamp's JSON endpoints and the Hard Wax search feed. Browser mode defaults to headless except for Album of the Year, Boomkat, Norman Records, WhoSampled and 1001Tracklists, which default to hidden. `patchright` is accepted as another name of `browser`; a list that repeats a transport is rejected when the settings load. Set `DEADWAX_SOURCES__<SOURCE>__BROWSER_HEADLESS` or `DEADWAX_SOURCES__<SOURCE>__BROWSER_HIDDEN` to override one source; `--headless`, `--hidden`, and `--headed` override all selected sources for one lookup.
 
 A refused page is remembered in the cache for `cache.blocked_ttl` (default one day) and reported as `blocked … (cached)` without a request. After installing an escalation step, run once with `--no-cache`.
 

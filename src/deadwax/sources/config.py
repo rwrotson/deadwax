@@ -537,11 +537,13 @@ class ForcedExposureSettings(SourceSettings):
     """Settings of the Forced Exposure source."""
 
     rate: float = _rate(0.5)
+    # Impersonation first: it passed every recorded run and masked browsers pass too, while
+    # plain httpx always meets the AWS WAF challenge, so it goes last.
     html_transports: Transports = _transports(
-        Escalation.BROWSER,
-        Escalation.HTTPX,
         Escalation.IMPERSONATE,
+        Escalation.BROWSER,
         Escalation.NODRIVER,
+        Escalation.HTTPX,
     )
 
 
@@ -555,6 +557,10 @@ class AlbumOfTheYearSettings(SourceSettings):
     """Settings of the Album of the Year source."""
 
     rate: float = _rate(0.5)
+    # Hidden: a headless page is never clicked, so its Turnstile ends blocked; a hidden window
+    # lets auto-solve click it.
+    browser_headless: bool | None = _headless(default=False)
+    browser_hidden: bool | None = _hidden(default=True)
 
 
 class PhonicaSettings(SourceSettings):

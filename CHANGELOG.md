@@ -26,6 +26,7 @@ All notable changes to this project will be documented in this file.
 - **sources**: a headed or hidden browser of a kept profile writes `deadwax-identity.json` into it, the identity that `http.browser_mask_headless` gives to headless pages.
 - **sources**: headless Patchright and Nodriver pages present the identity of a windowed browser by default (`http.browser_mask_headless`, on): that of a headed or hidden session of the same profile, otherwise their own without the `HeadlessChrome` token. Set it to `false` for the browser's own identity as before.
 - **sources**: Deezer requests go to `api.deezer.com` with the honest User-Agent instead of reading `www.deezer.com` pages with browser headers; a failed API step (a block, a quota, a body that does not validate) falls back to the HTML pages, and an honest API "no data" or an unmatched search reports `not_found` without a fallback
+- **sources**: Forced Exposure tries curl_cffi impersonation first, then Patchright, Nodriver, and httpx last, instead of Patchright first; Album of the Year runs its browser hidden by default instead of headless, so a Turnstile check can be clicked
 
 ## v0.3.0 (2026-11-25)
 

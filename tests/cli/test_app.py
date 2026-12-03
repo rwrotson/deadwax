@@ -254,7 +254,7 @@ def test_hidden_overrides_every_source_mode_for_one_lookup(
 
     assert hidden.exit_code == headed.exit_code == 0
     hidden_config, headed_config = fake.calls[0][1], fake.calls[1][1]
-    for source in ("phonica", "boomkat", "norman", "whosampled", "tracklists"):
+    for source in ("phonica", "boomkat", "norman", "whosampled", "tracklists", "albumoftheyear"):
         settings = hidden_config.client_settings(source).http
         assert (settings.browser_headless, settings.browser_hidden) == (False, True)
         settings = headed_config.client_settings(source).http

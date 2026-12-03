@@ -25,6 +25,12 @@ def test_html_transport_defaults_and_overrides() -> None:
     assert config.client_settings("beatport").html_transports[0] is Escalation.NODRIVER
     assert config.client_settings("juno").html_transports[0] is Escalation.IMPERSONATE
     assert config.client_settings("soundohm").html_transports[0] is Escalation.HTTPX
+    assert config.client_settings("forcedexposure").html_transports == (
+        Escalation.IMPERSONATE,
+        Escalation.BROWSER,
+        Escalation.NODRIVER,
+        Escalation.HTTPX,
+    )
 
     custom = LookupConfig(
         http=HttpSettings(escalation=(Escalation.NODRIVER,)),
@@ -109,7 +115,10 @@ def test_hidden_mode_of_a_source_overrides_the_shared_one() -> None:
     assert not config.client_settings("phonica").http.browser_hidden
 
 
-@pytest.mark.parametrize("source", ["boomkat", "norman", "whosampled", "tracklists"])
+@pytest.mark.parametrize(
+    "source",
+    ["boomkat", "norman", "whosampled", "tracklists", "albumoftheyear"],
+)
 def test_challenged_shops_default_to_hidden_mode(source: str) -> None:
     settings = LookupConfig().client_settings(source).http
 
