@@ -24,7 +24,6 @@ from deadwax.core import RecordKey, Verdict, compare
 from deadwax.sources import (
     DiscogsSettings,
     GeniusSettings,
-    LastfmSettings,
     SoundCloudSettings,
     SpotifySettings,
     YouTubeSettings,
@@ -39,7 +38,6 @@ from tests.integration.live import (
 # Read at import (`poe test-live` loads .env): the autouse fixture removes DEADWAX_* variables
 # before each test.
 DISCOGS_TOKEN = os.environ.get("DEADWAX_SOURCES__DISCOGS__TOKEN")
-LASTFM_KEY = os.environ.get("DEADWAX_SOURCES__LASTFM__API_KEY")
 SPOTIFY_ID = os.environ.get("DEADWAX_SOURCES__SPOTIFY__CLIENT_ID")
 SPOTIFY_SECRET = os.environ.get("DEADWAX_SOURCES__SPOTIFY__CLIENT_SECRET")
 YOUTUBE_KEY = os.environ.get("DEADWAX_SOURCES__YOUTUBE__API_KEY")
@@ -53,7 +51,6 @@ LIBRARY_SOURCES = (
     "odesli",
     "bandcamp",
     "wikipedia",
-    "lastfm",
     "discogs",
     "listenbrainz",
     "secondhandsongs",
@@ -105,7 +102,6 @@ def live_config() -> LookupConfig:
     return LookupConfig(
         sources=PerSourceSettings(
             discogs=DiscogsSettings(token=_secret(DISCOGS_TOKEN)),
-            lastfm=LastfmSettings(api_key=_secret(LASTFM_KEY)),
             spotify=SpotifySettings(
                 client_id=_secret(SPOTIFY_ID),
                 client_secret=_secret(SPOTIFY_SECRET),

@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 
 ### Behaviour changes
 
+- **sources**: Last.fm left the default source set because its API is now paid; select it with `--sources lastfm` (or `core` or `all`), and it is `skipped` without an API key
 - **sources**: browser transports wait while a challenged page keeps changing, and a static Cloudflare challenge ends the wait early; `http.browser_challenge_wait` defaults to 10 s instead of 5 and is shared by the browser steps of one request. Patchright navigates until the response commits instead of `DOMContentLoaded`, so a page whose parser waits on slow scripts no longer fails the 15 s navigation timeout.
 - **sources**: inside a lookup, a browser's challenge wait ends 2 s before the adapter timeout, and a request starts no further browser transport when less adapter time is left than `http.timeout`; a source that stays challenged now ends as `blocked` rather than `timeout`. Skipped transports are traced as `http.step_skipped`.
 - **cli**: Patchright and Nodriver profiles now default to `profiles/patchright` and `profiles/nodriver` in the user data directory, so cookies and challenge clearances persist between runs; the library default stays a temporary profile. Two lookups that use the same browser transport can no longer run at the same time. Hidden Nodriver always uses a temporary profile: Chrome refuses hidden targets on a reused profile.

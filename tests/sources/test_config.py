@@ -16,6 +16,7 @@ from deadwax.sources import (
     PerSourceSettings,
     SourceSettings,
     TracklistsSettings,
+    describe_sources,
 )
 
 
@@ -196,6 +197,11 @@ def test_default_sources_accept_a_comma_separated_string(
     assert config.default_sources == expected
 
 
+def test_lastfm_is_opt_in_but_selectable() -> None:
+    assert "lastfm" not in LookupConfig().default_sources
+    assert {info.source: info.default for info in describe_sources()}["lastfm"] is False
+
+
 def test_default_set_and_concurrency() -> None:
     assert (LookupConfig().default_sources, LookupConfig().concurrency) == (
         (
@@ -204,7 +210,6 @@ def test_default_set_and_concurrency() -> None:
             "odesli",
             "bandcamp",
             "wikipedia",
-            "lastfm",
             "discogs",
             "listenbrainz",
             "secondhandsongs",

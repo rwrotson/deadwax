@@ -87,7 +87,6 @@ DEFAULT_SOURCES: tuple[str, ...] = (
     "odesli",
     "bandcamp",
     "wikipedia",
-    "lastfm",
     "discogs",
     "listenbrainz",
     "secondhandsongs",

@@ -12,19 +12,19 @@ Lookup errors marked `blocked` carry the source's access configuration for that 
 
 Every source belongs to one group: `core`, `shops`, `press`, `catalogues`, `radio`, `streaming`, or `samples`. `--sources` and `--exclude` take source and group names, comma-separated; `--sources all` selects every source, while `--sources shops --exclude boomkat` runs every shop except Boomkat. Disabled sources are still omitted, and sources missing credentials are reported as skipped. An unknown name is a usage error that lists the known sources and groups.
 
-Without `--sources`, a lookup uses `DEADWAX_DEFAULT_SOURCES`, which accepts source and group names. Its default contains 21 sources.
+Without `--sources`, a lookup uses `DEADWAX_DEFAULT_SOURCES`, which accepts source and group names. Its default contains 20 sources.
 
 ```text
-musicbrainz,itunes,odesli,bandcamp,wikipedia,lastfm,discogs,listenbrainz,secondhandsongs,kexp,spotify,youtube,genius,deezer,hardwax,nts,pressreviews,ra,soundcloud,soundohm,wfmu
+musicbrainz,itunes,odesli,bandcamp,wikipedia,discogs,listenbrainz,secondhandsongs,kexp,spotify,youtube,genius,deezer,hardwax,nts,pressreviews,ra,soundcloud,soundohm,wfmu
 ```
 
-Use `--sources` to opt into Album of the Year, AllMusic, Beatport, Bleep, Boomkat, Forced Exposure, Juno, Norman Records, Phonica, Rate Your Music, WhoSampled, and 1001Tracklists. The automatic headed fallback still applies to eligible challenges in headless browsers. `DEADWAX_SOURCES__<SOURCE>__ENABLED=false` disables an individual source even when selected.
+Use `--sources` to opt into Album of the Year, AllMusic, Beatport, Bleep, Boomkat, Forced Exposure, Juno, Last.fm, Norman Records, Phonica, Rate Your Music, WhoSampled, and 1001Tracklists. The automatic headed fallback still applies to eligible challenges in headless browsers. `DEADWAX_SOURCES__<SOURCE>__ENABLED=false` disables an individual source even when selected.
 
 `DEADWAX_CONCURRENCY` (default 8) caps how many sources of one lookup run at once. A source's `adapter_timeout` starts when it begins running, not while it waits for a slot.
 
 ## How a lookup runs
 
-1. **URL resolution.** For a URL query, the first ready source that recognises the URL reads it alone. Its record becomes the reference, and for a URL that does not reveal its kind it sets the kind. MusicBrainz and Discogs resolve their artist and label URLs. Last.fm resolves its artist URLs, and Bandcamp reads the account page to determine whether it belongs to an artist or a label. Spotify reads its own track and album URLs when it has credentials. MusicBrainz can resolve them without Spotify credentials.
+1. **URL resolution.** For a URL query, the first ready source that recognises the URL reads it alone. Its record becomes the reference, and for a URL that does not reveal its kind it sets the kind. MusicBrainz and Discogs resolve their artist and label URLs. Last.fm resolves its artist URLs when it is selected, and Bandcamp reads the account page to determine whether it belongs to an artist or a label. Spotify reads its own track and album URLs when it has credentials. MusicBrainz can resolve them without Spotify credentials.
 2. **Identity pass.** MusicBrainz finds the recording, release group, artist, or label. For artists and labels, it passes MusicBrainz and Discogs IDs, Wikidata IDs, and links such as Bandcamp account pages to the enrichment sources. For tracks and albums it can also pass ISRCs, barcodes, and streaming links.
 3. **Enrichment pass.** All other sources except Odesli run concurrently, at most `concurrency` at once. Each one uses the IDs and links from the identity pass first and falls back to its own search.
 4. **Links pass.** Odesli opens the song.link page of a streaming URL found by any earlier source, such as the Apple Music link from iTunes. YouTube searches uploads of the record.
@@ -90,7 +90,7 @@ The README lists deferred sources and those deadwax will not use.
 
 ## Last.fm
 
-- **Access:** API with `DEADWAX_SOURCES__LASTFM__API_KEY`. The source is `skipped` without the key.
+- **Access:** API with `DEADWAX_SOURCES__LASTFM__API_KEY`. The source is opt-in because Last.fm's API is now paid: it is not in the default set, and Last.fm artist URLs are resolved only when it is selected (`--sources lastfm`, `core`, or `all`). It is `skipped` without the key.
 - **Tracks and albums:** weighted tags, wiki texts, similar tracks (for a track), and up to 10 similar artists. Artist-wide facts have scope `artist`.
 - **Artists:** looks up a known MusicBrainz artist ID or searches by name with autocorrection. Accepts Last.fm artist profile URLs. Returns artist identity, biography, up to 10 weighted tags and 10 similar artists, and lifetime listener and scrobble counts.
 - **Limits:** errors arrive inside 200 responses: code 6 means not found, 29 means rate limited.

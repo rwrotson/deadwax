@@ -439,6 +439,7 @@ def test_describe_sources_marks_groups_and_the_default_set() -> None:
     }
     assert [info.source for info in infos if info.default] == ["musicbrainz", "deezer"]
     assert [info.source for info in describe_sources() if not info.default] == [
+        "lastfm",
         "beatport",
         "juno",
         "forcedexposure",
