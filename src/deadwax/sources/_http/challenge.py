@@ -49,8 +49,18 @@ _SCAN_BYTES = 32_768
 _REFUSAL_STATUSES = frozenset({403, 429, 503})
 
 
-def detect_challenge(status: int, headers: Mapping[str, str], body: bytes) -> str | None:
-    """Name the anti-bot challenge a response shows, or return None for an ordinary page."""
+def detect_challenge(
+    status: int,
+    headers: Mapping[str, str],
+    body: bytes,
+    *,
+    refusal_markers: tuple[tuple[str, str], ...] = (),
+) -> str | None:
+    """Name the anti-bot challenge a response shows, or return None for an ordinary page.
+
+    `refusal_markers` are extra body markers of one source's flat refusal pages; like the
+    global refusal markers they count only on a refusal status.
+    """
     lowered = {name.lower(): value.lower() for name, value in headers.items()}
     if lowered.get("cf-mitigated") == "challenge":
         return "Cloudflare challenge"
@@ -60,7 +70,8 @@ def detect_challenge(status: int, headers: Mapping[str, str], body: bytes) -> st
     text = body[:_SCAN_BYTES].decode("utf-8", "replace").lower()
     # Ordinary pages can load Cloudflare's precursor script without a challenge.
     text = text.replace("/cdn-cgi/challenge-platform/scripts/precursor/", "")
-    markers = _CHALLENGE_MARKERS + _REFUSAL_MARKERS if refused else _CHALLENGE_MARKERS
+    refusals = _REFUSAL_MARKERS + refusal_markers
+    markers = _CHALLENGE_MARKERS + refusals if refused else _CHALLENGE_MARKERS
     for marker, name in markers:
         if marker in text:
             return name

@@ -2,6 +2,9 @@ import pytest
 
 from deadwax.sources._http import detect_challenge
 
+FLAT_403 = b"<html><head><title>403 Forbidden</title></head></html>"
+FLAT_403_MARKERS = (("<title>403 forbidden</title>", "HTTP 403"),)
+
 
 @pytest.mark.parametrize(
     ("status", "headers", "body", "expected"),
@@ -58,3 +61,19 @@ def test_detects_challenges(
     expected: str | None,
 ) -> None:
     assert detect_challenge(status, headers, body) == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(403, "HTTP 403"), (429, "HTTP 403"), (503, "HTTP 403"), (200, None), (404, None)],
+)
+def test_extra_refusal_markers_count_only_on_refusal_statuses(
+    status: int,
+    expected: str | None,
+) -> None:
+    assert detect_challenge(status, {}, FLAT_403, refusal_markers=FLAT_403_MARKERS) == expected
+
+
+def test_no_extra_refusal_markers_leaves_the_flat_403_unrecognised() -> None:
+    assert detect_challenge(403, {}, FLAT_403) is None
+    assert detect_challenge(403, {}, FLAT_403, refusal_markers=()) is None

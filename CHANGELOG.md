@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 ### Fix
 
 - **sources**: 1001Tracklists answers a client its JavaScript has not cleared with its home page, on HTTP 206, 401, and 503 alike; the client now recognises that page as the `1001Tracklists captcha` challenge instead of accepting it, and the source reports `blocked` instead of a false pass. The track and set pages also carry a required marker each, so the shells the site serves in between are reported as a missing page state instead of a track with no sets
+- **sources**: Forced Exposure's and Phonica's flat 403 pages are recognised as `blocked` (`HTTP 403`, `Sucuri 403`) through a per-source refusal marker and escalate to the next transport instead of ending the source as `failed`; they get no headed fallback
 
 ### Behaviour changes
 

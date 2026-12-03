@@ -216,13 +216,19 @@ class _Exchange:
 
 @dataclass(frozen=True, slots=True)
 class ClientSpec:
-    """How one adapter talks to its source."""
+    """How one adapter talks to its source.
+
+    `refusal_markers` pairs the body texts of this source's flat refusal pages with the
+    challenge names they report; like the global refusal markers they count only on a
+    refusal status.
+    """
 
     source: str
     profile: Profile = Profile.API
     headers: Mapping[str, str] = field(default_factory=dict)
     secret_params: frozenset[str] = frozenset()
     required_marker: bytes | None = None
+    refusal_markers: tuple[tuple[str, str], ...] = ()
 
 
 class HttpClient:
@@ -601,7 +607,13 @@ class HttpClient:
         marker: bytes | None,
     ) -> tuple[str, bool] | None:
         """Return why a page is unusable and whether it is a challenge, or None when usable."""
-        if challenge := detect_challenge(response.status, response.headers, response.content):
+        challenge = detect_challenge(
+            response.status,
+            response.headers,
+            response.content,
+            refusal_markers=self.spec.refusal_markers,
+        )
+        if challenge:
             trace(
                 logger,
                 TraceEvent.HTTP_CHALLENGE,

@@ -130,6 +130,7 @@ class Setup:
         secret_params: frozenset[str] = frozenset(),
         escalation: Escalation | None = None,
         required_marker: bytes | None = None,
+        refusal_markers: tuple[tuple[str, str], ...] = (),
     ) -> HttpClient:
         def factory(step: Escalation) -> Callable[[HttpSettings, str | None], Fetcher]:
             def create(settings: HttpSettings, proxy: str | None) -> Fetcher:
@@ -174,7 +175,14 @@ class Setup:
                 lastfm=LastfmSettings(proxy=SecretStr(self.proxy) if self.proxy else None),
             ),
         )
-        spec = ClientSpec("lastfm", profile, {"x-source": "test"}, secret_params, required_marker)
+        spec = ClientSpec(
+            "lastfm",
+            profile,
+            {"x-source": "test"},
+            secret_params,
+            required_marker,
+            refusal_markers,
+        )
         return HttpClient(spec, config.client_settings("lastfm"), resources)
 
 
@@ -382,6 +390,24 @@ async def test_a_refusal_of_the_address_opens_no_headed_browser() -> None:
 
     async with setup.client(Profile.BROWSER, escalation=Escalation.BROWSER) as client:
         with pytest.raises(BlockedError, match=r"Akamai block \(tried httpx, browser\)$"):
+            await client.get(URL)
+
+    assert setup.headless == [True]
+
+
+@pytest.mark.asyncio
+async def test_a_spec_refusal_marker_blocks_a_flat_403_without_a_headed_retry() -> None:
+    body = b"<html><head><title>403 Forbidden</title></head></html>"
+    markers = (("<title>403 forbidden</title>", "HTTP 403"),)
+    setup = Setup(Server([httpx.Response(403, content=body)]), headed_fallback=True)
+    setup.fetchers = {Escalation.BROWSER: FakeFetcher("browser", [page(403, body)])}
+
+    async with setup.client(
+        Profile.BROWSER,
+        escalation=Escalation.BROWSER,
+        refusal_markers=markers,
+    ) as client:
+        with pytest.raises(BlockedError, match=r"HTTP 403 \(tried httpx, browser\)$"):
             await client.get(URL)
 
     assert setup.headless == [True]

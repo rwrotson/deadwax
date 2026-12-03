@@ -29,6 +29,9 @@ class PhonicaAdapter(SearchPageAdapter):
     )
     service = p.SERVICE
 
+    # Sucuri's flat Apache 403 on the search POST, served without the challenge script.
+    refusal_markers = (("you don't have permission to access this resource", "Sucuri 403"),)
+
     def search_request(self, key: RecordKey) -> tuple[str, Mapping[str, str]]:
         """Search API URL and form for the words of the record's title."""
         term = p.search_term(key.title)

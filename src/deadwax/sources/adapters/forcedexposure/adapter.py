@@ -22,6 +22,10 @@ class ForcedExposureAdapter(SearchPageAdapter):
     )
     service = "forcedexposure"
 
+    # The stock Apache 403 its load balancer (`Server: awselb/2.0`) serves with no challenge
+    # marker on it; the cause of the refusal is unidentified, so the name states the status.
+    refusal_markers = (("<title>403 forbidden</title>", "HTTP 403"),)
+
     def search_request(self, key: RecordKey) -> tuple[str, Mapping[str, str]]:
         """Search Forced Exposure release titles."""
         return "https://www.forcedexposure.com/SearchResult.html", {

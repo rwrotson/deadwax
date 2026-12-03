@@ -211,11 +211,11 @@ The README lists deferred sources and those deadwax will not use.
 
 ## Forced Exposure and Bleep
 
-Both are opt-in and search release titles through the matching gate. Forced Exposure gives label copy, genre, date, label, catalog number, and related releases. Bleep gives editorial copy, genre sections, date, label, catalog number, and an `appears_on` relation when a track is found on a release. Both try Patchright first.
+Both are opt-in and search release titles through the matching gate. Forced Exposure gives label copy, genre, date, label, catalog number, and related releases. Bleep gives editorial copy, genre sections, date, label, catalog number, and an `appears_on` relation when a track is found on a release. Both try Patchright first. A flat `403 Forbidden` page from Forced Exposure is recognised as `blocked` (`HTTP 403`) and the ladder moves on to the next transport.
 
 ## Phonica, Boomkat, and Norman Records
 
-Phonica is opt-in. It uses headless Patchright and sends search POSTs from the browser page with its profile cookies, searching the release title and artist separately. Boomkat and Norman Records are opt-in. Boomkat searches through the matching gate and reads its editorial description and genres; it uses hidden Patchright by default, then hidden Nodriver. Norman Records uses hidden Nodriver, then hidden Patchright, and reads a direct product URL or one supplied by an earlier source; its text search is unavailable. The verified *Untrue* product has no staff review, so it contributes identity and genres only. Boomkat and Norman Records returned Cloudflare challenges in headless mode during the live probe; Norman Records' challenge often needs `http.browser_auto_solve`.
+Phonica is opt-in. It uses headless Patchright and sends search POSTs from the browser page with its profile cookies, searching the release title and artist separately. Sucuri's flat "You don't have permission to access this resource" 403 is recognised as `blocked` (`Sucuri 403`) instead of `failed`; with the default browser-only ladder the source then reports `blocked`. Boomkat and Norman Records are opt-in. Boomkat searches through the matching gate and reads its editorial description and genres; it uses hidden Patchright by default, then hidden Nodriver. Norman Records uses hidden Nodriver, then hidden Patchright, and reads a direct product URL or one supplied by an earlier source; its text search is unavailable. The verified *Untrue* product has no staff review, so it contributes identity and genres only. Boomkat and Norman Records returned Cloudflare challenges in headless mode during the live probe; Norman Records' challenge often needs `http.browser_auto_solve`.
 
 ## Genius
 

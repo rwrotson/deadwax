@@ -40,6 +40,10 @@ class HttpAdapter(ABC):
     secret_params: frozenset[str] = frozenset()
     required_marker: bytes | None = None
 
+    # Body texts of this source's flat refusal pages with the challenge names they report;
+    # matched against the lowercased body, and only on a refusal status (403, 429, 503).
+    refusal_markers: tuple[tuple[str, str], ...] = ()
+
     def __init__(self, config: LookupConfig, resources: HttpResources) -> None:
         self.config = config
         self.resources = resources
@@ -121,7 +125,14 @@ class HttpAdapter(ABC):
         headers = dict(self.headers())
         if (user_agent := self.user_agent()) is not None:
             headers["user-agent"] = user_agent
-        return ClientSpec(self.name, profile, headers, self.secret_params, self.required_marker)
+        return ClientSpec(
+            self.name,
+            profile,
+            headers,
+            self.secret_params,
+            self.required_marker,
+            self.refusal_markers,
+        )
 
     @property
     def client(self) -> HttpClient:

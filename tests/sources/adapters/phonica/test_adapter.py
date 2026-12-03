@@ -47,6 +47,9 @@ NOW = datetime(2026, 11, 13, tzinfo=UTC)
 
 SUCURI = "<html><script>var sucuri_cloudproxy_js='';</script></html>"
 
+# The Apache page Sucuri's firewall answers a refused address with (stage 0 journal).
+SUCURI_403 = "You don't have permission to access this resource."
+
 
 def api(*items: tuple[str, str, str, list[str]]) -> str:
     products = {
@@ -64,13 +67,14 @@ def api(*items: tuple[str, str, str, list[str]]) -> str:
 def make(
     pages: dict[str, str] | None = None,
     status: int = 200,
+    refusal: str = SUCURI,
 ) -> tuple[PhonicaAdapter, list[httpx.Request]]:
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         if status != 200:
-            return httpx.Response(status, text=SUCURI, headers={"server": "Sucuri/Cloudproxy"})
+            return httpx.Response(status, text=refusal, headers={"server": "Sucuri/Cloudproxy"})
         url = str(request.url).split("?", maxsplit=1)[0]
         if pages is not None and url in pages:
             return httpx.Response(200, text=pages[url])
@@ -337,6 +341,14 @@ async def test_sucuri_challenge_is_blocked() -> None:
     adapter, _ = make(status=403)
 
     with pytest.raises(BlockedError):
+        await looked_up(adapter, parse_query("Burial - Untrue", EntityKind.ALBUM))
+
+
+@pytest.mark.asyncio
+async def test_sucuri_flat_403_is_blocked_by_name() -> None:
+    adapter, _ = make(status=403, refusal=SUCURI_403)
+
+    with pytest.raises(BlockedError, match="Sucuri 403"):
         await looked_up(adapter, parse_query("Burial - Untrue", EntityKind.ALBUM))
 
 
