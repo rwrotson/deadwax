@@ -74,7 +74,7 @@ and Last.fm similarity relations.
 |--------|-------|--------|-------------|---------|
 | MusicBrainz | track, album, artist, label | implemented | identity, ISRCs, labels, credits, tags and genres, members and associated artists, covers, remixes, samples, appearances on releases and compilations, streaming links, Discogs and Wikidata IDs; for artists and labels: identity, tags, aliases, labels, releases, owners and imprints, related artists, links; resolves MusicBrainz URLs, and Spotify URLs when Spotify has no credentials | the only identity-pass source; the public server is often busy (retried) |
 | iTunes Search | track, album | implemented | Apple Music links and previews, release date, genre; resolves Apple Music URLs | about 20 requests a minute |
-| Deezer | track, album | implemented, default | Deezer links, plus ISRC, barcode, label, and genres when present in HTML; resolves Deezer URLs | Akamai can block its pages; HTML can omit fields; no API fallback |
+| Deezer | track, album | implemented, default | Deezer links with a 30-second preview, plus ISRC, barcode, label, release date, and genres from the API; resolves Deezer URLs | the API is asked first with the honest User-Agent; a failed step falls back to the HTML pages, which Akamai can block on some networks |
 | Odesli (song.link) | track, album | implemented | links on every platform Odesli matches, with the title and ISRC or UPC; resolves streaming URLs | no public API since 2026-07-31: reads the song.link page of a streaming link from the query or an earlier source (MusicBrainz, iTunes, Deezer), else `not_found` |
 
 ### Tier 2: enrichment

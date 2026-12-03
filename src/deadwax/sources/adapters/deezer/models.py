@@ -1,11 +1,13 @@
 from pydantic import BaseModel, ConfigDict
 
 
-class _Api(BaseModel):
+class ApiModel(BaseModel):
+    """Base for Deezer API answers; unknown fields are ignored."""
+
     model_config = ConfigDict(frozen=True, extra="ignore")
 
 
-class Named(_Api):
+class Named(ApiModel):
     """Artist, genre, or album reference."""
 
     id: int | None = None
@@ -14,14 +16,14 @@ class Named(_Api):
     link: str | None = None
 
 
-class Genres(_Api):
+class Genres(ApiModel):
     """Genre list of an album."""
 
     data: list[Named] = []
 
 
-class Track(_Api):
-    """Track from a lookup or a search."""
+class Track(ApiModel):
+    """Track from an API answer or a page's embedded state."""
 
     id: int
     title: str
@@ -33,8 +35,8 @@ class Track(_Api):
     album: Named | None = None
 
 
-class Album(_Api):
-    """Album from a lookup or a search."""
+class Album(ApiModel):
+    """Album from an API answer or a page's embedded state."""
 
     id: int
     title: str
@@ -44,3 +46,31 @@ class Album(_Api):
     release_date: str | None = None
     artist: Named
     genres: Genres = Genres()
+
+
+class TrackSearch(ApiModel):
+    """Answer of a track search."""
+
+    data: list[Track] = []
+    total: int = 0
+
+
+class AlbumSearch(ApiModel):
+    """Answer of an album search."""
+
+    data: list[Album] = []
+    total: int = 0
+
+
+class ApiError(ApiModel):
+    """Error an API answer reports instead of data."""
+
+    type: str
+    message: str
+    code: int
+
+
+class ErrorBody(ApiModel):
+    """API answer, which reports an error instead of data when `error` is set."""
+
+    error: ApiError | None = None

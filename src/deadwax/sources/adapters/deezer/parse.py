@@ -8,20 +8,23 @@ from deadwax.core import (
     IdKind,
     Link,
     LinkTarget,
+    NotFoundError,
     Partial,
     Provenance,
     RecordCandidate,
     RecordKey,
     Scope,
+    SourceError,
     Tag,
     TagKind,
     Verdict,
     compare,
 )
 from deadwax.sources._html import json_ld, parse_html
-from deadwax.sources.adapters.deezer.models import Album, Genres, Named, Track
+from deadwax.sources.adapters.deezer.models import Album, ErrorBody, Genres, Named, Track
 
 SITE = "https://www.deezer.com"
+API = "https://api.deezer.com"
 SOURCE = "deezer"
 _STATE = re.compile(r"window\.__DZR_APP_STATE__\s*=\s*")
 PATH = re.compile(r"^/(?:[a-z]{2}/)?(album|track)/(\d+)(?:/|$)")
@@ -118,6 +121,28 @@ def matches(reference: RecordKey, artist: str | None, title: str, kind: EntityKi
     """Whether a listed record is the one searched for."""
     candidate = RecordKey(artist or "", title, kind)
     return compare(reference, candidate).verdict is Verdict.MATCH
+
+
+def api_error(content: bytes, url: str | None = None) -> None:
+    """Raise for an API body that reports an error instead of data.
+
+    `DataException` is the API's honest answer that it knows no such record; any other
+    error type is a failure of the source.
+    """
+    body = ErrorBody.model_validate_json(content)
+    if body.error is None:
+        return
+    if body.error.type == "DataException":
+        raise NotFoundError(f"Deezer API has no data: {body.error.message}", url=url)
+    raise SourceError(f"Deezer API error: {body.error.message}", url=url)
+
+
+def with_album_link(track: Track) -> Track:
+    """Give an API track's album reference the link its answer omits."""
+    if track.album is None or track.album.id is None or track.album.link is not None:
+        return track
+    album = track.album.model_copy(update={"link": f"{SITE}/album/{track.album.id}"})
+    return track.model_copy(update={"album": album})
 
 
 def page_data(content: bytes, kind: EntityKind) -> dict[str, object] | None:

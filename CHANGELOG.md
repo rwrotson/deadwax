@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - **sources**: add `http.browser_auto_solve` and `http.browser_solve_wait`: a hidden or headed browser clicks the checkbox of a Cloudflare challenge, at most twice per page; each click is traced as `http.solve`
 - **sources**: add `http.browser_mask_headless`: headless Patchright and Nodriver pages present the identity of a windowed session of the same profile, or their own without the headless tokens, instead of `HeadlessChrome`
 - **sources**: a request can pass `required_marker` to `HttpClient.request`/`get`, bytes a usable response must contain, overriding the client spec's marker for that one request; a cached page that lacks the request's marker is fetched again
+- **sources**: Deezer asks its public API first (`api.deezer.com`, keyless, with the honest User-Agent): a Deezer URL or a known link, an ISRC, a barcode, or a plain `"{artist} {title}"` search each read the canonical object by id, and a track answer carries its 30-second preview, filling the declared previews capability
 
 ### Fix
 
@@ -23,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - **sources**: Boomkat, Norman Records, WhoSampled, and 1001Tracklists run their browsers hidden by default instead of in a visible window, so they no longer open a window or ask for a manual solve. Boomkat and 1001Tracklists fall back from Patchright to Nodriver, Norman Records from Nodriver to Patchright.
 - **sources**: a headed or hidden browser of a kept profile writes `deadwax-identity.json` into it, the identity that `http.browser_mask_headless` gives to headless pages.
 - **sources**: headless Patchright and Nodriver pages present the identity of a windowed browser by default (`http.browser_mask_headless`, on): that of a headed or hidden session of the same profile, otherwise their own without the `HeadlessChrome` token. Set it to `false` for the browser's own identity as before.
+- **sources**: Deezer requests go to `api.deezer.com` with the honest User-Agent instead of reading `www.deezer.com` pages with browser headers; a failed API step (a block, a quota, a body that does not validate) falls back to the HTML pages, and an honest API "no data" or an unmatched search reports `not_found` without a fallback
 
 ## v0.3.0 (2026-11-25)
 

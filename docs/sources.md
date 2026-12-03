@@ -60,10 +60,10 @@ The README lists deferred sources and those deadwax will not use.
 
 ## Deezer
 
-- **Access:** public HTML at `www.deezer.com`, without an API key.
-- **Finds the record by:** a Deezer URL from the query or earlier sources, else HTML search and verification of the linked record pages.
-- **Contributes:** Deezer links, and ISRC, barcode, label, and genres when present in the page's embedded data.
-- **Limits:** HTML may be blocked on some networks or omit fields; no API fallback is used. Behind a refused proxy, see [Proxies](#proxies).
+- **Access:** the public API at `api.deezer.com`, keyless, with the honest User-Agent; the public pages at `www.deezer.com` are the fallback, read with the browser profile and the escalation ladder.
+- **Finds the record by:** a Deezer URL from the query or earlier sources, else an ISRC for a track or a barcode for an album, else a search of `"{artist} {title}"`; a picked search result is read again as the canonical object, which carries what search items omit. It resolves Deezer URLs.
+- **Contributes:** Deezer track, album and artist links with a 30-second preview, and ISRC, barcode, label, release date, and genres.
+- **Limits:** the API answers an unknown record with HTTP 200 and a `DataException` body, reported as `not_found` without a fallback; a failed API step (a block, a quota, a body that does not validate) falls back to the pages, whose Akamai refusal depends on the network route ([Proxies](#proxies)).
 
 ## Odesli (song.link)
 
