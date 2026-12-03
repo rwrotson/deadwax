@@ -135,6 +135,11 @@ def challenge_deadline(default: float) -> float:
         if budget.ends is None:
             budget.ends = now + budget.seconds
         ends = budget.ends
+    return _within_adapter(ends, now)
+
+
+def _within_adapter(ends: float, now: float) -> float:
+    """Return `ends`, or `ADAPTER_RESERVE_SECONDS` before the adapter's timeout if sooner."""
     if (left := adapter_time_left()) is not None:
         ends = min(ends, now + left - ADAPTER_RESERVE_SECONDS)
     return ends
@@ -170,9 +175,13 @@ class _Watch:
     signature: tuple[bytes, str, int] | None = None
     changed_at: float = 0.0
     tries: int = 0
+    challenged: bool = False
+    reloaded: bool = False
 
     def verdict(self, state: State | None, now: float) -> _Verdict:
         """Decide what to do after a read."""
+        if state is not None:
+            self.follow(state, now)
         # A parser that waits on slow scripts can keep a document loading for longer than the
         # load timeout; once that has passed, the document is read as it is.
         if state is None or (not state.loaded and now < self.load_until):
@@ -189,6 +198,16 @@ class _Watch:
         if not self.auto_solve or self.tries == CLICK_TRIES:
             return _Verdict.DONE
         return _Verdict.CLICK
+
+    def follow(self, state: State, now: float) -> None:
+        """Give the document that replaces a challenge a load window of its own, once."""
+        # A challenge, and a click on it, can use up the load window, so that the page behind it
+        # would be read while its parser is still in the head.
+        if state.challenge is not None:
+            self.challenged = True
+        elif self.challenged and not self.reloaded:
+            self.reloaded = True
+            self.load_until = _within_adapter(now + self.wait.load, now)
 
     def _deadline(self, now: float) -> float:
         if self.wait.shared:
@@ -234,9 +253,10 @@ async def settle(
     """Read a page until it is ready, stops changing, or runs out of time.
 
     A page is ready when it shows no challenge and contains `marker`, if any; a document still
-    parsing after `wait.load` seconds is read as it is. Returns None when no document can be
-    read. With `auto_solve`, a Cloudflare challenge that stopped changing is clicked on its
-    Turnstile checkbox, at most `CLICK_TRIES` times.
+    parsing after `wait.load` seconds is read as it is. The first document that replaces a
+    challenge gets `wait.load` seconds of its own, within the adapter's timeout. Returns None
+    when no document can be read. With `auto_solve`, a Cloudflare challenge that stopped
+    changing is clicked on its Turnstile checkbox, at most `CLICK_TRIES` times.
     """
     loop = asyncio.get_running_loop()
     watch = _Watch(marker, wait, loop.time() + wait.load, auto_solve)

@@ -212,6 +212,73 @@ async def test_a_challenge_wait_shorter_than_the_adapter_time_is_kept() -> None:
     assert loop.time() + 4.9 <= ends <= loop.time() + 5
 
 
+WAF = page_state(challenge="AWS WAF challenge")
+HEAD = page_state(b"<head>", loaded=False)
+
+
+def watch(challenge: float = 2) -> solve._Watch:
+    return solve._Watch(None, Wait(1, challenge, shared=False), 1.0, auto_solve=False)
+
+
+@dataclass
+class ClearingPage(FakePage):
+    """Shows a challenge until `clears_at` in loop time, then its states."""
+
+    clears_at: float = 0.0
+
+    async def read(self) -> State | None:
+        if asyncio.get_running_loop().time() < self.clears_at:
+            return WAF
+        return await super().read()
+
+
+@pytest.mark.asyncio
+async def test_the_page_behind_a_late_challenge_is_read_once_it_has_loaded() -> None:
+    loop = asyncio.get_running_loop()
+    page = ClearingPage([HEAD, HEAD, page_state()], clears_at=loop.time() + 0.1)
+
+    state = await solve.settle(page, None, Wait(0.05, 5, shared=False))
+
+    assert state == page_state()
+
+
+def test_the_page_behind_a_challenge_gets_a_load_window_of_its_own() -> None:
+    page = watch()
+
+    assert page.verdict(WAF, 0.5) is solve._Verdict.WAIT
+    assert page.verdict(HEAD, 3.0) is solve._Verdict.WAIT
+    assert page.verdict(HEAD, 3.9) is solve._Verdict.WAIT
+    assert page.verdict(HEAD, 4.0) is solve._Verdict.READY
+
+
+def test_without_a_challenge_a_late_document_is_read_as_it_is() -> None:
+    page = watch()
+
+    assert page.verdict(HEAD, 0.5) is solve._Verdict.WAIT
+    assert page.verdict(HEAD, 1.5) is solve._Verdict.READY
+
+
+def test_a_second_challenge_gets_no_new_load_window() -> None:
+    page = watch(challenge=10)
+
+    page.verdict(WAF, 0.5)
+    assert page.verdict(HEAD, 3.0) is solve._Verdict.WAIT
+    assert page.verdict(WAF, 3.5) is solve._Verdict.WAIT
+    assert page.verdict(HEAD, 4.5) is solve._Verdict.READY
+
+
+@pytest.mark.asyncio
+async def test_the_load_window_after_a_challenge_ends_before_the_adapter_times_out() -> None:
+    loop = asyncio.get_running_loop()
+    async with adapter_deadline(3):
+        now = loop.time()
+        page = solve._Watch(None, Wait(10, 20, shared=False), now, auto_solve=False)
+        page.verdict(WAF, now)
+        page.verdict(HEAD, now)
+
+    assert now + 0.9 <= page.load_until <= now + 3 - solve.ADAPTER_RESERVE_SECONDS
+
+
 def test_page_state_is_decoded() -> None:
     assert solve.decode_state('[false, 3, "https://a.test/", 200]') == (
         False,
