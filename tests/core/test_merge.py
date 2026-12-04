@@ -292,6 +292,79 @@ def test_labels_codes_and_kind_are_combined() -> None:
     ]
 
 
+def label_refs(*sources: tuple[str, list[CandidateLabel]]) -> list[tuple[str, str | None, int]]:
+    partials = [
+        partial(
+            source,
+            RecordCandidate(
+                artist="Burial",
+                title="Untrue",
+                kind=EntityKind.ALBUM,
+                labels=labels,
+            ),
+        )
+        for source, labels in sources
+    ]
+    dossier = merge(AlbumQuery(artist="Burial", title="Untrue"), partials, generated_at=NOW)
+    assert isinstance(dossier.identity, RecordIdentity)
+    return [
+        (label.name, label.catalog_number, len(label.sources)) for label in dossier.identity.labels
+    ]
+
+
+def test_label_without_catalog_number_folds_into_the_one_with_it() -> None:
+    labels = label_refs(
+        ("deezer", [CandidateLabel(name="Proibito")]),
+        ("discogs", [CandidateLabel(name="Proibito", catalog_number="PRB018")]),
+        ("musicbrainz", [CandidateLabel(name="proibito", catalog_number="PRB018")]),
+    )
+
+    assert labels == [("Proibito", "PRB018", 3)]
+
+
+def test_label_without_catalog_number_stays_apart_when_the_name_has_two_numbers() -> None:
+    labels = label_refs(
+        ("deezer", [CandidateLabel(name="Hyperdub")]),
+        (
+            "discogs",
+            [
+                CandidateLabel(name="Hyperdub", catalog_number="HDBCD002"),
+                CandidateLabel(name="Hyperdub", catalog_number="HDBLP002"),
+            ],
+        ),
+    )
+
+    assert labels == [
+        ("Hyperdub", None, 1),
+        ("Hyperdub", "HDBCD002", 1),
+        ("Hyperdub", "HDBLP002", 1),
+    ]
+
+
+def test_labels_without_catalog_numbers_are_unchanged() -> None:
+    labels = label_refs(
+        ("deezer", [CandidateLabel(name="Proibito")]),
+        ("itunes", [CandidateLabel(name="proibito"), CandidateLabel(name="Warp")]),
+    )
+
+    assert labels == [("Proibito", None, 2), ("Warp", None, 1)]
+
+
+def test_folding_labels_keeps_first_seen_order() -> None:
+    labels = label_refs(
+        ("deezer", [CandidateLabel(name="Warp"), CandidateLabel(name="Proibito")]),
+        (
+            "discogs",
+            [
+                CandidateLabel(name="Proibito", catalog_number="PRB018"),
+                CandidateLabel(name="Mute", catalog_number="M1"),
+            ],
+        ),
+    )
+
+    assert labels == [("Warp", None, 1), ("Proibito", "PRB018", 2), ("Mute", "M1", 1)]
+
+
 def test_facts_are_deduplicated_and_ordered_by_scope() -> None:
     query = text_query("Burial - Untrue", EntityKind.ALBUM)
     record = RecordCandidate(artist="Burial", title="Untrue")

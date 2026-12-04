@@ -146,9 +146,8 @@ async def test_album_on_a_small_label(replay: Replay, config: LookupConfig) -> N
         for label in dossier.identity.labels
     }
     assert labels == {
-        ("Proibito", "PRB018"): {"musicbrainz", "discogs"},
-        # Deezer names the label without a catalog number, so it stays a separate entry.
-        ("Proibito", None): {"deezer"},
+        # Deezer names the label without a catalog number and folds into the numbered entry.
+        ("Proibito", "PRB018"): {"musicbrainz", "discogs", "deezer"},
         ("West Mineral Ltd.", None): {"bandcamp"},
     }
     assert ids(dossier)[IdKind.DISCOGS_MASTER] == "1016511"

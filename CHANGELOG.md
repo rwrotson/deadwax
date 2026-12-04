@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fix
 
+- **core**: a label a source names without a catalog number is folded into the entry of the same name that has one, so Proibito is no longer listed twice; with several catalog numbers under one name it stays separate
 - **sources**: 1001Tracklists answers a client its JavaScript has not cleared with its home page, on HTTP 206, 401, and 503 alike; the client now recognises that page as the `1001Tracklists captcha` challenge instead of accepting it, and the source reports `blocked` instead of a false pass. The track and set pages also carry a required marker each, so the shells the site serves in between are reported as a missing page state instead of a track with no sets
 - **sources**: WhoSampled no longer reports `failed: WhoSampled page names no recording` when a hidden browser's click let the real page arrive after the load wait: the recording page now requires the site footer, so the browser waits while the page is still parsing, and a page that never finishes is a missing page state
 - **sources**: a browser no longer reads the page behind a challenge while its document is still parsing when the challenge, or a click on it, used up the load wait: the first document that replaces a challenge gets a fresh `http.timeout` load window, within the adapter timeout. This covers sources without a required marker, such as Album of the Year, AllMusic, Juno, and Genius

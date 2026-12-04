@@ -329,6 +329,17 @@ def _labels(matched: list[tuple[RecordCandidate, Provenance]]) -> list[LabelRef]
                 catalog_number=known.catalog_number if known else label.catalog_number,
                 sources=_union(known.sources if known else [], [provenance]),
             )
+
+    coded: dict[str, list[tuple[str, str]]] = {}
+    for name, code in labels:
+        if code:
+            coded.setdefault(name, []).append((name, code))
+    for key in [key for key in labels if not key[1]]:
+        owners = coded.get(key[0], [])
+        if len(owners) == 1:
+            owner = labels[owners[0]]
+            sources = _union(owner.sources, labels.pop(key).sources)
+            labels[owners[0]] = owner.model_copy(update={"sources": sources})
     return list(labels.values())
 
 
