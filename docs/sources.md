@@ -305,3 +305,5 @@ For one lookup, `--headless`, `--hidden`, or `--headed` overrides shared and per
 ```bash
 uv run python scripts/probe_access.py matrix --targets protected --hidden --auto-solve --ladder
 ```
+
+`scripts/check_load_window.py` serves a challenge that clears after the fetch timeout and a slowly streamed page on 127.0.0.1, fetches them through Patchright and Nodriver, and prints each read of the page; `--control` drops the fresh load window to show the head-sized page being accepted without it.
