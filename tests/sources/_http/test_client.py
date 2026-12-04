@@ -123,6 +123,7 @@ class Setup:
     headed_fallback: bool = False
     resources: HttpResources | None = None
     http: dict[str, object] = field(default_factory=dict)
+    source: str = "lastfm"
 
     def client(
         self,
@@ -176,14 +177,14 @@ class Setup:
             ),
         )
         spec = ClientSpec(
-            "lastfm",
+            self.source,
             profile,
             {"x-source": "test"},
             secret_params,
             required_marker,
             refusal_markers,
         )
-        return HttpClient(spec, config.client_settings("lastfm"), resources)
+        return HttpClient(spec, config.client_settings(self.source), resources)
 
 
 @pytest.mark.asyncio
@@ -287,6 +288,26 @@ async def test_no_transport_starts_without_time_for_one_page_load() -> None:
 
     assert len(impersonate.requests) == 1
     assert browser.requests == []
+
+
+@pytest.mark.asyncio
+async def test_album_of_the_year_gives_nodriver_the_whole_solve_wait() -> None:
+    setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]), source="albumoftheyear")
+    setup.http = {"browser_auto_solve": True, "browser_solve_wait": 20.0}
+    nodriver = DeadlineFetcher("nodriver", [page()])
+    setup.fetchers = {
+        Escalation.IMPERSONATE: FakeFetcher("impersonate", [page(403, CHALLENGE)]),
+        Escalation.BROWSER: FakeFetcher("browser", [page()]),
+        Escalation.NODRIVER: nodriver,
+    }
+
+    async with setup.client(Profile.BROWSER) as client, adapter_deadline(30):
+        started = asyncio.get_running_loop().time()
+        await client.get(URL)
+
+    assert setup.server.requests == []
+    assert setup.created == [Escalation.NODRIVER]
+    assert started + 20 <= nodriver.deadlines[0] < started + 21
 
 
 @pytest.mark.asyncio

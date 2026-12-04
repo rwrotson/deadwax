@@ -32,6 +32,10 @@ def test_html_transport_defaults_and_overrides() -> None:
         Escalation.NODRIVER,
         Escalation.HTTPX,
     )
+    assert config.client_settings("albumoftheyear").html_transports == (
+        Escalation.NODRIVER,
+        Escalation.BROWSER,
+    )
 
     custom = LookupConfig(
         http=HttpSettings(escalation=(Escalation.NODRIVER,)),
@@ -44,6 +48,15 @@ def test_html_transport_defaults_and_overrides() -> None:
     assert custom.client_settings("beatport").html_transports == (
         Escalation.NODRIVER,
         Escalation.HTTPX,
+    )
+
+    ladder = LookupConfig.model_validate(
+        {"sources": {"albumoftheyear": {"html_transports": ["httpx", "browser", "nodriver"]}}}
+    )
+    assert ladder.client_settings("albumoftheyear").html_transports == (
+        Escalation.HTTPX,
+        Escalation.BROWSER,
+        Escalation.NODRIVER,
     )
 
     restricted = LookupConfig(http=HttpSettings(escalation=()))

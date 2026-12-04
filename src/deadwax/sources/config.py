@@ -556,6 +556,11 @@ class AlbumOfTheYearSettings(SourceSettings):
     """Settings of the Album of the Year source."""
 
     rate: float = _rate(0.5)
+    # Nodriver first, with no plain client before it: httpx and impersonation always meet the
+    # challenge, and Nodriver's click clears the Turnstile more often than Patchright's. It gets
+    # the whole adapter timeout; Patchright runs only when Nodriver is not installed or fails
+    # with time left, since a challenge wait leaves too little for a second browser.
+    html_transports: Transports = _transports(Escalation.NODRIVER, Escalation.BROWSER)
     # Hidden: a headless page is never clicked, so its Turnstile ends blocked; a hidden window
     # lets auto-solve click it.
     browser_headless: bool | None = _headless(default=False)
