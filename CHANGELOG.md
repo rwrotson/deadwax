@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - **sources**: a required marker applies only to 2xx responses; a 404 with a marker is `not_found` again instead of a missing page state, and a cached 404 is not fetched again
 - **sources**: Forced Exposure release pages parse again: the live title heading carries a hidden `ARTIST: ` prefix that made every release fail the matching gate, and the title search leaves out a trailing parenthetical so a subtitle printed with other punctuation still finds the release
 - **sources**: Forced Exposure's and Phonica's flat 403 pages are recognised as `blocked` (`HTTP 403`, `Sucuri 403`) through a per-source refusal marker and escalate to the next transport instead of ending the source as `failed`; they get no headed fallback
+- **sources**: ListenBrainz and Hard Wax no longer end a lookup as `timeout` after one stalled connection or one slow endpoint: an httpx request gives up on opening its connection after 5 s instead of the full `http.timeout` (15 s) and retries it, and ListenBrainz sends its independent requests (popularity, similar recordings and artists, LB Radio, CritiqueBrainz reviews) at once instead of one after another
 
 ### Behaviour changes
 

@@ -99,6 +99,31 @@ async def test_httpx_fetcher_limits_size_and_wraps_transport_errors() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("seconds", "connect"), [(15.0, 5.0), (2.0, 2.0)])
+async def test_httpx_fetcher_gives_up_on_a_stalled_connect_early(
+    seconds: float,
+    connect: float,
+) -> None:
+    timeouts: list[dict[str, float]] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"])
+        return httpx.Response(200)
+
+    fetcher = HttpxFetcher(
+        headers={},
+        timeout=seconds,
+        max_bytes=3,
+        transport=httpx.MockTransport(record),
+    )
+
+    await fetcher.fetch(Request("GET", "https://x/ok"))
+    await fetcher.aclose()
+
+    assert timeouts == [{"connect": connect, "read": seconds, "write": seconds, "pool": seconds}]
+
+
+@pytest.mark.asyncio
 async def test_httpx_fetcher_uses_a_proxy_url_or_none() -> None:
     proxied = HttpxFetcher(headers={}, timeout=1, max_bytes=3, proxy="http://proxy.example:8080")
     direct = HttpxFetcher(headers={}, timeout=1, max_bytes=3, proxy="direct")

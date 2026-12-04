@@ -1,4 +1,7 @@
+import asyncio
+import contextlib
 import json
+from collections.abc import AsyncIterator
 
 from deadwax.core import (
     Capability,
@@ -126,6 +129,21 @@ class ListenBrainzAdapter(HttpAdapter):
         )
         return p.reviews(models.ReviewList.model_validate_json(response.content).reviews, scope)
 
+    async def _metrics(self, entity: str, mbid: str | None, scope: Scope, url: str) -> list[Metric]:
+        if mbid is None:
+            return []
+        return p.metrics(await self._popularity(entity, mbid), scope, url)
+
+    async def _similar_recordings(self, recording: str | None, url: str) -> list[Relation]:
+        if recording is None:
+            return []
+        response = await self.client.get(
+            f"{LABS}/similar-recordings/json",
+            params={"recording_mbids": recording, "algorithm": RECORDING_ALGORITHM},
+        )
+        similar = models.similar_recordings.validate_json(response.content)
+        return p.similar_recordings(similar, url, SIMILAR_RECORDINGS)
+
     async def _track(
         self,
         recording: str,
@@ -134,36 +152,60 @@ class ListenBrainzAdapter(HttpAdapter):
         context: LookupContext,
     ) -> Partial:
         url = p.page("track", recording)
-        metrics: list[Metric] = []
-        if context.wants(Capability.METRICS):
-            popularity = await self._popularity("recording", recording)
-            metrics = p.metrics(popularity, Scope.RECORDING, url)
-        relations: list[Relation] = []
-        if context.wants(Capability.RELATIONS):
-            response = await self.client.get(
-                f"{LABS}/similar-recordings/json",
-                params={"recording_mbids": recording, "algorithm": RECORDING_ALGORITHM},
+        counted = recording if context.wants(Capability.METRICS) else None
+        related = context.wants(Capability.RELATIONS)
+        reviewed = context.wants(Capability.TEXTS)
+        async with _at_once() as requests:
+            metrics = requests.create_task(
+                self._metrics("recording", counted, Scope.RECORDING, url)
             )
-            similar = models.similar_recordings.validate_json(response.content)
-            relations = p.similar_recordings(similar, url, SIMILAR_RECORDINGS)
-            relations += await self._similar_artists(artist)
-            relations += await self._radio(artist)
-        texts: list[Text] = []
-        if context.wants(Capability.TEXTS):
-            texts = await self._reviews("recording", recording, Scope.RECORDING)
-            texts += await self._reviews("release_group", group, Scope.RELEASE_GROUP)
-        return Partial(source=self.name, metrics=metrics, relations=relations, texts=texts)
+            similar = requests.create_task(
+                self._similar_recordings(recording if related else None, url)
+            )
+            artists = requests.create_task(self._similar_artists(artist if related else None))
+            radio = requests.create_task(self._radio(artist if related else None))
+            own = requests.create_task(
+                self._reviews("recording", recording if reviewed else None, Scope.RECORDING)
+            )
+            album = requests.create_task(
+                self._reviews("release_group", group if reviewed else None, Scope.RELEASE_GROUP)
+            )
+        return Partial(
+            source=self.name,
+            metrics=metrics.result(),
+            relations=[*similar.result(), *artists.result(), *radio.result()],
+            texts=[*own.result(), *album.result()],
+        )
 
     async def _album(self, group: str, artist: str | None, context: LookupContext) -> Partial:
         url = p.page("album", group)
-        metrics: list[Metric] = []
-        if context.wants(Capability.METRICS):
-            popularity = await self._popularity("release-group", group)
-            metrics = p.metrics(popularity, Scope.RELEASE_GROUP, url)
-        relations: list[Relation] = []
-        if context.wants(Capability.RELATIONS):
-            relations = await self._similar_artists(artist)
-        texts: list[Text] = []
-        if context.wants(Capability.TEXTS):
-            texts = await self._reviews("release_group", group, Scope.RELEASE_GROUP)
-        return Partial(source=self.name, metrics=metrics, relations=relations, texts=texts)
+        counted = group if context.wants(Capability.METRICS) else None
+        related = context.wants(Capability.RELATIONS)
+        reviewed = context.wants(Capability.TEXTS)
+        async with _at_once() as requests:
+            metrics = requests.create_task(
+                self._metrics("release-group", counted, Scope.RELEASE_GROUP, url)
+            )
+            artists = requests.create_task(self._similar_artists(artist if related else None))
+            texts = requests.create_task(
+                self._reviews("release_group", group if reviewed else None, Scope.RELEASE_GROUP)
+            )
+        return Partial(
+            source=self.name,
+            metrics=metrics.result(),
+            relations=artists.result(),
+            texts=texts.result(),
+        )
+
+
+@contextlib.asynccontextmanager
+async def _at_once() -> AsyncIterator[asyncio.TaskGroup]:
+    """Run independent requests at once, so the slowest, not their sum, bounds the lookup.
+
+    The first failure cancels the others and is raised as itself.
+    """
+    try:
+        async with asyncio.TaskGroup() as group:
+            yield group
+    except ExceptionGroup as failed:
+        raise failed.exceptions[0] from None

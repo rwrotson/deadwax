@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx
@@ -17,6 +18,7 @@ from deadwax.core import (
     RelationKind,
     Scope,
     SimilarityObservation,
+    SourceError,
     TextKind,
 )
 from deadwax.sources import LookupConfig, parse_query
@@ -64,19 +66,25 @@ ROUTES: dict[str, object] = {
         ],
     },
 }
+FAIL = object()
 
 
 def make(
     seen: list[httpx.Request] | None = None,
     routes: dict[str, object] | None = None,
+    gate: asyncio.Barrier | None = None,
     **settings: object,
 ) -> ListenBrainzAdapter:
     table = ROUTES | (routes or {})
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    async def handler(request: httpx.Request) -> httpx.Response:
         if seen is not None:
             seen.append(request)
-        return httpx.Response(200, content=json.dumps(table[request.url.path]).encode())
+        if (body := table[request.url.path]) is FAIL:
+            return httpx.Response(500)
+        if gate is not None and request.url.path != "/1/metadata/recording/":
+            await gate.wait()
+        return httpx.Response(200, content=json.dumps(body).encode())
 
     config = LookupConfig.model_validate(
         {
@@ -346,3 +354,40 @@ async def test_radio_needs_an_artist_mbid() -> None:
 
     assert {r.url.path for r in seen} == {"/similar-recordings/json"}
     assert {r.kind for r in partial.relations} == {RelationKind.SIMILAR}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "requests"), [(EntityKind.TRACK, 6), (EntityKind.ALBUM, 3)])
+async def test_independent_requests_run_at_once(kind: EntityKind, requests: int) -> None:
+    # Each request but the radio's titles waits until all independent ones have started.
+    adapter = make(gate=asyncio.Barrier(requests))
+    found = context(
+        kind,
+        (IdKind.MUSICBRAINZ_RECORDING, RECORDING),
+        (IdKind.MUSICBRAINZ_RELEASE_GROUP, GROUP),
+        (IdKind.MUSICBRAINZ_ARTIST, ARTIST),
+    )
+
+    async with asyncio.timeout(5):
+        partial = await adapter.lookup(found.query, found)
+    await adapter.aclose()
+
+    assert partial.metrics
+    assert partial.relations
+    assert partial.texts
+
+
+@pytest.mark.asyncio
+async def test_a_failed_request_fails_the_lookup_and_cancels_the_others() -> None:
+    # The other requests wait for ever; only the failure ends the lookup.
+    adapter = make(routes={"/similar-artists/json": FAIL}, gate=asyncio.Barrier(99))
+    found = context(
+        EntityKind.TRACK,
+        (IdKind.MUSICBRAINZ_RECORDING, RECORDING),
+        (IdKind.MUSICBRAINZ_ARTIST, ARTIST),
+    )
+
+    async with asyncio.timeout(5):
+        with pytest.raises(SourceError, match="HTTP 500"):
+            await adapter.lookup(found.query, found)
+    await adapter.aclose()

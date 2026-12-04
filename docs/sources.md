@@ -29,7 +29,7 @@ Use `--sources` to opt into Album of the Year, AllMusic, Beatport, Bleep, Boomka
 3. **Enrichment pass.** All other sources except Odesli run concurrently, at most `concurrency` at once. Each one uses the IDs and links from the identity pass first and falls back to its own search.
 4. **Links pass.** Odesli opens the song.link page of a streaming URL found by any earlier source, such as the Apple Music link from iTunes. YouTube searches uploads of the record.
 
-Each source runs under `adapter_timeout` (`--timeout`). Waiting for another source to release a shared persistent browser profile does not consume that budget; active fetching and parsing do. A full lookup may take longer as browser sources queue for the profile. Every candidate passes the version-aware matching gate described in [Output](output.md).
+Each source runs under `adapter_timeout` (`--timeout`). Waiting for another source to release a shared persistent browser profile does not consume that budget; active fetching and parsing do. A full lookup may take longer as browser sources queue for the profile. Each request may take `http.timeout` (15 s) per phase, but an httpx request gives up on opening its connection after 5 s and retries it, so a stalled connect does not use up half of a source's budget. Every candidate passes the version-aware matching gate described in [Output](output.md).
 
 ## Tiers
 
@@ -110,7 +110,7 @@ The README lists deferred sources and those deadwax will not use.
 - **Access:** ListenBrainz API, its labs similarity endpoints, and the CritiqueBrainz API; keyless, honest User-Agent.
 - **Finds the record by:** the MusicBrainz recording, release group, and artist IDs from the identity pass; without them the source is `not_found`. It reports no candidate, since the IDs belong to the matched record.
 - **Contributes:** listen and listener counts as `metrics`; for a track, up to 20 recordings and 10 artists listened to in the same sessions as `similar`; LB Radio recordings by similar artists of the first credited artist as `similar_artist_recording` (`sources.listenbrainz.radio_artists` artists, 8 by default, × `radio_per_artist` recordings, 2 by default; easy mode, every popularity; the artist's own recordings dropped, titles and artist credits from the metadata endpoint); CritiqueBrainz reviews of the recording and release group, as `user` texts, or as `review` texts naming the publication when CritiqueBrainz republishes one (such as BBC Music).
-- **Limits:** the labs endpoints are experimental; an empty answer gives no facts.
+- **Limits:** the labs endpoints are experimental; an empty answer gives no facts. Its requests run at once (the radio titles after the radio), so one slow endpoint no longer adds to the others; a failed one still fails the source.
 
 ## SecondHandSongs
 

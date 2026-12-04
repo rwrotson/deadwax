@@ -12,6 +12,10 @@ from deadwax.sources._http.messages import (
 )
 from deadwax.sources.config import DIRECT
 
+# Seconds to open a connection, TLS included. A stalled connect is retried sooner than one
+# request timeout: in full lookups the retry of a 15 s connect timeout connected in 1-4 s.
+CONNECT_TIMEOUT = 5.0
+
 
 class _BypassTransport(httpx.AsyncBaseTransport):
     """Send each request through the proxy, or directly when its host is bypassed."""
@@ -71,7 +75,7 @@ class HttpxFetcher:
         routed = _transport(proxy, bypass, transport)
         self._client = httpx.AsyncClient(
             headers=dict(headers),
-            timeout=timeout,
+            timeout=httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT)),
             follow_redirects=True,
             http2=transport is None,
             transport=routed,
