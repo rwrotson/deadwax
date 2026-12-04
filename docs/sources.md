@@ -211,7 +211,7 @@ The README lists deferred sources and those deadwax will not use.
 
 ## Forced Exposure and Bleep
 
-Both are opt-in and search release titles through the matching gate. Forced Exposure gives label copy, genre, date, label, catalog number, and related releases. Bleep gives editorial copy, genre sections, date, label, catalog number, and an `appears_on` relation when a track is found on a release. Bleep tries Patchright first; Forced Exposure tries curl_cffi impersonation first, then Patchright, Nodriver, and plain httpx last, because httpx always meets its AWS WAF challenge. A flat `403 Forbidden` page from Forced Exposure is recognised as `blocked` (`HTTP 403`) and the ladder moves on to the next transport.
+Both are opt-in and search release titles through the matching gate. Forced Exposure gives label copy, genre, date, label, catalog number, and related releases. Bleep gives editorial copy, genre sections, date, label, catalog number, and an `appears_on` relation when a track is found on a release. Bleep tries Patchright first; Forced Exposure tries curl_cffi impersonation first, then Patchright, Nodriver, and plain httpx last, because httpx always meets its AWS WAF challenge. A flat `403 Forbidden` page from Forced Exposure is recognised as `blocked` (`HTTP 403`) and the ladder moves on to the next transport. Release pages were verified live on 2026-12-04 through `impersonate`; the title search is a substring match, so a release the shop does not list under that title (for example Burial's *Untrue*) is `not_found`.
 
 ## Phonica, Boomkat, and Norman Records
 

@@ -55,6 +55,47 @@ def test_forced_exposure_saved_pages() -> None:
     assert partial.relations
 
 
+def test_forced_exposure_page_with_a_hidden_artist_prefix_in_the_title() -> None:
+    # Live page of 2026-12-04: the title is `<h1><span class="fe-vh">ARTIST: </span>Title</h1>`.
+    url = "https://www.forcedexposure.com/Catalog/andy-stott-late-loop-lp/LOVE.154LP.html"
+    page = (FIXTURES / "forcedexposure/pages/late_loop_lp.html").read_bytes()
+    partial = forced_page(page, url)
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert partial.candidate.title == "Late Loop"
+    assert partial.candidate.artist == "STOTT, ANDY"
+    assert partial.candidate.date == "2026-11-27"
+    label = partial.candidate.labels[0]
+    assert (label.name, label.catalog_number) == ("MODERN LOVE", "LOVE 154LP")
+    assert partial.texts[0].body.startswith("Repressed; LP version.")
+    assert (
+        compare(
+            RecordKey(artist="Andy Stott", title="Late Loop", kind=EntityKind.ALBUM),
+            RecordKey(
+                artist=partial.candidate.artist,
+                title=partial.candidate.title,
+                kind=EntityKind.ALBUM,
+            ),
+        ).verdict
+        is Verdict.MATCH
+    )
+
+
+def test_forced_exposure_search_leaves_out_a_trailing_parenthetical() -> None:
+    # The title search is a substring match: the shop prints "Lichtstimme (Soundtrack for a
+    # Missing Movie - Part 1)", so a query with its own punctuation found nothing.
+    adapter = ForcedExposureAdapter(LookupConfig(), HttpResources())
+    key = RecordKey(
+        artist="Alva Noto",
+        title="Lichtstimme (Soundtrack For A Missing Movie Part 1)",
+        kind=EntityKind.ALBUM,
+    )
+    assert adapter.search_request(key)[1]["search"] == "Lichtstimme"
+    plain = RecordKey(artist="Burial", title="Untrue", kind=EntityKind.ALBUM)
+    assert adapter.search_request(plain)[1]["search"] == "Untrue"
+    bare = RecordKey(artist="X", title="(Untitled)", kind=EntityKind.ALBUM)
+    assert adapter.search_request(bare)[1]["search"] == "(Untitled)"
+
+
 def test_forced_exposure_missing_page_and_other_version() -> None:
     with pytest.raises(SourceError):
         forced_page(b"<html></html>", "https://www.forcedexposure.com/Catalog/missing.html")

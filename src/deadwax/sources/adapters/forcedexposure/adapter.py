@@ -27,10 +27,15 @@ class ForcedExposureAdapter(SearchPageAdapter):
     refusal_markers = (("<title>403 forbidden</title>", "HTTP 403"),)
 
     def search_request(self, key: RecordKey) -> tuple[str, Mapping[str, str]]:
-        """Search Forced Exposure release titles."""
+        """Search Forced Exposure release titles.
+
+        The search matches a substring of the title, and the shop writes subtitles with its own
+        punctuation, so a trailing parenthetical is left out and the matching gate decides.
+        """
+        title = key.title.split(" (", 1)[0].strip() or key.title
         return "https://www.forcedexposure.com/SearchResult.html", {
             "Type": "title",
-            "search": key.title,
+            "search": title,
         }
 
     def search_hits(self, content: bytes, url: str) -> list[SearchHit]:  # noqa: ARG002 -- results carry links

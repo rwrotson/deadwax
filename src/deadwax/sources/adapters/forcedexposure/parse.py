@@ -47,6 +47,10 @@ def page_partial(content: bytes, url: str) -> Partial:
     """Read label copy and release metadata from a product page."""
     document = parse_html(content)
     info = document.css_first(".product-right")
+
+    # The title heading starts with a visually hidden "ARTIST: " span.
+    for hidden in document.css(".product-right .meta-value.title .fe-vh"):
+        hidden.decompose()
     artist = text_of(info.css_first(".meta-value.artist")) if info is not None else None
     title = text_of(info.css_first(".meta-value.title")) if info is not None else None
     if info is None or not artist or not title:

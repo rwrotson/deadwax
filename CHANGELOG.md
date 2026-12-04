@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
 - **sources**: WhoSampled no longer reports `failed: WhoSampled page names no recording` when a hidden browser's click let the real page arrive after the load wait: the recording page now requires the site footer, so the browser waits while the page is still parsing, and a page that never finishes is a missing page state
 - **sources**: a browser no longer reads the page behind a challenge while its document is still parsing when the challenge, or a click on it, used up the load wait: the first document that replaces a challenge gets a fresh `http.timeout` load window, within the adapter timeout. This covers sources without a required marker, such as Album of the Year, AllMusic, Juno, and Genius
 - **sources**: a required marker applies only to 2xx responses; a 404 with a marker is `not_found` again instead of a missing page state, and a cached 404 is not fetched again
+- **sources**: Forced Exposure release pages parse again: the live title heading carries a hidden `ARTIST: ` prefix that made every release fail the matching gate, and the title search leaves out a trailing parenthetical so a subtitle printed with other punctuation still finds the release
 - **sources**: Forced Exposure's and Phonica's flat 403 pages are recognised as `blocked` (`HTTP 403`, `Sucuri 403`) through a per-source refusal marker and escalate to the next transport instead of ending the source as `failed`; they get no headed fallback
 
 ### Behaviour changes
