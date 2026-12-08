@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from deadwax.core import (
+    ArtworkKind,
     EntityKind,
     Link,
     LinkTarget,
@@ -407,3 +408,56 @@ def test_with_album_link_keeps_a_link_the_answer_gives() -> None:
     assert parse.with_album_link(linked) is linked
     without_album = models.Track(id=1, title="Archangel", artist=models.Named(id=2, name="Burial"))
     assert parse.with_album_link(without_album) is without_album
+
+
+COVER = "https://cdn-images.dzcdn.net/images/cover/c1"
+COVERS = {
+    "cover_medium": f"{COVER}/250x250-000000-80-0-0.jpg",
+    "cover_big": f"{COVER}/500x500-000000-80-0-0.jpg",
+    "cover_xl": f"{COVER}/1000x1000-000000-80-0-0.jpg",
+}
+
+
+def with_covers(body: bytes, *, nested: bool = False) -> bytes:
+    data = json.loads(body)
+    if nested:
+        data["album"] |= COVERS
+    else:
+        data |= COVERS
+    return json.dumps(data).encode()
+
+
+@pytest.mark.asyncio
+async def test_album_cover_is_the_smallest_rendition_that_reaches_the_minimum() -> None:
+    query = parse_query(ALBUM_URL)
+    found = adapter({API_ALBUM: (200, with_covers(api_album()))})
+
+    partial = await found.lookup(query, LookupContext(query=query, artwork_min_size=400))
+
+    [cover] = partial.artwork
+    assert (cover.kind, cover.url, cover.width, cover.height) == (
+        ArtworkKind.FRONT,
+        COVERS["cover_big"],
+        500,
+        500,
+    )
+    assert cover.thumbnail_url == COVERS["cover_medium"]
+
+
+@pytest.mark.asyncio
+async def test_track_carries_the_largest_cover_of_its_album() -> None:
+    query = parse_query(TRACK_URL)
+    found = adapter({API_TRACK: (200, with_covers(api_track(), nested=True))})
+
+    partial = await found.lookup(query, context(query))
+
+    assert [(cover.url, cover.width) for cover in partial.artwork] == [(COVERS["cover_xl"], 1000)]
+
+
+def test_cover_falls_back_to_the_largest_rendition_and_needs_one() -> None:
+    covers = models.Covers.model_validate(COVERS)
+
+    [cover] = parse.artwork(covers, [], 2000)
+
+    assert cover.url == COVERS["cover_xl"]
+    assert parse.artwork(models.Covers(), [], None) == []

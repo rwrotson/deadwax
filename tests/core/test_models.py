@@ -7,6 +7,8 @@ from deadwax.core import (
     ArtistCandidate,
     ArtistIdentity,
     ArtistType,
+    Artwork,
+    ArtworkKind,
     Candidate,
     Dossier,
     EntityKind,
@@ -132,3 +134,12 @@ def test_a_name_identity_is_found_by_its_name() -> None:
     assert LabelIdentity(name=name).found
     assert not LabelIdentity().found
     assert not ArtistIdentity().found
+
+
+def test_artwork_sizes_are_positive() -> None:
+    with pytest.raises(ValidationError):
+        Artwork(kind=ArtworkKind.FRONT, url="https://img", width=0, scope=Scope.RELEASE, sources=[])
+
+
+def test_facts_have_no_artwork_by_default() -> None:
+    assert Partial(source="deezer").artwork == []

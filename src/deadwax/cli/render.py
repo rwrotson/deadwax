@@ -24,6 +24,7 @@ from deadwax.cli.markdown import to_markdown
 from deadwax.cli.text import (
     access_label,
     identity_title,
+    image_size,
     name_fields,
     number,
     rating,
@@ -226,6 +227,19 @@ def _links(dossier: Dossier) -> list[Text | Table]:
     return [_heading("Links"), table]
 
 
+def _artwork(dossier: Dossier) -> list[Text | Table]:
+    table = _table("kind", "size", "scope", "url", "sources")
+    for image in dossier.artwork:
+        table.add_row(
+            image.kind.value,
+            image_size(image.width, image.height),
+            image.scope.value.replace("_", " "),
+            Text(image.url, style=f"link {image.url}"),
+            _sources(image.sources),
+        )
+    return [_heading("Artwork"), table]
+
+
 def _review_links(dossier: Dossier) -> list[Text | Table]:
     table = _table("publication", "url", "sources")
     for link in dossier.review_links:
@@ -270,6 +284,7 @@ def pretty_dossier(dossier: Dossier) -> Group:
         (dossier.relations, _relations),
         (dossier.metrics, _metrics),
         (dossier.links, _links),
+        (dossier.artwork, _artwork),
         (dossier.review_links, _review_links),
         (dossier.errors, _errors),
     )

@@ -35,6 +35,7 @@ def test_request_wants_only_its_facets() -> None:
             {"relations": (RelationLimit(kind=RelationKind.SIMILAR, per_source=2),)},
             "relations need the relations facet",
         ),
+        ({"artwork_min_size": 600}, "artwork_min_size needs the artwork facet"),
     ],
 )
 def test_limits_need_their_facet(fields: dict[str, object], message: str) -> None:
@@ -71,3 +72,8 @@ def test_relation_limit_covers_its_kind_and_target(
 def test_relation_limit_needs_a_positive_cap() -> None:
     with pytest.raises(ValidationError, match="greater than or equal to 1"):
         RelationLimit(kind=RelationKind.SIMILAR, per_source=0)
+
+
+def test_artwork_min_size_is_positive() -> None:
+    with pytest.raises(ValidationError):
+        Request(query=TRACK, artwork_min_size=0)

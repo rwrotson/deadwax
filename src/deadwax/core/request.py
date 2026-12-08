@@ -46,6 +46,11 @@ class Request(BaseModel):
         default=None,
         description="Relation kinds wanted; every kind without a cap when unset",
     )
+    artwork_min_size: int | None = Field(
+        default=None,
+        ge=1,
+        description="Smallest width and height of an image, in pixels; no minimum when unset",
+    )
 
     @model_validator(mode="after")
     def _limits_need_facets(self) -> Self:
@@ -53,6 +58,8 @@ class Request(BaseModel):
             raise ValueError("tags_per_source needs the tags facet")
         if self.relations and not self.wants(Capability.RELATIONS):
             raise ValueError("relations need the relations facet")
+        if self.artwork_min_size is not None and not self.wants(Capability.ARTWORK):
+            raise ValueError("artwork_min_size needs the artwork facet")
         return self
 
     def wants(self, facet: Capability) -> bool:

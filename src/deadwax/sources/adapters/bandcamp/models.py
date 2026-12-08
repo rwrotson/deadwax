@@ -39,6 +39,7 @@ class Tralbum(ApiModel):
 
     id: int
     item_type: str
+    art_id: int | None = None
     artist: str | None = None
     url: str | None = None
     album_url: str | None = None
@@ -108,6 +109,7 @@ class MobileDetails(ApiModel):
     id: int
     type: str
     title: str
+    art_id: int | None = None
     bandcamp_url: str | None = None
     band: MobileBand = MobileBand()
     tralbum_artist: str | None = None

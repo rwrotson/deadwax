@@ -20,6 +20,7 @@ from deadwax.core import (
     SourceStatus,
     TrackQuery,
     UnresolvedQuery,
+    fitting_size,
     text_query,
 )
 
@@ -135,3 +136,14 @@ def test_context_kind_comes_from_the_query_then_earlier_passes() -> None:
     assert LookupContext(query=url).kind is None
     assert LookupContext(query=url, identity=album).kind is EntityKind.ALBUM
     assert LookupContext(query=track, identity=album).kind is EntityKind.TRACK
+
+
+@pytest.mark.parametrize(
+    ("minimum", "expected"),
+    [(None, None), (100, 250), (250, 250), (501, 1200), (1201, None)],
+)
+def test_fitting_size_is_the_smallest_size_that_reaches_the_minimum(
+    minimum: int | None,
+    expected: int | None,
+) -> None:
+    assert fitting_size((1200, 250, 500), minimum) == expected

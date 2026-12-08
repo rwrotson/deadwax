@@ -24,6 +24,7 @@ class Item(_Api):
     preview_url: str | None = Field(default=None, alias="previewUrl")
     release_date: str | None = Field(default=None, alias="releaseDate")
     primary_genre_name: str | None = Field(default=None, alias="primaryGenreName")
+    artwork_url: str | None = Field(default=None, alias="artworkUrl100")
 
     @property
     def kind(self) -> EntityKind | None:

@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 from deadwax.core import (
     AdapterError,
     ArtistCandidate,
+    Artwork,
+    ArtworkKind,
     CandidateLabel,
     CatalogExpansion,
     Credit,
@@ -132,6 +134,29 @@ def release_tracklist(release: models.Release, limit: int) -> CatalogExpansion[R
         truncated=len(items) > limit,
         errors=errors,
     )
+
+
+def images(
+    found: Iterable[models.Image],
+    primary: ArtworkKind,
+    scope: Scope,
+    url: str,
+) -> list[Artwork]:
+    """Images with URLs; the primary one shows `primary`, such as a release's front cover."""
+    sources = [Provenance(source=SOURCE, url=url)]
+    return [
+        Artwork(
+            kind=primary if image.type == "primary" else ArtworkKind.OTHER,
+            url=image.uri,
+            width=image.width or None,
+            height=image.height or None,
+            thumbnail_url=image.uri150 or None,
+            scope=scope,
+            sources=sources,
+        )
+        for image in found
+        if image.uri
+    ]
 
 
 def tags(genres: Iterable[str], styles: Iterable[str], scope: Scope, url: str | None) -> list[Tag]:

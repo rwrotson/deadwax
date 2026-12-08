@@ -48,7 +48,17 @@ def test_pretty_dossier_shows_every_section_with_sources(dossier: Dossier) -> No
     text = rendered(dossier)
 
     assert text.startswith("Everything but the Girl — Missing")
-    sections = ("Identity", "Tags", "Credits", "Texts", "Relations", "Metrics", "Links", "Errors")
+    sections = (
+        "Identity",
+        "Tags",
+        "Credits",
+        "Texts",
+        "Relations",
+        "Metrics",
+        "Links",
+        "Artwork",
+        "Errors",
+    )
     for section in sections:
         assert f"\n{section}\n" in text
     assert "remix (Todd Terry remix)" in text
@@ -67,6 +77,7 @@ def test_pretty_dossier_shows_every_section_with_sources(dossier: Dossier) -> No
     assert "blocked" in text
     assert "listens    3,099,604  recording" in text
     assert "4.5/10" in text
+    assert "front  1000x1000  release  https://img.example/cover-1000.jpg" in text
 
 
 def test_each_source_is_named_once_per_fact(dossier: Dossier) -> None:

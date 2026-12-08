@@ -1,6 +1,7 @@
 import pytest
 
 from deadwax.core import (
+    ArtworkKind,
     EntityKind,
     IdKind,
     LinkTarget,
@@ -349,3 +350,47 @@ def test_artist_relations() -> None:
     assert relations[1].target.ids == {IdKind.MUSICBRAINZ_ARTIST: "id-Offshoot"}
     assert {r.scope for r in relations} == {Scope.ARTIST}
     assert relations[0].sources[0].url == "https://musicbrainz.org/artist/a1"
+
+
+def release_with(**archive: bool) -> models.Release:
+    return models.Release.model_validate(
+        {"id": "r1", "title": "Missing", "cover-art-archive": archive},
+    )
+
+
+def test_artwork_lists_the_covers_the_archive_holds() -> None:
+    images = p.artwork(release_with(front=True, back=True), None)
+
+    assert [(i.kind, i.url, i.thumbnail_url) for i in images] == [
+        (
+            ArtworkKind.FRONT,
+            "https://coverartarchive.org/release/r1/front",
+            "https://coverartarchive.org/release/r1/front-250",
+        ),
+        (
+            ArtworkKind.BACK,
+            "https://coverartarchive.org/release/r1/back",
+            "https://coverartarchive.org/release/r1/back-250",
+        ),
+    ]
+    assert images[0].scope is Scope.RELEASE
+    assert images[0].sources[0].url == "https://musicbrainz.org/release/r1"
+    assert (images[0].width, images[0].height) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("minimum", "suffix"),
+    [(400, "front-500"), (600, "front-1200"), (2000, "front")],
+)
+def test_artwork_takes_the_smallest_thumbnail_that_reaches_the_minimum(
+    minimum: int,
+    suffix: str,
+) -> None:
+    [front] = p.artwork(release_with(front=True), minimum)
+
+    assert front.url == f"https://coverartarchive.org/release/r1/{suffix}"
+
+
+@pytest.mark.parametrize("archive", [{}, {"front": True, "darkened": True}])
+def test_artwork_is_empty_without_served_covers(archive: dict[str, bool]) -> None:
+    assert p.artwork(release_with(**archive), None) == []

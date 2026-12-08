@@ -65,6 +65,7 @@ def _outcome(partial: Partial) -> dict[str, object]:
             "relations": len(partial.relations),
             "metrics": len(partial.metrics),
             "links": len(partial.links),
+            "artwork": len(partial.artwork),
         },
     }
 
@@ -156,6 +157,11 @@ class LookupOptions(BaseModel):
     facets: frozenset[Capability] | None = Field(
         default=None,
         description="Kinds of facts wanted; adapters contributing none of them do not run",
+    )
+    artwork_min_size: int | None = Field(
+        default=None,
+        ge=1,
+        description="Smallest image size wanted; adapters pick a rendition that reaches it",
     )
 
     def timeout_for(self, source: str) -> float:
@@ -276,6 +282,7 @@ class _Run:
             links=dossier.links,
             review_links=dossier.review_links,
             facets=self.options.facets,
+            artwork_min_size=self.options.artwork_min_size,
         )
 
     async def run(self, adapters: Sequence[Adapter], pass_: str) -> None:

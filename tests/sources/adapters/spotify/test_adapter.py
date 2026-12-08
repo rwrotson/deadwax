@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from deadwax.core import (
+    ArtworkKind,
     EntityKind,
     IdKind,
     Link,
@@ -26,8 +27,8 @@ from deadwax.core import (
 from deadwax.sources import CacheSettings, LookupConfig, parse_query
 from deadwax.sources._http import HttpResources, open_cache
 from deadwax.sources.adapters.spotify import SpotifyAdapter
-from deadwax.sources.adapters.spotify.models import Copyright, SearchResults
-from deadwax.sources.adapters.spotify.parse import copyright_line, track_hits
+from deadwax.sources.adapters.spotify.models import Copyright, Image, SearchResults
+from deadwax.sources.adapters.spotify.parse import artwork, copyright_line, track_hits
 
 API = "https://api.spotify.com/v1"
 ARTIST = {
@@ -43,6 +44,11 @@ ALBUM_REF = {
     "release_date": "1997-05-21",
     "artists": [ARTIST],
     "external_urls": {"spotify": "https://open.spotify.com/album/al1"},
+    "images": [
+        {"url": "https://i.scdn.co/image/640", "width": 640, "height": 640},
+        {"url": "https://i.scdn.co/image/300", "width": 300, "height": 300},
+        {"url": "https://i.scdn.co/image/64", "width": 64, "height": 64},
+    ],
 }
 ALBUM = {
     **ALBUM_REF,
@@ -390,3 +396,42 @@ async def test_isrc_of_the_query_finds_the_track() -> None:
     assert searches == ["isrc:GBAYE9701376"]
     assert partial.candidate is not None
     assert partial.candidate.ids == {IdKind.SPOTIFY: "t1"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("minimum", "url", "size"),
+    [
+        (None, "https://i.scdn.co/image/640", 640),
+        (250, "https://i.scdn.co/image/300", 300),
+        (1000, "https://i.scdn.co/image/640", 640),
+    ],
+)
+async def test_album_cover_is_the_smallest_image_that_reaches_the_minimum(
+    minimum: int | None,
+    url: str,
+    size: int,
+) -> None:
+    adapter = make(Server())
+    found = context("Radiohead - OK Computer", EntityKind.ALBUM)
+
+    partial = await adapter.lookup(
+        found.query, found.model_copy(update={"artwork_min_size": minimum})
+    )
+    await adapter.aclose()
+
+    [cover] = partial.artwork
+    assert (cover.kind, cover.url, cover.width, cover.height) == (
+        ArtworkKind.FRONT,
+        url,
+        size,
+        size,
+    )
+    assert cover.thumbnail_url == "https://i.scdn.co/image/300"
+
+
+def test_artwork_without_images_is_empty_and_unsized_images_have_no_thumbnail() -> None:
+    [cover] = artwork([Image(url="https://i.scdn.co/image/x")], [], None)
+
+    assert (cover.width, cover.thumbnail_url) == (None, None)
+    assert artwork([], [], None) == []

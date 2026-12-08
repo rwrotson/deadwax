@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterable
 
 from deadwax import (
     AdapterError,
+    Artwork,
     Credit,
     Dossier,
     Identity,
@@ -19,6 +20,7 @@ from deadwax import (
 from deadwax.cli.text import (
     access_label,
     identity_title,
+    image_size,
     name_fields,
     number,
     query_text,
@@ -143,6 +145,11 @@ def _link(link: Link) -> list[str]:
     return [f"- {link.service} ({link.target}): {link.url} — {_sources(link.sources)}"]
 
 
+def _image(image: Artwork) -> list[str]:
+    details = ", ".join(d for d in (str(image.scope), image_size(image.width, image.height)) if d)
+    return [f"- {image.kind} ({details}): {image.url} — {_sources(image.sources)}"]
+
+
 def _review_link(link: ReviewLink) -> list[str]:
     return [f"- {link.publication or 'Review'}: {link.url} — {_sources(link.sources)}"]
 
@@ -176,6 +183,7 @@ def to_markdown(dossier: Dossier) -> str:
         *_section("Relations", dossier.relations, _relation),
         *_section("Metrics", dossier.metrics, _metric),
         *_section("Links", dossier.links, _link),
+        *_section("Artwork", dossier.artwork, _image),
         *_section("Review links", dossier.review_links, _review_link),
         *_errors(dossier.errors),
     ]

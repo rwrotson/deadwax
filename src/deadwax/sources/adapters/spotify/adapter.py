@@ -47,7 +47,13 @@ class SpotifyAdapter(HttpAdapter):
     group = SourceGroup.STREAMING
     service = "spotify"
     capabilities = frozenset(
-        {Capability.IDENTITY, Capability.LINKS, Capability.PREVIEWS, Capability.METRICS},
+        {
+            Capability.IDENTITY,
+            Capability.LINKS,
+            Capability.PREVIEWS,
+            Capability.METRICS,
+            Capability.ARTWORK,
+        },
     )
     requires = (
         Requirement(setting="sources.spotify.client_id", purpose="every lookup"),
@@ -134,14 +140,14 @@ class SpotifyAdapter(HttpAdapter):
 
         spotify_id = query.ids.get(IdKind.SPOTIFY) or self._known_id(context, kind)
         if spotify_id is not None:
-            return await self._read(kind, f"{API}{kind}s/{spotify_id}")
+            return await self._read(kind, f"{API}{kind}s/{spotify_id}", context)
 
         url = await self._find_by_code(kind, key, context)
         if url is None:
             if key is None:
                 raise NotFoundError("neither the query nor earlier sources name the record")
             url = await self._search(kind, key)
-        return await self._read(kind, url)
+        return await self._read(kind, url, context)
 
     def _known_id(self, context: LookupContext, kind: EntityKind) -> str | None:
         """Spotify ID of the record from a link an earlier source found."""
@@ -151,14 +157,15 @@ class SpotifyAdapter(HttpAdapter):
                 return ids[IdKind.SPOTIFY]
         return None
 
-    async def _read(self, kind: EntityKind, url: str) -> Partial:
+    async def _read(self, kind: EntityKind, url: str, context: LookupContext) -> Partial:
+        size = context.artwork_min_size
         if kind is EntityKind.ALBUM:
-            return p.album_partial(await self._get(models.Album, url))
+            return p.album_partial(await self._get(models.Album, url), size)
         track = await self._get(models.Track, url)
         album = None
         if track.album is not None:
             album = await self._get(models.Album, f"{API}albums/{track.album.id}")
-        return p.track_partial(track, album)
+        return p.track_partial(track, album, size)
 
     async def _find_by_code(
         self,

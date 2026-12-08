@@ -43,7 +43,13 @@ class DeezerAdapter(HttpAdapter):
     group = SourceGroup.CORE
     service = "deezer"
     capabilities = frozenset(
-        {Capability.IDENTITY, Capability.LINKS, Capability.PREVIEWS, Capability.TAGS},
+        {
+            Capability.IDENTITY,
+            Capability.LINKS,
+            Capability.PREVIEWS,
+            Capability.TAGS,
+            Capability.ARTWORK,
+        },
     )
     additional_profiles = (Profile.BROWSER,)
 
@@ -120,14 +126,15 @@ class DeezerAdapter(HttpAdapter):
         An honest 'no data' raises `NotFoundError`. A failed step, or a body that does not
         validate, defers to the pages instead.
         """
+        size = context.artwork_min_size
         try:
             if url is not None:
-                return await self._api_by_url(url, kind)
+                return await self._api_by_url(url, kind, size)
             if (partial := await self._by_code(context, kind)) is not None:
                 return partial
             if key is None:
                 raise NotFoundError("neither the query nor earlier sources name the record")
-            return await self._api_search(key, kind)
+            return await self._api_search(key, kind, size)
         except NotFoundError:
             raise
         except SourceError, ValidationError:
@@ -137,7 +144,7 @@ class DeezerAdapter(HttpAdapter):
         """Find the record by an ISRC (a track) or a UPC (an album) known so far."""
         if kind is EntityKind.TRACK:
             codes: list[str] = context.isrcs()
-            read: Callable[[str], Awaitable[Partial]] = self._api_track
+            read: Callable[[str, int | None], Awaitable[Partial]] = self._api_track
             prefix = "/track/isrc:"
         else:
             codes = _upcs(context)
@@ -145,34 +152,34 @@ class DeezerAdapter(HttpAdapter):
             prefix = "/album/upc:"
         for code in codes:
             try:
-                return await read(f"{prefix}{code}")
+                return await read(f"{prefix}{code}", context.artwork_min_size)
             except NotFoundError:
                 continue
         return None
 
-    async def _api_by_url(self, url: str, kind: EntityKind) -> Partial:
+    async def _api_by_url(self, url: str, kind: EntityKind, size: int | None) -> Partial:
         """Read the record a Deezer link names, through the API."""
         match = parse.PATH.match(urlsplit(url).path)
         if match is None or match.group(1) != kind.value:
             raise NotFoundError("Deezer page has the wrong record kind", url=url)
-        return await self._api_object(kind, match.group(2))
+        return await self._api_object(kind, match.group(2), size)
 
-    async def _api_object(self, kind: EntityKind, item_id: str) -> Partial:
+    async def _api_object(self, kind: EntityKind, item_id: str, size: int | None) -> Partial:
         """Read the canonical answer of a track or an album by its Deezer id."""
         if kind is EntityKind.ALBUM:
-            return await self._api_album(f"/album/{item_id}")
-        return await self._api_track(f"/track/{item_id}")
+            return await self._api_album(f"/album/{item_id}", size)
+        return await self._api_track(f"/track/{item_id}", size)
 
-    async def _api_track(self, path: str) -> Partial:
+    async def _api_track(self, path: str, size: int | None) -> Partial:
         """Read a track answer, with the album link the answer omits."""
         track = parse.with_album_link(await self._get(models.Track, path))
-        return parse.track_partial(track)
+        return parse.track_partial(track, size)
 
-    async def _api_album(self, path: str) -> Partial:
+    async def _api_album(self, path: str, size: int | None) -> Partial:
         """Read an album answer."""
-        return parse.album_partial(await self._get(models.Album, path))
+        return parse.album_partial(await self._get(models.Album, path), size)
 
-    async def _api_search(self, key: RecordKey, kind: EntityKind) -> Partial:
+    async def _api_search(self, key: RecordKey, kind: EntityKind, size: int | None) -> Partial:
         """Search and read the canonical answer of the first matching result."""
         name = "album" if kind is EntityKind.ALBUM else "track"
         query = f"{key.artist} {key.title}"
@@ -183,7 +190,7 @@ class DeezerAdapter(HttpAdapter):
             results = await self._get(models.TrackSearch, f"/search/{name}", q=query)
         for item in results.data[: parse.MAX_CANDIDATES]:
             if parse.matches(key, item.artist.name, item.title, kind):
-                return await self._api_object(kind, str(item.id))
+                return await self._api_object(kind, str(item.id), size)
         raise NotFoundError(f"no matching Deezer {name}")
 
     async def _get[M: models.ApiModel](self, model: type[M], path: str, **params: str) -> M:

@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from deadwax import (
+    ArtworkKind,
     CacheSettings,
     Capability,
     Deadwax,
@@ -123,3 +124,28 @@ async def test_previews_keep_the_bandcamp_stream(replay: Replay, config: LookupC
     assert bandcamp[0].preview_url is not None
     assert bandcamp[0].preview_url.startswith("https://t4.bcbits.com/stream/")
     assert all(link.preview_url for link in dossier.links)
+
+
+async def test_artwork_min_size_picks_renditions_and_drops_smaller_images(
+    replay: Replay,
+    config: LookupConfig,
+) -> None:
+    query = parse_query(
+        "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)",
+        EntityKind.ALBUM,
+    )
+    request = Request(query=query, facets=frozenset({Capability.ARTWORK}), artwork_min_size=620)
+
+    dossier = await lookup(request, config, transport=replay("huerco_s"))
+
+    fronts = {
+        image.sources[0].source: image.url
+        for image in dossier.artwork
+        if image.kind is ArtworkKind.FRONT
+    }
+    assert set(fronts) == {"deezer", "spotify", "musicbrainz", "itunes", "bandcamp"}
+    assert fronts["musicbrainz"].endswith("/front-1200")
+    assert fronts["itunes"].endswith("/620x620bb.jpg")
+    assert fronts["bandcamp"].endswith("_5.jpg")
+    assert all(image.width is None or image.width >= 620 for image in dossier.artwork)
+    assert (dossier.tags, dossier.links) == ([], [])

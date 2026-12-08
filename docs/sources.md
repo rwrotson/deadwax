@@ -36,7 +36,7 @@ Each source runs under `adapter_timeout` (`--timeout`). Waiting for another sour
 | Tier | Sources | Role |
 |------|---------|------|
 | 1, identity and links | MusicBrainz, iTunes Search, Deezer, Odesli | Identity of the recording, release, artist, or label and links |
-| 2, enrichment | Discogs, Bandcamp, Last.fm, Wikipedia/Wikidata, ListenBrainz, SecondHandSongs, Genius, Album of the Year, Rate Your Music, KEXP, NTS, WFMU, 1001Tracklists, Spotify, SoundCloud, Beatport, Hard Wax, Soundohm, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, WhoSampled | Tags, credits, texts, relations, metrics |
+| 2, enrichment | Discogs, Bandcamp, Last.fm, Wikipedia/Wikidata, ListenBrainz, SecondHandSongs, Genius, Album of the Year, Rate Your Music, KEXP, NTS, WFMU, 1001Tracklists, Spotify, SoundCloud, Beatport, Hard Wax, Soundohm, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, WhoSampled | Tags, credits, texts, relations, metrics, artwork |
 | 3, links | Odesli, YouTube, press reviews, Resident Advisor | Listening links; reviews found through links of earlier passes |
 
 The README lists deferred sources and those deadwax will not use.
@@ -46,7 +46,8 @@ The README lists deferred sources and those deadwax will not use.
 - **Access:** WS/2 JSON API, keyless, 1 request a second, with the `deadwax/<version> (+contact)` User-Agent that the API requires.
 - **Pass:** identity.
 - **Finds the record by:** MusicBrainz IDs in the query; any URL through `ws/2/url`; the query's ISRC (`ws/2/isrc`, ranked through the matching gate); or a search. Track searches look at official album, EP and single releases first, then a plain search, then the base title. DJ-mix excerpts and videos are excluded.
-- **Contributes:** artist, title, version, date, ISRCs, labels and catalog numbers, barcode; credits (producer, engineer, instruments, vocals, remixer, writers from the work); tags and genres with vote weights; members and projects of the first credited artist, and its other artist relations (is person, collaboration, supporting musicians, subgroup, founder, rename, tribute, producer) as `associated` with the type in the note; covers, remixes, samples, mixes, appearances on releases and compilations; streaming and shop links; Discogs, Wikidata and Bandcamp IDs.
+- **Contributes:** artist, title, version, date, ISRCs, labels and catalog numbers, barcode; credits (producer, engineer, instruments, vocals, remixer, writers from the work); tags and genres with vote weights; members and projects of the first credited artist, and its other artist relations (is person, collaboration, supporting musicians, subgroup, founder, rename, tribute, producer) as `associated` with the type in the note; covers, remixes, samples, mixes, appearances on releases and compilations; streaming and shop links; Discogs, Wikidata and Bandcamp IDs; the front and back covers the Cover Art Archive holds for the release it read, as `artwork`.
+- **Artwork:** the release lookup says which covers the Cover Art Archive holds (`cover-art-archive`), so no extra request is made and a darkened release gives none. The URL is `https://coverartarchive.org/release/{mbid}/front` (the original upload, which redirects to the Internet Archive) or the smallest of its 250, 500, and 1200 px thumbnails that reaches `artwork_min_size`; the 250 px thumbnail is `thumbnail_url`. Sizes are unknown without fetching the image, so `width` and `height` stay empty.
 - **Covers:** a track query ending in `(cover)` can match a base-title recording when its MusicBrainz performance relation marks it as a cover. Deadwax checks up to three base-title candidates. A sourced `cover_of` link comes from the recording response and survives a failed work-detail lookup.
 - **Artists and labels:** found by MusicBrainz IDs from the query or an earlier pass, a URL through `ws/2/url`, or a name search ranked through the matching gate. Contributes name, disambiguation, type, country, begin and end dates, Discogs and Wikidata IDs; tags and genres; aliases without search hints as `alias`; for an artist, members, projects and other artist relations, labels with a recording contract as `label`, and up to 25 official albums and EPs without secondary types as `release`; for a label, owners and imprints as `parent_label` and `sublabel`, and founders and signed artists as `associated`; streaming and shop links of the artist or label.
 - **Limits:** the public server answers "503 server busy" under load. Retries use `http.retry_base` and usually recover.
@@ -55,14 +56,14 @@ The README lists deferred sources and those deadwax will not use.
 
 - **Access:** `itunes.apple.com/search` and `/lookup`, keyless, about 20 requests a minute.
 - **Finds the record by:** the Apple Music link that MusicBrainz curates, else a search; it resolves Apple Music URLs.
-- **Contributes:** Apple Music track, album and artist links with previews, release date, and primary genre.
+- **Contributes:** Apple Music track, album and artist links with previews, release date, primary genre, and the album cover. The cover is `artworkUrl100` with its size segment rewritten: `3000x3000bb`, or `artwork_min_size` square when set (Apple renders any size and serves the original when it is smaller), with a `600x600bb` thumbnail; its real size is unknown.
 - **Limits:** names are compared as written, so "Kino" does not match "Кино" and gives `no_match`.
 
 ## Deezer
 
 - **Access:** the public API at `api.deezer.com`, keyless, with the honest User-Agent; the public pages at `www.deezer.com` are the fallback, read with the browser profile and the escalation ladder.
 - **Finds the record by:** a Deezer URL from the query or earlier sources, else an ISRC for a track or a barcode for an album, else a search of `"{artist} {title}"`; a picked search result is read again as the canonical object, which carries what search items omit. It resolves Deezer URLs.
-- **Contributes:** Deezer track, album and artist links with a 30-second preview, and ISRC, barcode, label, release date, and genres.
+- **Contributes:** Deezer track, album and artist links with a 30-second preview, and ISRC, barcode, label, release date, and genres; the album cover from the API answer at 1000 × 1000 (`cover_xl`), or the smallest of the 250, 500, and 1000 px renditions that reaches `artwork_min_size`. The page fallback gives no cover.
 - **Limits:** the API answers an unknown record with HTTP 200 and a `DataException` body, reported as `not_found` without a fallback; a failed API step (a block, a quota, a body that does not validate) falls back to the pages, whose Akamai refusal depends on the network route ([Proxies](#proxies)).
 
 ## Odesli (song.link)
@@ -76,7 +77,7 @@ The README lists deferred sources and those deadwax will not use.
 
 - **Access:** API v2 only. Discogs refused every User-Agent naming deadwax on 2026-11-12, so httpx's own User-Agent is sent (`discogs.user_agent` overrides it).
 - **Credentials:** `DEADWAX_SOURCES__DISCOGS__TOKEN` (personal access token), needed for search and compilations. Without it, Discogs reads profiles and records by ID from the query or MusicBrainz at 25 requests a minute. A lookup that needs search is `skipped`.
-- **Contributes:** genres and styles, credits with roles and tracks, database notes, labels and catalog numbers, barcodes, other versions of the master, compilations, the label's other releases, members, groups and aliases.
+- **Contributes:** genres and styles, credits with roles and tracks, database notes, labels and catalog numbers, barcodes, other versions of the master, compilations, the label's other releases, members, groups and aliases; the release's images as `artwork` with their sizes (the primary one as `front`, the others as `other`), and the images of an artist (primary as `artist`) or label (`other`). The API gives image URLs only to a request with the token; it serves them at most 600 px wide.
 - **Artists and labels:** identity, profile text, and links. For artists, Discogs provides real names where listed, members, groups, aliases and name variations, and up to 12 main masters from the first page of the discography sorted by year. For labels, it provides parent labels, sublabels, and up to 12 catalog releases from the first page.
 - **Limits:** "Not On Label" and placeholder aliases are not treated as labels or relations.
 
@@ -84,9 +85,9 @@ The README lists deferred sources and those deadwax will not use.
 
 - **Access** uses public HTML for release and account pages and plain HTTP for the autocomplete and mobile `tralbum_details` endpoints.
 - **Finds the record by:** the query URL, a Bandcamp link from MusicBrainz, else a search. The HTML search page is tried when the search endpoint fails. If both search routes fail, a direct artist-subdomain URL is accepted only after its page confirms the requested artist, title, and kind.
-- **Contributes:** tags, About and Credits texts, simple credits, fan comments, recommendations as `similar`, the label from the mobile API, and the label's other releases when the label is the selling account; for a track page whose track can be played, the `mp3-128` stream as the track link's `preview_url` (an `https` URL on `bcbits.com`; nothing is downloaded).
-- **Artists and labels** use a direct Bandcamp account URL, a link from MusicBrainz, or an autocomplete name search. The account's `is_label` field resolves its URL to an artist or label. Account pages contribute a name, profile location, biography when present, Bandcamp link, and up to 12 albums from the visible catalogue as `release` or `label_release` relations.
-- **Limits:** a track found on another artist's album (a compilation or third-party upload) contributes only its identity, links, own notes, stream, and a `compilation` relation. The stream URL is signed and expires about 24 hours after the page was fetched; pages are cached for 12 hours (`DEADWAX_SOURCES__BANDCAMP__TTL`), so a returned URL stays valid for at least about 12 hours. Fetch a new dossier to play it later. Album pages give no preview.
+- **Contributes:** tags, About and Credits texts, simple credits, fan comments, recommendations as `similar`, the label from the mobile API, and the label's other releases when the label is the selling account; for a track page whose track can be played, the `mp3-128` stream as the track link's `preview_url` (an `https` URL on `bcbits.com`; nothing is downloaded); the cover from the page's `art_id` (or the mobile API's) as `https://f4.bcbits.com/img/a{art_id}_0.jpg`, the original upload, or the smallest of the 350, 700, and 1200 px renditions (`_2`, `_5`, `_10`) that reaches `artwork_min_size`; its real size is unknown.
+- **Artists and labels** use a direct Bandcamp account URL, a link from MusicBrainz, or an autocomplete name search. The account's `is_label` field resolves its URL to an artist or label. Account pages contribute a name, profile location, biography when present, Bandcamp link, the account photo as `artwork` (`artist` for an artist, `other` for a label), and up to 12 albums from the visible catalogue as `release` or `label_release` relations.
+- **Limits:** a track found on another artist's album (a compilation or third-party upload) contributes only its identity, links, own notes, stream, and a `compilation` relation; the compilation's cover is left out. The stream URL is signed and expires about 24 hours after the page was fetched; pages are cached for 12 hours (`DEADWAX_SOURCES__BANDCAMP__TTL`), so a returned URL stays valid for at least about 12 hours. Fetch a new dossier to play it later. Album pages give no preview.
 
 ## Last.fm
 
@@ -164,7 +165,7 @@ The README lists deferred sources and those deadwax will not use.
 - **Group:** `streaming`; in the default set.
 - **Access:** Web API with the client credentials of a Spotify app (`DEADWAX_SOURCES__SPOTIFY__CLIENT_ID`, `DEADWAX_SOURCES__SPOTIFY__CLIENT_SECRET`); without both the source is `skipped`. The access token is fetched once per lookup and never written to the cache.
 - **Finds the record by:** a Spotify URL in the query or from an earlier source; the query's ISRC, else an ISRC or barcode from the identity pass; or a search of at most 10 results through the matching gate.
-- **Contributes:** artist, title, release date, ISRC or barcode, ℗ and © lines of the album, the Spotify ID; track, album and artist links. Audio features are never used. Label, popularity (0–100, a metric), and previews are read when Spotify gives them, but it leaves them out for apps in development mode (checked 2026-11-13); such a field stays empty. Search returns at most 10 results.
+- **Contributes:** artist, title, release date, ISRC or barcode, ℗ and © lines of the album, the Spotify ID; track, album and artist links; the album cover with its size, the largest image Spotify lists (usually 640 × 640) or the smallest whose sides reach `artwork_min_size`. Audio features are never used. Label, popularity (0–100, a metric), and previews are read when Spotify gives them, but it leaves them out for apps in development mode (checked 2026-11-13); such a field stays empty. Search returns at most 10 results.
 
 ## YouTube
 

@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from deadwax import (
+    ArtworkKind,
     CacheSettings,
     Dossier,
     EntityKind,
@@ -172,6 +173,17 @@ async def test_album_on_a_small_label(replay: Replay, config: LookupConfig) -> N
     }
     assert RelationKind.SIMILAR in relation_kinds(dossier)
     assert RelationKind.LABEL_RELEASE in relation_kinds(dossier)
+    fronts = [image for image in dossier.artwork if image.kind is ArtworkKind.FRONT]
+    assert [image.sources[0].source for image in fronts] == [
+        "deezer",
+        "spotify",
+        "discogs",
+        "musicbrainz",
+        "itunes",
+        "bandcamp",
+    ]
+    assert [image.width for image in fronts] == [1000, 640, 600, None, None, None]
+    assert dossier.artwork[: len(fronts)] == fronts
     # Odesli starts from the Apple Music link that iTunes found in the enrichment pass.
     assert "odesli" not in errors(dossier)
     assert any(link.sources[0].source == "odesli" for link in dossier.links)

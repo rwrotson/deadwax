@@ -1,6 +1,6 @@
 import pytest
 
-from deadwax.core import EntityKind, RecordKey
+from deadwax.core import ArtworkKind, EntityKind, RecordKey, Scope
 from deadwax.sources.adapters.itunes.models import Item
 from deadwax.sources.adapters.itunes.parse import clean_url, partial, pick
 
@@ -50,3 +50,24 @@ def test_partial_without_urls_or_genre() -> None:
     assert found.candidate.ids == {}
     assert found.links == []
     assert found.tags == []
+
+
+ARTWORK = "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/x/cover.jpg/100x100bb.jpg"
+BASE = ARTWORK.removesuffix("/100x100bb.jpg")
+
+
+@pytest.mark.parametrize(("minimum", "size"), [(None, 3000), (800, 800)])
+def test_partial_rewrites_the_artwork_size(minimum: int | None, size: int) -> None:
+    found = partial(item(trackName="Reckoner", artworkUrl100=ARTWORK), minimum)
+
+    [cover] = found.artwork
+    assert cover.kind is ArtworkKind.FRONT
+    assert cover.url == f"{BASE}/{size}x{size}bb.jpg"
+    assert cover.thumbnail_url == f"{BASE}/600x600bb.jpg"
+    assert cover.scope is Scope.RELEASE
+
+
+def test_partial_skips_artwork_of_an_unknown_shape() -> None:
+    found = partial(item(trackName="Reckoner", artworkUrl100="https://img/cover.jpg"))
+
+    assert found.artwork == []

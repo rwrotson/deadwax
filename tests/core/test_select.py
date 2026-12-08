@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 
 from deadwax.core import (
+    Artwork,
+    ArtworkKind,
     Capability,
     Credit,
     Dossier,
@@ -78,6 +80,14 @@ DOSSIER = Dossier(
         relation(RelationKind.MEMBER, EntityType.ARTIST, "m1", "musicbrainz"),
     ],
     links=[link("https://music.apple.com/1", "https://audio/1"), link("https://music.apple.com/2")],
+    artwork=[
+        Artwork(kind=ArtworkKind.FRONT, url="https://img/xl", width=1000, height=1000,
+                scope=Scope.RELEASE, sources=by("deezer")),
+        Artwork(kind=ArtworkKind.FRONT, url="https://img/small", width=640, height=300,
+                scope=Scope.RELEASE, sources=by("spotify")),
+        Artwork(kind=ArtworkKind.FRONT, url="https://img/original", scope=Scope.RELEASE,
+                sources=by("musicbrainz")),
+    ],
 )  # fmt: skip
 
 
@@ -92,6 +102,7 @@ def test_facets_not_requested_are_emptied() -> None:
     assert dossier.identity == DOSSIER.identity
     assert (dossier.tags, dossier.texts, dossier.review_links) == ([], [], [])
     assert (dossier.relations, dossier.metrics, dossier.links) == ([], [], [])
+    assert dossier.artwork == []
 
 
 def test_previews_without_links_keep_links_with_a_preview() -> None:
@@ -129,3 +140,16 @@ def test_facts_without_sources_share_one_cap() -> None:
     ] == [
         "x",
     ]
+
+
+def test_artwork_facet_keeps_only_artwork() -> None:
+    dossier = trim(DOSSIER, Request(query=TRACK, facets=frozenset({Capability.ARTWORK})))
+
+    assert dossier.artwork == DOSSIER.artwork
+    assert (dossier.tags, dossier.links) == ([], [])
+
+
+def test_artwork_min_size_drops_known_smaller_images_and_keeps_unknown_ones() -> None:
+    dossier = trim(DOSSIER, Request(query=TRACK, artwork_min_size=600))
+
+    assert [image.url for image in dossier.artwork] == ["https://img/xl", "https://img/original"]

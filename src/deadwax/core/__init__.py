@@ -17,6 +17,7 @@ from .adapter import (
     SourceStatus,
     TrackLookup,
     UnresolvedLookup,
+    fitting_size,
 )
 from .deadline import adapter_time_left, pause_adapter_timeout
 from .errors import (
@@ -47,6 +48,8 @@ from .models import (
     ArtistCandidate,
     ArtistIdentity,
     ArtistType,
+    Artwork,
+    ArtworkKind,
     Attributed,
     Candidate,
     CandidateLabel,
@@ -138,6 +141,8 @@ __all__ = [
     "ArtistLookup",
     "ArtistQuery",
     "ArtistType",
+    "Artwork",
+    "ArtworkKind",
     "Attributed",
     "BlockedError",
     "BoundLookup",
@@ -228,6 +233,7 @@ __all__ = [
     "compare",
     "compare_names",
     "expand_names",
+    "fitting_size",
     "fold",
     "isrc_code",
     "isrc_ids",

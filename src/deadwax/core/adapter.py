@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
@@ -45,8 +45,9 @@ class Capability(StrEnum):
     """Kind of facts an adapter can contribute.
 
     For artists and labels, texts are biographies and profiles, tags are genres, relations
-    are members, labels, and similar artists, metrics are listener counts, and links are
-    service pages; credits and previews apply only to tracks and albums.
+    are members, labels, and similar artists, metrics are listener counts, links are
+    service pages, and artwork is photos and logos; credits and previews apply only to tracks
+    and albums.
     """
 
     IDENTITY = "identity"
@@ -60,6 +61,9 @@ class Capability(StrEnum):
     TEXTS = "texts"
     RELATIONS = "relations"
     METRICS = "metrics"
+
+    # Cover images, and photos or logos of artists and labels.
+    ARTWORK = "artwork"
 
 
 class SourceGroup(StrEnum):
@@ -132,6 +136,9 @@ class LookupContext(_Model):
     # Facets the request asked for; unset means all of them.
     facets: frozenset[Capability] | None = None
 
+    # Smallest width and height of an image the request wants, in pixels.
+    artwork_min_size: int | None = None
+
     @property
     def kind(self) -> EntityKind | None:
         """Record kind from the query, else from earlier passes."""
@@ -160,6 +167,17 @@ class LookupContext(_Model):
     def urls(self, service: str) -> list[str]:
         """Return the known link URLs of a service."""
         return [link.url for link in self.links if link.service == service]
+
+
+def fitting_size(sizes: Iterable[int], minimum: int | None) -> int | None:
+    """Return the smallest of an image's offered sizes that reaches the minimum.
+
+    None means no minimum was asked for or no offered size reaches it; the caller then
+    takes the largest rendition it has.
+    """
+    if minimum is None:
+        return None
+    return min((size for size in sizes if size >= minimum), default=None)
 
 
 class TrackLookup(Protocol):

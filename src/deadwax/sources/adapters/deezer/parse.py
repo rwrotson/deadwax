@@ -3,6 +3,8 @@ import re
 from typing import cast
 
 from deadwax.core import (
+    Artwork,
+    ArtworkKind,
     CandidateLabel,
     EntityKind,
     IdKind,
@@ -19,9 +21,17 @@ from deadwax.core import (
     TagKind,
     Verdict,
     compare,
+    fitting_size,
 )
 from deadwax.sources._html import json_ld, parse_html
-from deadwax.sources.adapters.deezer.models import Album, ErrorBody, Genres, Named, Track
+from deadwax.sources.adapters.deezer.models import (
+    Album,
+    Covers,
+    ErrorBody,
+    Genres,
+    Named,
+    Track,
+)
 
 SITE = "https://www.deezer.com"
 API = "https://api.deezer.com"
@@ -31,7 +41,27 @@ PATH = re.compile(r"^/(?:[a-z]{2}/)?(album|track)/(\d+)(?:/|$)")
 MAX_CANDIDATES = 10
 
 
-def track_partial(track: Track) -> Partial:
+def artwork(covers: Covers, sources: list[Provenance], min_size: int | None) -> list[Artwork]:
+    """Album cover at the smallest rendition that reaches `min_size`, else the largest."""
+    offered = ((250, covers.cover_medium), (500, covers.cover_big), (1000, covers.cover_xl))
+    renditions = {size: url for size, url in offered if url}
+    if not renditions:
+        return []
+    size = fitting_size(renditions, min_size) or max(renditions)
+    return [
+        Artwork(
+            kind=ArtworkKind.FRONT,
+            url=renditions[size],
+            width=size,
+            height=size,
+            thumbnail_url=covers.cover_medium,
+            scope=Scope.RELEASE,
+            sources=sources,
+        ),
+    ]
+
+
+def track_partial(track: Track, min_size: int | None = None) -> Partial:
     """Describe a track with its Deezer, album and artist links."""
     sources = [Provenance(source=SOURCE, url=track.link)]
 
@@ -72,10 +102,11 @@ def track_partial(track: Track) -> Partial:
             url=track.link,
         ),
         links=links,
+        artwork=artwork(track.album, sources, min_size) if track.album is not None else [],
     )
 
 
-def album_partial(album: Album) -> Partial:
+def album_partial(album: Album, min_size: int | None = None) -> Partial:
     """Describe an album with its label, barcode, genres and links."""
     sources = [Provenance(source=SOURCE, url=album.link)]
 
@@ -114,6 +145,7 @@ def album_partial(album: Album) -> Partial:
         ),
         tags=tags,
         links=links,
+        artwork=artwork(album, sources, min_size),
     )
 
 

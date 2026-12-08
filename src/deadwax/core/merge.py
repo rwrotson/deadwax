@@ -10,6 +10,8 @@ from deadwax.core.models import (
     ArtistCandidate,
     ArtistIdentity,
     ArtistType,
+    Artwork,
+    ArtworkKind,
     Attributed,
     Candidate,
     Discrepancy,
@@ -129,6 +131,7 @@ _LINK_ORDER = {
     ),
 }
 _TEXT_ORDER = tuple(TextKind)
+_ARTWORK_ORDER = tuple(ArtworkKind)
 _RELATION_ORDER = tuple(RelationKind)
 
 
@@ -592,6 +595,24 @@ def _combine_links(kept: Link, other: Link) -> Link:
     )
 
 
+def _combine_artwork(kept: Artwork, other: Artwork) -> Artwork:
+    """Union the sources and fill the size and thumbnail the kept image lacks."""
+    has_size = kept.width is not None and kept.height is not None
+    return _combine(kept, other).model_copy(
+        update={
+            "width": kept.width if has_size else other.width,
+            "height": kept.height if has_size else other.height,
+            "thumbnail_url": kept.thumbnail_url or other.thumbnail_url,
+        },
+    )
+
+
+def _artwork_rank(image: Artwork, scope_rank: Callable[[Fact], int]) -> tuple[int, int, bool, int]:
+    """Order images by kind, scope, then known size, largest first; unknown sizes come last."""
+    area = (image.width or 0) * (image.height or 0)
+    return (_ARTWORK_ORDER.index(image.kind), scope_rank(image), not area, -area)
+
+
 def _combine_relations(kept: Relation, other: Relation) -> Relation:
     """Union the sources and fill what the kept target lacks from the other one."""
     target = kept.target.model_copy(
@@ -836,6 +857,11 @@ def _facts(kind: EntityKind, accepted: list[Partial], other_versions: list[Parti
         (link for p in accepted for link in p.review_links),
         lambda link: _url_key(link.url),
     )
+    artwork = _dedupe(
+        (image for p in accepted for image in p.artwork),
+        lambda image: _url_key(image.url),
+        _combine_artwork,
+    )
     link_order = _LINK_ORDER[kind]
     return Facts(
         tags=sorted(tags, key=lambda t: (scope_rank(t), -len(t.sources), -(t.weight or 0.0))),
@@ -845,6 +871,7 @@ def _facts(kind: EntityKind, accepted: list[Partial], other_versions: list[Parti
         metrics=sorted(metrics, key=scope_rank),
         links=sorted(links, key=lambda link: link_order.index(link.target)),
         review_links=review_links,
+        artwork=sorted(artwork, key=lambda image: _artwork_rank(image, scope_rank)),
     )
 
 

@@ -144,6 +144,22 @@ def dossier() -> Dossier:
                     "sources": mb,
                 },
             ],
+            "artwork": [
+                {
+                    "kind": "front",
+                    "url": "https://coverartarchive.org/release/r1/front",
+                    "scope": "release",
+                    "sources": mb,
+                },
+                {
+                    "kind": "front",
+                    "url": "https://img.example/cover-1000.jpg",
+                    "width": 1000,
+                    "height": 1000,
+                    "scope": "release",
+                    "sources": itunes,
+                },
+            ],
             "errors": [
                 {"source": "deezer", "kind": "blocked", "reason": "Akamai block (tried httpx)"},
             ],

@@ -157,6 +157,16 @@ class Medium(ApiModel):
     tracks: list[Track] = []
 
 
+class CoverArtArchive(ApiModel):
+    """Which images of a release the Cover Art Archive holds."""
+
+    front: bool = False
+    back: bool = False
+
+    # Images withheld at the copyright holder's request.
+    darkened: bool = False
+
+
 class Release(ApiModel):
     """Release from a lookup."""
 
@@ -171,6 +181,10 @@ class Release(ApiModel):
     release_group: ReleaseGroupRef | None = Field(default=None, alias="release-group")
     media: list[Medium] = []
     relations: list[Relation] = []
+    cover_art_archive: CoverArtArchive = Field(
+        default=CoverArtArchive(),
+        alias="cover-art-archive",
+    )
 
 
 class ReleaseGroup(ApiModel):

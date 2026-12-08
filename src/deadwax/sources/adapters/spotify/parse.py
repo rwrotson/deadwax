@@ -1,6 +1,8 @@
 import re
 
 from deadwax.core import (
+    Artwork,
+    ArtworkKind,
     CandidateLabel,
     EntityKind,
     IdKind,
@@ -20,6 +22,9 @@ from deadwax.sources.adapters.spotify import models
 SOURCE = "spotify"
 SERVICE = "spotify"
 POPULARITY_SCALE = 100.0
+
+# Smallest width of a rendition offered as the thumbnail.
+THUMBNAIL_WIDTH = 250
 
 # Copyright lines that already start with their mark.
 _MARKED = re.compile(r"^\s*(?:℗|©|\([PpCc]\))")
@@ -89,6 +94,37 @@ def _album_facts(album: models.Album | None) -> dict[str, object]:
     }
 
 
+def _side(image: models.Image) -> int:
+    return min(image.width or 0, image.height or 0)
+
+
+def artwork(
+    images: list[models.Image],
+    sources: list[Provenance],
+    min_size: int | None,
+) -> list[Artwork]:
+    """Album cover at the smallest rendition whose sides reach `min_size`, else the largest."""
+    if not images:
+        return []
+    by_size = sorted(images, key=_side)
+    chosen = next(
+        (image for image in by_size if min_size is not None and _side(image) >= min_size),
+        by_size[-1],
+    )
+    thumbnail = next((i for i in by_size if (i.width or 0) >= THUMBNAIL_WIDTH), None)
+    return [
+        Artwork(
+            kind=ArtworkKind.FRONT,
+            url=chosen.url,
+            width=chosen.width,
+            height=chosen.height,
+            thumbnail_url=thumbnail.url if thumbnail is not None else None,
+            scope=Scope.RELEASE,
+            sources=sources,
+        ),
+    ]
+
+
 def _popularity(value: int | None, scope: Scope, sources: list[Provenance]) -> list[Metric]:
     if value is None:
         return []
@@ -103,7 +139,11 @@ def _popularity(value: int | None, scope: Scope, sources: list[Provenance]) -> l
     ]
 
 
-def track_partial(track: models.Track, album: models.Album | None) -> Partial:
+def track_partial(
+    track: models.Track,
+    album: models.Album | None,
+    min_size: int | None = None,
+) -> Partial:
     """Describe a track with its codes, its album's label and copyrights, links and popularity.
 
     Copyrights and label belong to the album the track was read from.
@@ -143,10 +183,11 @@ def track_partial(track: models.Track, album: models.Album | None) -> Partial:
         candidate=candidate,
         metrics=_popularity(track.popularity, Scope.RECORDING, sources),
         links=links,
+        artwork=artwork(track.album.images, sources, min_size) if track.album is not None else [],
     )
 
 
-def album_partial(album: models.Album) -> Partial:
+def album_partial(album: models.Album, min_size: int | None = None) -> Partial:
     """Describe an album with its barcode, label, copyrights, links and popularity."""
     url = album.external_urls.spotify
     sources = [Provenance(source=SOURCE, url=url)]
@@ -173,4 +214,5 @@ def album_partial(album: models.Album) -> Partial:
         candidate=candidate,
         metrics=_popularity(album.popularity, Scope.RELEASE, sources),
         links=links,
+        artwork=artwork(album.images, sources, min_size),
     )

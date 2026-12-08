@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from deadwax.core import (
     AdapterError,
     ArtistQuery,
+    Artwork,
     Capability,
     CatalogExpansion,
     EntityKind,
@@ -106,6 +107,7 @@ class _TrackSources:
     work: models.Work | None
     errors: list[AdapterError]
     artist_relations: list[Relation]
+    artwork_min_size: int | None
 
 
 class MusicBrainzAdapter(HttpAdapter):
@@ -122,6 +124,7 @@ class MusicBrainzAdapter(HttpAdapter):
             Capability.TAGS,
             Capability.CREDITS,
             Capability.RELATIONS,
+            Capability.ARTWORK,
         },
     )
 
@@ -457,6 +460,7 @@ class MusicBrainzAdapter(HttpAdapter):
             work=work,
             errors=errors,
             artist_relations=await self._artist_relations(recording.artist_credit, context),
+            artwork_min_size=context.artwork_min_size,
         )
 
     def _track_partial(self, found: _TrackSources, *, cover: bool) -> Partial:
@@ -467,6 +471,7 @@ class MusicBrainzAdapter(HttpAdapter):
         links = p.links(recording.relations, LinkTarget.TRACK, url)
         review_links = p.review_links(recording.relations, url)
 
+        artwork: list[Artwork] = []
         covers = p.cover_relations(recording)
         relations = [
             *covers,
@@ -477,6 +482,7 @@ class MusicBrainzAdapter(HttpAdapter):
 
         if release is not None:
             relations += p.label_relations(release)
+            artwork = p.artwork(release, found.artwork_min_size)
         if work is not None:
             people += p.artist_credits(work.relations, Scope.WORK, p.page("work", work.id))
             version = p.recording_version(recording.title, recording.disambiguation)
@@ -497,6 +503,7 @@ class MusicBrainzAdapter(HttpAdapter):
             relations=relations,
             links=links,
             review_links=review_links,
+            artwork=artwork,
         )
 
     async def _album(self, group_id: str, context: LookupContext) -> Partial:
@@ -511,6 +518,7 @@ class MusicBrainzAdapter(HttpAdapter):
         relations = await self._artist_relations(group.artist_credit, context)
         links = p.links(group.relations, LinkTarget.ALBUM, url)
         review_links = p.review_links(group.relations, url)
+        artwork: list[Artwork] = []
         if release is not None:
             release_url = p.page("release", release.id)
             people += p.artist_credits(release.relations, Scope.RELEASE, release_url)
@@ -518,6 +526,7 @@ class MusicBrainzAdapter(HttpAdapter):
             relations += p.label_relations(release)
             links += p.links(release.relations, LinkTarget.ALBUM, release_url)
             review_links += p.review_links(release.relations, release_url)
+            artwork = p.artwork(release, context.artwork_min_size)
 
         return Partial(
             source=self.name,
@@ -527,6 +536,7 @@ class MusicBrainzAdapter(HttpAdapter):
             relations=relations,
             links=links,
             review_links=review_links,
+            artwork=artwork,
         )
 
 

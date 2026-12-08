@@ -540,6 +540,7 @@ async def test_lookup_traces_selection_passes_and_adapter_outcomes(traced: Trace
         "relations": 0,
         "metrics": 0,
         "links": 0,
+        "artwork": 0,
     }
     assert ends["lastfm"]["outcome"] == "error"
     assert ends["lastfm"]["errors"] == [
@@ -709,3 +710,13 @@ async def test_resolver_of_a_label_page_turns_the_query_into_a_label_query() -> 
     [(passed_query, _)] = discogs.calls
     assert passed_query == LabelQuery(url=query.url)
     assert isinstance(dossier.identity, LabelIdentity)
+
+
+async def test_artwork_min_size_reaches_the_adapters() -> None:
+    covers = FakeAdapter("deezer", capabilities=frozenset({Capability.ARTWORK}))
+    options = LookupOptions(facets=frozenset({Capability.ARTWORK}), artwork_min_size=600)
+
+    await lookup([covers], options=options)
+
+    [(_, context)] = covers.calls
+    assert context.artwork_min_size == 600

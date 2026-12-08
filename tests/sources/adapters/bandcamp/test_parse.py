@@ -4,6 +4,7 @@ from collections.abc import Callable
 import pytest
 
 from deadwax.core import (
+    ArtworkKind,
     Entity,
     EntityKind,
     EntityType,
@@ -145,6 +146,8 @@ def test_mobile_details(recorded: Recorded, album: p.Record) -> None:
     assert "Philadelphia" not in record.tags
     assert enriched.label == "West Mineral Ltd."
     assert "Philadelphia" not in enriched.tags
+    assert record.art_id == album.art_id == 1852659986
+    assert p.with_details(p._replace(album, art_id=None), details).art_id == 1852659986
 
 
 def test_details_of_a_track_without_url() -> None:
@@ -183,6 +186,7 @@ def test_compilation_track_keeps_only_its_own_facts() -> None:
         album=Entity(type=EntityType.RELEASE, name="Comp", artist="Jay Burnett", url="https://c"),
         tags=("ballroom",),
         credits="Remixed by Todd Terry",
+        art_id=1,
     )
 
     partial = p.partial(record)
@@ -194,6 +198,7 @@ def test_compilation_track_keeps_only_its_own_facts() -> None:
     assert partial.candidate.labels == []
     assert [r.kind for r in partial.relations] == [RelationKind.COMPILATION]
     assert [(c.role, c.name) for c in partial.credits] == [("remixer", "Todd Terry")]
+    assert partial.artwork == []
 
 
 def test_search_results() -> None:
@@ -355,3 +360,26 @@ def test_stream_url(
 
 def test_album_has_no_stream() -> None:
     assert p.stream_url(EntityKind.ALBUM, 1, [track(1)]) is None
+
+
+@pytest.mark.parametrize(
+    ("minimum", "code"),
+    [(None, 0), (300, 2), (700, 5), (1000, 10), (1500, 0)],
+)
+def test_album_cover_takes_the_smallest_rendition_that_reaches_the_minimum(
+    album: p.Record,
+    minimum: int | None,
+    code: int,
+) -> None:
+    [cover] = p.partial(album, [], minimum).artwork
+
+    assert cover.kind is ArtworkKind.FRONT
+    assert cover.url == f"https://f4.bcbits.com/img/a1852659986_{code}.jpg"
+    assert cover.thumbnail_url == "https://f4.bcbits.com/img/a1852659986_2.jpg"
+    assert (cover.scope, cover.sources[0].url) == (Scope.RELEASE, ALBUM_URL)
+
+
+def test_cover_id_is_padded_to_ten_digits(album: p.Record) -> None:
+    [cover] = p.partial(p._replace(album, art_id=95042811)).artwork
+
+    assert cover.url == "https://f4.bcbits.com/img/a0095042811_0.jpg"

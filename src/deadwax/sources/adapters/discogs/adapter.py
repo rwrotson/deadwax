@@ -6,6 +6,7 @@ import httpx
 from deadwax.core import (
     AdapterError,
     ArtistQuery,
+    ArtworkKind,
     Capability,
     CatalogExpansion,
     EntityKind,
@@ -63,6 +64,7 @@ class DiscogsAdapter(HttpAdapter):
             Capability.CREDITS,
             Capability.TEXTS,
             Capability.RELATIONS,
+            Capability.ARTWORK,
         },
     )
     requires = (Requirement(setting="sources.discogs.token", purpose="search and compilations"),)
@@ -177,6 +179,7 @@ class DiscogsAdapter(HttpAdapter):
             texts=p.notes(artist.profile, "Profile", Scope.ARTIST, url),
             relations=relations,
             links=p.profile_links(artist.urls, LinkTarget.ARTIST, url),
+            artwork=p.images(artist.images, ArtworkKind.ARTIST, Scope.ARTIST, url),
         )
 
     async def find_label(self, query: LabelQuery, context: LookupContext) -> Partial:
@@ -202,6 +205,7 @@ class DiscogsAdapter(HttpAdapter):
             texts=p.notes(label.profile, "Profile", Scope.LABEL, url),
             relations=relations,
             links=p.profile_links(label.urls, LinkTarget.LABEL, url),
+            artwork=p.images(label.images, ArtworkKind.OTHER, Scope.LABEL, url),
         )
 
     async def find(self, query: Query, context: LookupContext) -> Partial:
@@ -318,6 +322,7 @@ class DiscogsAdapter(HttpAdapter):
             texts=texts,
             relations=relations,
             links=p.links(release, master),
+            artwork=p.images(release.images, ArtworkKind.FRONT, Scope.RELEASE, release_url),
         )
 
     async def _versions(

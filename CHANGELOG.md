@@ -12,6 +12,9 @@ All notable changes to this project will be documented in this file.
 - **sources**: request traces record the route each request took and the body of a refusal
 - **sources**: add `http.browser_mask_headless`: headless Patchright and Nodriver pages present the identity of a windowed session of the same profile, or their own without the headless tokens, instead of `HeadlessChrome`
 - **sources**: a request can pass `required_marker` to `HttpClient.request`/`get`, bytes a usable response must contain, overriding the client spec's marker for that one request; a cached page that lacks the request's marker is fetched again
+- **core**: add the `artwork` facet (`Capability.ARTWORK`): `Dossier.artwork` lists `Artwork` images (`kind` `front`, `back`, `artist`, or `other`; `url`; `width` and `height` when known; `thumbnail_url`) from every source that gives one, merged by URL with every source and ordered by kind, scope, and known size
+- **core**: add `Request.artwork_min_size` (`lookup --artwork-min-size`): sources with several renditions pick the smallest that reaches it, and the dossier drops images of a known smaller size
+- **sources**: MusicBrainz gives the release's front and back covers from the Cover Art Archive (no extra request), iTunes and Deezer the album cover, Bandcamp the release cover and the account photo, Spotify the album cover, and Discogs the release, artist, and label images
 - **sources**: Deezer asks its public API first (`api.deezer.com`, keyless, with the honest User-Agent): a Deezer URL or a known link, an ISRC, a barcode, or a plain `"{artist} {title}"` search each read the canonical object by id, and a track answer carries its 30-second preview, filling the declared previews capability
 
 ### Fix

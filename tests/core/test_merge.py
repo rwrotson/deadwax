@@ -10,6 +10,8 @@ from deadwax.core import (
     ArtistIdentity,
     ArtistQuery,
     ArtistType,
+    Artwork,
+    ArtworkKind,
     CandidateLabel,
     Credit,
     Dossier,
@@ -1011,3 +1013,85 @@ def test_label_facts_rank_the_label_scope_first() -> None:
     dossier = merge(LabelQuery(name="Warp"), [label], generated_at=NOW)
 
     assert [t.name for t in dossier.tags] == ["electronic", "ambient"]
+
+
+def image(
+    url: str,
+    source: str,
+    kind: ArtworkKind = ArtworkKind.FRONT,
+    size: int | None = None,
+    scope: Scope = Scope.RELEASE,
+    **fields: object,
+) -> Artwork:
+    return Artwork.model_validate(
+        {
+            "kind": kind,
+            "url": url,
+            "width": size,
+            "height": size,
+            "scope": scope,
+            "sources": provenance(source),
+        }
+        | fields,
+    )
+
+
+def test_artwork_from_every_source_is_kept_and_one_url_merges() -> None:
+    partials = [
+        partial("musicbrainz", candidate(), artwork=[image("https://img/a", "musicbrainz")]),
+        partial(
+            "deezer",
+            candidate(),
+            artwork=[
+                image("https://IMG/a/", "deezer", size=1000, thumbnail_url="https://img/a-250"),
+                image("https://img/b", "deezer", size=500),
+            ],
+        ),
+    ]
+
+    artwork = merge(TRACK, partials, generated_at=NOW).artwork
+
+    assert [(i.url, i.width, i.thumbnail_url) for i in artwork] == [
+        ("https://img/a", 1000, "https://img/a-250"),
+        ("https://img/b", 500, None),
+    ]
+    assert [s.source for s in artwork[0].sources] == ["musicbrainz", "deezer"]
+
+
+def test_merged_artwork_keeps_the_size_of_the_first_source_that_knows_it() -> None:
+    partials = [
+        partial("spotify", candidate(), artwork=[image("https://img/a", "spotify", size=640)]),
+        partial("deezer", candidate(), artwork=[image("https://img/a", "deezer", size=1000)]),
+    ]
+
+    [merged] = merge(TRACK, partials, generated_at=NOW).artwork
+
+    assert (merged.width, merged.height) == (640, 640)
+
+
+def test_artwork_is_ordered_by_kind_scope_and_known_size() -> None:
+    partials = [
+        partial(
+            "discogs",
+            candidate(),
+            artwork=[
+                image("https://img/back", "discogs", ArtworkKind.BACK, 600),
+                image("https://img/unknown", "discogs"),
+                image("https://img/artist", "discogs", ArtworkKind.ARTIST, 600, Scope.ARTIST),
+                image("https://img/small", "discogs", size=300),
+                image("https://img/large", "discogs", size=1200),
+                image("https://img/group", "discogs", size=250, scope=Scope.RELEASE_GROUP),
+            ],
+        ),
+    ]
+
+    artwork = merge(TRACK, partials, generated_at=NOW).artwork
+
+    assert [i.url.removeprefix("https://img/") for i in artwork] == [
+        "large",
+        "small",
+        "unknown",
+        "group",
+        "back",
+        "artist",
+    ]

@@ -5,6 +5,8 @@ from deadwax.core import (
     AdapterError,
     ArtistCandidate,
     ArtistType,
+    Artwork,
+    ArtworkKind,
     CandidateLabel,
     Credit,
     Dossier,
@@ -143,6 +145,22 @@ def untrue_dossier() -> str:
                 sources=SOURCE,
             ),
         ],
+        artwork=[
+            Artwork(
+                kind=ArtworkKind.FRONT,
+                url="https://f4.bcbits.com/img/a1_10.jpg",
+                width=1200,
+                height=1200,
+                scope=Scope.RELEASE,
+                sources=SOURCE,
+            ),
+            Artwork(
+                kind=ArtworkKind.BACK,
+                url="https://f4.bcbits.com/img/a2_0.jpg",
+                scope=Scope.RELEASE,
+                sources=SOURCE,
+            ),
+        ],
     )
     second = Partial(source="discogs", candidate=other)
     error = AdapterError(source="lastfm", kind=ErrorKind.SKIPPED, reason="no API key")
@@ -162,6 +180,7 @@ def test_markdown_sections_and_sources() -> None:
         "## Relations",
         "## Metrics",
         "## Links",
+        "## Artwork",
         "## Errors",
     ):
         assert f"\n{heading}\n" in text
@@ -194,6 +213,8 @@ def test_markdown_sections_and_sources() -> None:
     assert "| lastfm | skipped | no API key |  |" in text
     assert "- listens: 1200 (release_group) — [bandcamp]" in text
     assert "- listeners: 0.5/1 (release) — [bandcamp]" in text
+    assert "- front (release, 1200x1200): https://f4.bcbits.com/img/a1_10.jpg — [bandcamp]" in text
+    assert "- back (release): https://f4.bcbits.com/img/a2_0.jpg — [bandcamp]" in text
     assert "**discogs_master:** 89497" in text
     assert "**ISRC:** GBAAA0700001" in text
     assert "**UPC:** 5055300315829" in text

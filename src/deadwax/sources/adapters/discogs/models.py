@@ -41,6 +41,16 @@ class Format(ApiModel):
     descriptions: list[str] = []
 
 
+class Image(ApiModel):
+    """Image of a release, artist, or label; the API gives its URLs only to a token."""
+
+    type: str = "secondary"
+    uri: str = ""
+    uri150: str | None = None
+    width: int | None = None
+    height: int | None = None
+
+
 class Track(ApiModel):
     """Tracklist entry; headings and index tracks have other types."""
 
@@ -86,6 +96,7 @@ class Release(ApiModel):
     identifiers: list[Identifier] = []
     formats: list[Format] = []
     tracklist: list[Track] = []
+    images: list[Image] = []
 
 
 class Version(ApiModel):
@@ -127,6 +138,7 @@ class Artist(ApiModel):
     members: list[ArtistRef] = []
     groups: list[ArtistRef] = []
     aliases: list[ArtistRef] = []
+    images: list[Image] = []
 
 
 class LabelRef(ApiModel):
@@ -143,6 +155,7 @@ class Label(LabelRef):
     urls: list[str] = []
     parent_label: LabelRef | None = None
     sublabels: list[LabelRef] = []
+    images: list[Image] = []
 
 
 class ArtistRelease(ApiModel):

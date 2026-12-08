@@ -25,7 +25,13 @@ class ItunesAdapter(HttpAdapter):
     group = SourceGroup.CORE
     service = "apple_music"
     capabilities = frozenset(
-        {Capability.IDENTITY, Capability.LINKS, Capability.PREVIEWS, Capability.TAGS},
+        {
+            Capability.IDENTITY,
+            Capability.LINKS,
+            Capability.PREVIEWS,
+            Capability.TAGS,
+            Capability.ARTWORK,
+        },
     )
 
     def resolves(self, query: Query) -> bool:
@@ -48,7 +54,7 @@ class ItunesAdapter(HttpAdapter):
             items = [item for item in await self._get("lookup", id=apple_id) if item.kind]
             if not items:
                 raise NotFoundError(f"no iTunes item {apple_id}")
-            return parse.partial(items[0])
+            return parse.partial(items[0], context.artwork_min_size)
 
         reference = search_key(query, context)
         if reference is None:
@@ -70,4 +76,4 @@ class ItunesAdapter(HttpAdapter):
         )
         if item is None:
             raise NotFoundError("no matching iTunes item")
-        return parse.partial(item)
+        return parse.partial(item, context.artwork_min_size)

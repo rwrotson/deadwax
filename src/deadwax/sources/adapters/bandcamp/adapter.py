@@ -54,6 +54,7 @@ class BandcampAdapter(HttpAdapter):
             Capability.CREDITS,
             Capability.TEXTS,
             Capability.RELATIONS,
+            Capability.ARTWORK,
         },
     )
     profile = Profile.BROWSER
@@ -143,7 +144,7 @@ class BandcampAdapter(HttpAdapter):
             response.url,
             kind,
             searched_id,
-            context.facets,
+            context,
         )
         if partial is None:
             raise NotFoundError("no matching Bandcamp artist or label account", url=response.url)
@@ -163,7 +164,7 @@ class BandcampAdapter(HttpAdapter):
         label_releases = []
         if context.wants(Capability.RELATIONS):
             label_releases = await self._label_releases(record)
-        return p.partial(record, label_releases)
+        return p.partial(record, label_releases, context.artwork_min_size)
 
     async def _find(
         self,

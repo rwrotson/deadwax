@@ -2,7 +2,16 @@ from collections.abc import Callable
 
 import pytest
 
-from deadwax.core import EntityKind, IdKind, RecordKey, RelationKind, Scope, TagKind, TextKind
+from deadwax.core import (
+    ArtworkKind,
+    EntityKind,
+    IdKind,
+    RecordKey,
+    RelationKind,
+    Scope,
+    TagKind,
+    TextKind,
+)
 from deadwax.sources.adapters.discogs import models
 from deadwax.sources.adapters.discogs import parse as p
 
@@ -256,3 +265,25 @@ def test_links_and_appearance(huerco: tuple[models.Master, models.Release]) -> N
     ]
     assert on_master.target.ids[IdKind.DISCOGS_MASTER] == "1016511"
     assert IdKind.DISCOGS_MASTER not in on_release.target.ids
+
+
+def test_images_mark_the_primary_one_and_skip_those_without_a_url(
+    huerco: tuple[models.Master, models.Release],
+) -> None:
+    _, release = huerco
+    url = p.page("release", release.id)
+
+    images = p.images(
+        [*release.images[:2], models.Image(type="primary", uri="")],
+        ArtworkKind.FRONT,
+        Scope.RELEASE,
+        url,
+    )
+
+    assert [(i.kind, i.width, i.height) for i in images] == [
+        (ArtworkKind.FRONT, 600, 600),
+        (ArtworkKind.OTHER, 600, 600),
+    ]
+    assert images[0].url.startswith("https://i.discogs.com/")
+    assert images[0].thumbnail_url is not None
+    assert images[0].sources[0].url == url

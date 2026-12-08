@@ -27,8 +27,9 @@ request = Request(
 | `facets` | Kinds of facts wanted (`Capability`); unset means all of them |
 | `tags_per_source` | At most this many tags from each source, in merge order; unset means no cap |
 | `relations` | Relation kinds wanted, each with an optional target type and a cap per source; unset means every kind without a cap, an empty tuple means none |
+| `artwork_min_size` | Smallest width and height of an image, in pixels; needs the `artwork` facet; unset means no minimum |
 
-Facets are the adapter capabilities: `identity`, `links`, `previews`, `tags`, `credits`, `texts`, `relations`, `metrics`. For artists and labels, texts include biographies and profiles, tags include genres, and links can point to service pages. Artist metrics include Last.fm listener and scrobble counts. Artist relations include members, labels, similar artists, aliases, and main releases (`release`). Label relations include aliases, parent labels, sublabels, and catalogue releases (`label_release`). The `credits` and `previews` facets apply to tracks and albums. Previews are links with a `preview_url` (iTunes, Spotify, Deezer, Bandcamp). Bandcamp's preview is a signed stream URL that expires about a day after the page was fetched. On the command line, `--facets tags,previews` sets `Request.facets`.
+Facets are the adapter capabilities: `identity`, `links`, `previews`, `tags`, `credits`, `texts`, `relations`, `metrics`, `artwork`. For artists and labels, texts include biographies and profiles, tags include genres, and links can point to service pages. Artist metrics include Last.fm listener and scrobble counts. Artist relations include members, labels, similar artists, aliases, and main releases (`release`). Label relations include aliases, parent labels, sublabels, and catalogue releases (`label_release`). The `credits` and `previews` facets apply to tracks and albums. Previews are links with a `preview_url` (iTunes, Spotify, Deezer, Bandcamp). Bandcamp's preview is a signed stream URL that expires about a day after the page was fetched. Artwork is cover images (MusicBrainz through the Cover Art Archive, iTunes, Deezer, Bandcamp, Spotify, Discogs) and photos of artists and labels (Discogs, Bandcamp). On the command line, `--facets tags,previews` sets `Request.facets` and `--artwork-min-size 1000` sets `Request.artwork_min_size`.
 
 ### Which sources run
 
@@ -41,6 +42,8 @@ The configuration (`default_sources`, `include`, `exclude`) decides which source
 ### What the dossier keeps
 
 After the merge the dossier is trimmed to the request. `identity`, `errors`, and `query` are always kept. A facet that was not requested leaves its list empty. With `previews` but not `links`, only links that have a `preview_url` stay. Relations not listed in `relations` are dropped; a listed kind keeps at most `per_source` relations per source, target type, and kind, in merge order. A relation confirmed by several sources counts against the cap of its first source. Links that several sources give are merged by URL; a `preview_url` from any of them is kept.
+
+With `artwork_min_size`, each source that offers several renditions of an image (the Cover Art Archive, iTunes, Deezer, Bandcamp, Spotify) picks the smallest that reaches the minimum. When none reaches it, it gives its original upload when it has one (Cover Art Archive, Bandcamp), whose size is unknown, else its largest rendition. The trimmed dossier then drops every image with a known width or height below the minimum; an image of unknown size is kept, and comes after the sized ones in its group (see [Output](output.md#artwork)).
 
 ### ISRC
 

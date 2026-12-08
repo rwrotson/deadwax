@@ -135,6 +135,28 @@ def test_without_facets_option_every_facet_is_requested(fake: FakeLookup) -> Non
     assert fake.requests[0].facets is None
 
 
+def test_artwork_min_size_option_reaches_the_request(fake: FakeLookup) -> None:
+    result = runner.invoke(
+        app,
+        ["--album", "Radiohead - OK Computer", "--facets", "artwork", "--artwork-min-size", "600"],
+    )
+
+    assert result.exit_code == 0, result.output
+    [request] = fake.requests
+    assert request.artwork_min_size == 600
+
+
+def test_artwork_min_size_without_the_artwork_facet_is_a_usage_error(fake: FakeLookup) -> None:
+    result = runner.invoke(
+        app,
+        ["--album", "Radiohead - OK Computer", "--facets", "tags", "--artwork-min-size", "600"],
+    )
+
+    assert result.exit_code == EXIT_USAGE
+    assert "--artwork-min-size needs the artwork facet" in result.stderr
+    assert not fake.calls
+
+
 def test_unknown_facet_is_a_usage_error(fake: FakeLookup) -> None:
     result = runner.invoke(app, ["--track", "Radiohead - Reckoner", "--facets", "tags,lyrics"])
 

@@ -7,8 +7,16 @@ class ApiModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
 
-class Named(ApiModel):
-    """Artist, genre, or album reference."""
+class Covers(ApiModel):
+    """Cover renditions of an album: 250, 500, and 1000 pixels square."""
+
+    cover_medium: str | None = None
+    cover_big: str | None = None
+    cover_xl: str | None = None
+
+
+class Named(Covers):
+    """Artist, genre, or album reference; an album reference may carry its covers."""
 
     id: int | None = None
     name: str | None = None
@@ -35,7 +43,7 @@ class Track(ApiModel):
     album: Named | None = None
 
 
-class Album(ApiModel):
+class Album(Covers):
     """Album from an API answer or a page's embedded state."""
 
     id: int

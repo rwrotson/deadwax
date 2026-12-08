@@ -258,6 +258,17 @@ def lookup_command(  # noqa: PLR0913 -- one parameter per command-line option
             ),
         ),
     ] = None,
+    artwork_min_size: Annotated[
+        int | None,
+        typer.Option(
+            "--artwork-min-size",
+            min=1,
+            help=(
+                "Smallest artwork width and height in pixels; "
+                "images of a known smaller size are left out."
+            ),
+        ),
+    ] = None,
     isrc: Annotated[
         str | None,
         typer.Option("--isrc", help="ISRC of the queried track, which sources use to find it."),
@@ -312,7 +323,14 @@ def lookup_command(  # noqa: PLR0913 -- one parameter per command-line option
         kind = kinds[0] if kinds else None
         try:
             parsed = parse_query(query, kind, isrc=isrc)
-            request = Request(query=parsed, facets=_facets(facets))
+            wanted = _facets(facets)
+            if (
+                artwork_min_size is not None
+                and wanted is not None
+                and Capability.ARTWORK not in wanted
+            ):
+                raise InvalidQueryError("--artwork-min-size needs the artwork facet")
+            request = Request(query=parsed, facets=wanted, artwork_min_size=artwork_min_size)
             journal.event(TraceEvent.QUERY_PARSED, query=parsed.model_dump(mode="json"))
             dossier: Dossier = asyncio.run(
                 lookup(

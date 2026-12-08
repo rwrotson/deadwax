@@ -2,7 +2,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 
 from deadwax.core.adapter import Capability
-from deadwax.core.models import Attributed, Dossier, EntityType, Relation, RelationKind
+from deadwax.core.models import Artwork, Attributed, Dossier, EntityType, Relation, RelationKind
 from deadwax.core.request import RelationLimit, Request
 
 
@@ -35,10 +35,16 @@ def _relations(relations: Sequence[Relation], limits: tuple[RelationLimit, ...])
     return kept
 
 
+def _large_enough(image: Artwork, minimum: int) -> bool:
+    """Whether no known side of the image is below the minimum."""
+    return all(side is None or side >= minimum for side in (image.width, image.height))
+
+
 def trim(dossier: Dossier, request: Request) -> Dossier:
     """Keep only the facts a request asked for, within its caps.
 
-    A fact found by several sources counts against the cap of its first source.
+    A fact found by several sources counts against the cap of its first source. An image
+    with a known side below `artwork_min_size` is dropped; one of unknown size is kept.
     """
     tags = dossier.tags if request.wants(Capability.TAGS) else []
     if request.tags_per_source is not None:
@@ -53,6 +59,10 @@ def trim(dossier: Dossier, request: Request) -> Dossier:
         wants_previews = request.wants(Capability.PREVIEWS)
         links = [link for link in links if wants_previews and link.preview_url is not None]
 
+    artwork = dossier.artwork if request.wants(Capability.ARTWORK) else []
+    if (minimum := request.artwork_min_size) is not None:
+        artwork = [image for image in artwork if _large_enough(image, minimum)]
+
     texts = request.wants(Capability.TEXTS)
     return dossier.model_copy(
         update={
@@ -63,5 +73,6 @@ def trim(dossier: Dossier, request: Request) -> Dossier:
             "relations": relations,
             "metrics": dossier.metrics if request.wants(Capability.METRICS) else [],
             "links": links,
+            "artwork": artwork,
         },
     )

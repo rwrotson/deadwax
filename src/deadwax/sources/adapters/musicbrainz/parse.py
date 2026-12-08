@@ -6,6 +6,8 @@ from deadwax.core import (
     AdapterError,
     ArtistCandidate,
     ArtistType,
+    Artwork,
+    ArtworkKind,
     CandidateLabel,
     CatalogExpansion,
     Credit,
@@ -34,6 +36,7 @@ from deadwax.core import (
     classify_marker,
     compare,
     compare_names,
+    fitting_size,
     normalize_text,
     parse_title,
 )
@@ -42,6 +45,10 @@ from deadwax.sources.services import link_target, recognize, service_for_url
 
 SOURCE = "musicbrainz"
 SITE = "https://musicbrainz.org"
+COVER_ART_ARCHIVE = "https://coverartarchive.org"
+
+# Thumbnail sizes the Cover Art Archive renders, in pixels on the longer side.
+COVER_SIZES = (250, 500, 1200)
 
 # Comments that mark a recording as an excerpt of a DJ mix, which is never the record itself.
 _MIX_EXCERPT = re.compile(r"\bpart of\b|\bDJ[\s\-\u2010]?mix\b", re.IGNORECASE)
@@ -424,6 +431,32 @@ def appearances(
         )
 
     return result
+
+
+def artwork(release: models.Release, min_size: int | None) -> list[Artwork]:
+    """Front and back covers the Cover Art Archive holds for the release.
+
+    The image is the original upload, or the smallest thumbnail that reaches `min_size`.
+    """
+    archive = release.cover_art_archive
+    if archive.darkened:
+        return []
+    size = fitting_size(COVER_SIZES, min_size)
+    suffix = "" if size is None else f"-{size}"
+    base = f"{COVER_ART_ARCHIVE}/release/{release.id}"
+    sources = [Provenance(source=SOURCE, url=page("release", release.id))]
+    sides = ((ArtworkKind.FRONT, "front", archive.front), (ArtworkKind.BACK, "back", archive.back))
+    return [
+        Artwork(
+            kind=kind,
+            url=f"{base}/{side}{suffix}",
+            thumbnail_url=f"{base}/{side}-{COVER_SIZES[0]}",
+            scope=Scope.RELEASE,
+            sources=sources,
+        )
+        for kind, side, present in sides
+        if present
+    ]
 
 
 def links(relations: Iterable[models.Relation], default: LinkTarget, url: str) -> list[Link]:

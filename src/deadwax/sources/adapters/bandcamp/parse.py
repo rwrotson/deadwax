@@ -10,6 +10,8 @@ from pydantic import ValidationError
 
 from deadwax.core import (
     ArtistCandidate,
+    Artwork,
+    ArtworkKind,
     CandidateLabel,
     Capability,
     Credit,
@@ -20,6 +22,7 @@ from deadwax.core import (
     LabelCandidate,
     Link,
     LinkTarget,
+    LookupContext,
     NameKey,
     Partial,
     Provenance,
@@ -36,6 +39,7 @@ from deadwax.core import (
     artist_similarity,
     compare,
     compare_names,
+    fitting_size,
     normalize_artist,
 )
 from deadwax.sources._html import (
@@ -57,6 +61,13 @@ SOURCE = "bandcamp"
 LABEL_RELEASES_LIMIT = 12
 STREAM_ENCODING = "mp3-128"
 STREAM_HOST = ".bcbits.com"
+
+IMAGE_HOST = "https://f4.bcbits.com/img/"
+
+# Size codes of the renditions of an image by the square they fit in; code 0 is the original.
+IMAGE_SIZES = {350: 2, 700: 5, 1200: 10}
+
+_PHOTO = re.compile(r"^https://f\d+\.bcbits\.com/img/(\d+)_\d+\.\w+$")
 
 # Artist similarity from which a track's and its album's artists count as the same.
 SAME_ARTIST = 0.85
@@ -131,6 +142,7 @@ class Record:
     recommendations: tuple[Relation, ...] = ()
     tracks: tuple[models.TrackInfo, ...] = ()
     stream: str | None = None
+    art_id: int | None = None
 
 
 def page_url(url: str) -> str:
@@ -175,6 +187,25 @@ def _keywords(value: object) -> tuple[str, ...]:
     if isinstance(value, list):
         return tuple(k.strip() for k in value if isinstance(k, str) and k.strip())
     return ()
+
+
+def image(
+    image_id: str,
+    kind: ArtworkKind,
+    scope: Scope,
+    sources: list[Provenance],
+    min_size: int | None,
+) -> Artwork:
+    """Image at the smallest rendition that reaches `min_size`, else the original upload."""
+    size = fitting_size(IMAGE_SIZES, min_size)
+    code = 0 if size is None else IMAGE_SIZES[size]
+    return Artwork(
+        kind=kind,
+        url=f"{IMAGE_HOST}{image_id}_{code}.jpg",
+        thumbnail_url=f"{IMAGE_HOST}{image_id}_{IMAGE_SIZES[350]}.jpg",
+        scope=scope,
+        sources=sources,
+    )
 
 
 def _tralbum(document: Document) -> models.Tralbum | None:
@@ -338,6 +369,7 @@ def page_record(page: Page) -> Record | None:
         recommendations=tuple(page.recommendations),
         tracks=tracks,
         stream=stream_url(kind, item_id, tracks),
+        art_id=tralbum.art_id if tralbum is not None else None,
     )
 
 
@@ -358,13 +390,19 @@ def details_record(details: models.MobileDetails) -> Record:
         seller=details.band.name,
         seller_url=f"{urlsplit(url).scheme}://{urlsplit(url).netloc}" if url else None,
         tags=tuple(tag.name for tag in details.tags if not tag.isloc),
+        art_id=details.art_id,
     )
 
 
 def with_details(record: Record, details: models.MobileDetails) -> Record:
     """Add the label, and tags without locations, that only the mobile API gives."""
     tags = tuple(tag.name for tag in details.tags if not tag.isloc) or record.tags
-    return _replace(record, label=details.label or record.label, tags=tags)
+    return _replace(
+        record,
+        label=details.label or record.label,
+        tags=tags,
+        art_id=record.art_id or details.art_id,
+    )
 
 
 def _replace(record: Record, **changes: Any) -> Record:  # noqa: ANN401 -- dataclass fields
@@ -408,8 +446,8 @@ def on_compilation(record: Record) -> bool:
 def own_facts(record: Record) -> Record:
     """Drop what a compilation's track page says about the compilation rather than the track.
 
-    Tags, recommendations, fan texts, date, label, and seller of such a page describe the
-    compilation; the track keeps its identity, links, own credits, and notes.
+    Tags, recommendations, fan texts, date, label, seller, and cover of such a page describe
+    the compilation; the track keeps its identity, links, own credits, and notes.
     """
     if not on_compilation(record):
         return record
@@ -422,11 +460,16 @@ def own_facts(record: Record) -> Record:
         label=None,
         seller=None,
         seller_url=None,
+        art_id=None,
     )
 
 
-def partial(record: Record, label_releases: Sequence[Relation] = ()) -> Partial:
-    """Describe the release or track with its tags, texts, credits, relations, and links."""
+def partial(
+    record: Record,
+    label_releases: Sequence[Relation] = (),
+    min_size: int | None = None,
+) -> Partial:
+    """Describe the release or track with its tags, texts, credits, relations, links, and cover."""
     record = own_facts(record)
     sources = [Provenance(source=SOURCE, url=record.url)]
     scope = Scope.RECORDING if record.kind is EntityKind.TRACK else Scope.RELEASE
@@ -497,6 +540,11 @@ def partial(record: Record, label_releases: Sequence[Relation] = ()) -> Partial:
         texts=texts,
         relations=relations,
         links=links,
+        artwork=[
+            image(f"a{record.art_id:010d}", ArtworkKind.FRONT, Scope.RELEASE, sources, min_size),
+        ]
+        if record.art_id is not None
+        else [],
     )
 
 
@@ -588,7 +636,7 @@ def account_page(
     url: str,
     expected: EntityKind | None,
     searched_id: int | None,
-    facets: frozenset[Capability] | None,
+    context: LookupContext,
 ) -> Partial | None:
     """Read a verified account and the requested facts from its music page."""
     document = parse_html(content)
@@ -619,7 +667,7 @@ def account_page(
     target = LinkTarget.LABEL if account.is_label else LinkTarget.ARTIST
     sources = [Provenance(source=SOURCE, url=url)]
     texts = []
-    if facets is None or Capability.TEXTS in facets:
+    if context.wants(Capability.TEXTS):
         body = prose(document.css_first("#bio-container .signed-out-artists-bio-text"))
         if body:
             texts.append(
@@ -632,17 +680,23 @@ def account_page(
                 ),
             )
     relations = []
-    if facets is None or Capability.RELATIONS in facets:
+    if context.wants(Capability.RELATIONS):
         relations = _account_releases(document, url, name, scope, sources)
     links = []
-    if facets is None or Capability.LINKS in facets:
+    if context.wants(Capability.LINKS):
         links.append(Link(service=SOURCE, url=root, target=target, sources=sources))
+    artwork: list[Artwork] = []
+    photo = _PHOTO.match(attribute(document.css_first("img.band-photo"), "src") or "")
+    if photo is not None and context.wants(Capability.ARTWORK):
+        shows = ArtworkKind.OTHER if account.is_label else ArtworkKind.ARTIST
+        artwork.append(image(photo.group(1), shows, scope, sources, context.artwork_min_size))
     return Partial(
         source=SOURCE,
         candidate=candidate,
         texts=texts,
         relations=relations,
         links=links,
+        artwork=artwork,
     )
 
 

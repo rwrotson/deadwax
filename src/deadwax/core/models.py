@@ -159,6 +159,18 @@ class LinkTarget(StrEnum):
     OTHER = "other"
 
 
+class ArtworkKind(StrEnum):
+    """What an image shows."""
+
+    FRONT = "front"
+    BACK = "back"
+
+    # Photo or picture of an artist.
+    ARTIST = "artist"
+
+    OTHER = "other"
+
+
 class ArtistType(StrEnum):
     """What kind of performer an artist is."""
 
@@ -435,6 +447,16 @@ class Link(Attributed):
     preview_url: str | None = None
 
 
+class Artwork(Fact):
+    """Image of the record, such as its front cover, or of an artist or label."""
+
+    kind: ArtworkKind
+    url: str = Field(description="Image at the largest size the source offers")
+    width: int | None = Field(default=None, gt=0, description="Width in pixels, when known")
+    height: int | None = Field(default=None, gt=0, description="Height in pixels, when known")
+    thumbnail_url: str | None = Field(default=None, description="Smaller rendition of the image")
+
+
 class ReviewLink(Attributed):
     """Page containing a review of the record."""
 
@@ -572,6 +594,7 @@ class Facts(_Model):
     metrics: list[Metric] = []
     links: list[Link] = []
     review_links: list[ReviewLink] = []
+    artwork: list[Artwork] = []
 
 
 class Partial(Facts):

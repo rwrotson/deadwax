@@ -43,6 +43,11 @@ def number(value: float, *, grouped: bool = False) -> str:
     return f"{int(value):,}" if grouped else str(int(value))
 
 
+def image_size(width: int | None, height: int | None) -> str:
+    """Pixel size of an image, such as '1000x1000', or empty when a side is unknown."""
+    return f"{width}x{height}" if width is not None and height is not None else ""
+
+
 def rating(value: Rating | None) -> str:
     """Write a score as printed by its source, or as value and scale."""
     if value is None:

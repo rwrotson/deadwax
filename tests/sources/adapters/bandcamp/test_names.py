@@ -7,7 +7,15 @@ import pytest
 
 from deadwax import EntityKind, ErrorKind, IdKind, LinkTarget, LookupConfig, RelationKind, lookup
 from deadwax.cli.markdown import to_markdown
-from deadwax.core import ArtistIdentity, Capability, LabelIdentity, Query, Request, UnresolvedQuery
+from deadwax.core import (
+    ArtistIdentity,
+    ArtworkKind,
+    Capability,
+    LabelIdentity,
+    Query,
+    Request,
+    UnresolvedQuery,
+)
 from deadwax.sources import parse_query
 
 ROOT = "https://band.bandcamp.com/"
@@ -86,9 +94,13 @@ async def test_account_routes(
     )
     assert all(
         source.source == "bandcamp" and source.url == f"{url}/music"
-        for fact in [*dossier.links, *dossier.relations, *dossier.texts]
+        for fact in [*dossier.links, *dossier.relations, *dossier.texts, *dossier.artwork]
         for source in fact.sources
     )
+    [photo] = dossier.artwork
+    assert photo.kind is (ArtworkKind.OTHER if is_label else ArtworkKind.ARTIST)
+    assert photo.url.startswith("https://f4.bcbits.com/img/")
+    assert photo.url.endswith("_0.jpg")
     if name in {"Hyperdub", "Burial"}:
         assert dossier.texts[0].title == "Profile"
     assert any(request.startswith("POST ") for request in seen) is (kind is not None)
@@ -210,6 +222,7 @@ async def test_catalog_cap_and_facets_with_root_fallback(config: LookupConfig) -
         account_html(is_label=False)
         + grid
         + '<div id="bio-container"><div class="signed-out-artists-bio-text">Bio</div></div>'
+        + '<img class="band-photo" src="https://f4.bcbits.com/img/0012345678_21.jpg">'
     )
     seen = []
 
@@ -234,3 +247,4 @@ async def test_catalog_cap_and_facets_with_root_fallback(config: LookupConfig) -
     assert len(dossier.relations) == len(expected)
     assert not dossier.texts
     assert not dossier.links
+    assert not dossier.artwork

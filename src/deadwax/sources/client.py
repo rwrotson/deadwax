@@ -174,6 +174,7 @@ class Deadwax:
             exclude=frozenset(exclude),
             concurrency=self._config.concurrency,
             facets=request.facets,
+            artwork_min_size=request.artwork_min_size,
         )
 
         try:

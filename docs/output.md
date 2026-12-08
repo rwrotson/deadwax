@@ -49,6 +49,7 @@ An episode genre tag has `context_url` set to the episode URL. It describes the 
 | `metrics` | `kind` (`listens`, `listeners`, `likes`, `reposts`, `popularity`, `user_score`, `rating_votes`), `value`, `scale` (highest possible value, when bounded) |
 | `links` | `service`, `url`, `target` (`track`, `album`, `artist`, `label`, `other`), `preview_url` |
 | `review_links` | `publication`, `url`, `sources`; review pages passed to later press lookups |
+| `artwork` | `kind` (`front`, `back`, `artist`, `other`), `url`, `width` and `height` in pixels when known, `thumbnail_url` |
 
 A `broadcast` text is a radio host's note on a play, with the host as `author` and the station and program as `publication`. Metrics are counts or scores one source reports, such as Spotify's `popularity` on a scale of 100; they are never combined across sources. A `label` text is also what the uploader of a SoundCloud upload wrote about it, with the uploader as `author`.
 
@@ -90,6 +91,12 @@ including their original ranks after request limits are applied. Last.fm's displ
 rounds the match score to two decimal places.
 
 Sample relations can carry `recording_offset` and `target_offset` in seconds, plus an `element` label. An absent value is left empty.
+
+### Artwork
+
+`artwork` lists cover images, and photos or other images of artists and labels, from every source that gives one, so a consumer can offer several to choose from. `url` is a publicly fetchable image at the largest size the source offers, or at the size `artwork_min_size` asked for ([Requests](requests.md)); `thumbnail_url` is a smaller rendition. The Cover Art Archive URL redirects to the Internet Archive. `width` and `height` are set only when the source states them (Deezer, Spotify, Discogs); a URL that names a rendition (Cover Art Archive, iTunes, Bandcamp) does not tell the image's real size. Images with the same URL merge into one with every source, keeping the first known size and thumbnail; the same cover from different sources stays separate, as each source serves its own file.
+
+Images are ordered by `kind` (`front`, `back`, `artist`, `other`), then by scope as other facts are, then images with a known size before those without, largest area first, then in source order: the source that read the query URL, MusicBrainz, then the enrichment sources in registry order (Spotify, iTunes, Deezer, Discogs, Bandcamp).
 
 Genius song lyrics appear as a full `lyrics` text with `work` scope when the page contains them. JSON, Markdown, and terminal output retain the complete text.
 

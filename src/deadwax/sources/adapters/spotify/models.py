@@ -41,6 +41,14 @@ class Copyright(ApiModel):
     type: str | None = None
 
 
+class Image(ApiModel):
+    """One rendition of a cover."""
+
+    url: str
+    width: int | None = None
+    height: int | None = None
+
+
 class AlbumRef(ApiModel):
     """Album as a track or a search lists it."""
 
@@ -51,6 +59,7 @@ class AlbumRef(ApiModel):
     release_date: str | None = None
     artists: list[Artist] = []
     external_urls: ExternalUrls = ExternalUrls()
+    images: list[Image] = []
 
 
 class Album(AlbumRef):
