@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from importlib.metadata import version
@@ -15,6 +16,7 @@ from deadwax import (
     ConfigurationError,
     Dossier,
     EntityKind,
+    InvalidHintError,
     InvalidQueryError,
     PerSourceSettings,
     Request,
@@ -42,6 +44,30 @@ EXIT_NOTHING_MATCHED = 3
 
 # Root options handled by the group itself; anything else starts a lookup.
 _ROOT_OPTIONS = frozenset({"--help", "-h", "--version"})
+
+# Help section of the options that hint which record is meant.
+HINTS_PANEL = "Hints, which rank the matches"
+
+# Option of each hint, by the query field it fills.
+_HINT_OPTIONS = {
+    "year": "--year",
+    "label": "--label-name",
+    "catalog_number": "--catno",
+    "barcode": "--barcode",
+    "release_type": "--release-type",
+    "country": "--country",
+    "format": "--medium",
+    "album": "--on-album",
+    "duration": "--duration",
+    "release": "--release",
+}
+
+# Length as 'SS', 'M:SS', or 'H:MM:SS', with optional fractions of a second.
+_DURATION = re.compile(
+    r"(?:(?:(?P<hours>\d+):(?=[0-5]\d:))?(?P<minutes>\d+):(?=[0-5]\d(?:\.|$)))?"
+    r"(?P<seconds>\d+(?:\.\d+)?)",
+    re.ASCII,
+)
 
 # Key of the command-line arguments, as typed, in the shared click context metadata.
 _ARGV_KEY = "deadwax.argv"
@@ -89,7 +115,8 @@ app = typer.Typer(
     cls=_LookupByDefault,
     help="Collect what open sources know about a track, album, artist, or label.\n\n"
     'Usage: deadwax --track "Artist - Title", deadwax --artist "Name", deadwax URL, '
-    "or deadwax sources.",
+    "or deadwax sources.\n\n"
+    "deadwax lookup --help lists the options of a lookup, hints included.",
     add_completion=False,
     no_args_is_help=True,
 )
@@ -172,6 +199,17 @@ def _facets(value: str | None) -> frozenset[Capability] | None:
 
 def _names(value: str | None) -> list[str] | None:
     return [name.strip() for name in value.split(",") if name.strip()] if value else None
+
+
+def _seconds(value: str | None) -> float | None:
+    """Read a length in seconds, M:SS, or H:MM:SS; blank text is no length."""
+    if value is None or not value.strip():
+        return None
+    match = _DURATION.fullmatch(value.strip())
+    if match is None:
+        raise InvalidHintError("duration", "should be seconds, M:SS, or H:MM:SS")
+    hours, minutes = int(match["hours"] or 0), int(match["minutes"] or 0)
+    return hours * 3600 + minutes * 60 + float(match["seconds"])
 
 
 def _html_transports(value: str) -> tuple[str, ...]:
@@ -273,6 +311,90 @@ def lookup_command(  # noqa: PLR0913 -- one parameter per command-line option
         str | None,
         typer.Option("--isrc", help="ISRC of the queried track, which sources use to find it."),
     ] = None,
+    year: Annotated[
+        str | None,
+        typer.Option(
+            "--year",
+            metavar="YEAR",
+            help="Year of release; albums and tracks.",
+            rich_help_panel=HINTS_PANEL,
+        ),
+    ] = None,
+    label_name: Annotated[
+        str | None,
+        typer.Option(
+            "--label-name",
+            metavar="NAME",
+            help="Label of the release; albums and tracks.",
+            rich_help_panel=HINTS_PANEL,
+        ),
+    ] = None,
+    catno: Annotated[
+        str | None,
+        typer.Option(
+            "--catno", metavar="NUMBER", help="Catalog number; albums.", rich_help_panel=HINTS_PANEL
+        ),
+    ] = None,
+    barcode: Annotated[
+        str | None,
+        typer.Option(
+            "--barcode", metavar="CODE", help="UPC or EAN; albums.", rich_help_panel=HINTS_PANEL
+        ),
+    ] = None,
+    release_type: Annotated[
+        str | None,
+        typer.Option(
+            "--release-type",
+            metavar="TYPE",
+            help="album, ep, single, or compilation; albums.",
+            rich_help_panel=HINTS_PANEL,
+        ),
+    ] = None,
+    country: Annotated[
+        str | None,
+        typer.Option(
+            "--country",
+            metavar="COUNTRY",
+            help="Country of release, a name or ISO code; albums.",
+            rich_help_panel=HINTS_PANEL,
+        ),
+    ] = None,
+    medium: Annotated[
+        str | None,
+        typer.Option(
+            "--medium",
+            metavar="FORMAT",
+            help="Medium of the release, such as Vinyl; albums.",
+            rich_help_panel=HINTS_PANEL,
+        ),
+    ] = None,
+    on_album: Annotated[
+        str | None,
+        typer.Option(
+            "--on-album",
+            metavar="TITLE",
+            help="Release that contains the track; tracks.",
+            rich_help_panel=HINTS_PANEL,
+        ),
+    ] = None,
+    duration: Annotated[
+        str | None,
+        typer.Option(
+            "--duration",
+            metavar="TIME",
+            help="Length in seconds, M:SS, or H:MM:SS; tracks.",
+            rich_help_panel=HINTS_PANEL,
+        ),
+    ] = None,
+    release: Annotated[
+        str | None,
+        typer.Option(
+            "--release",
+            metavar="TITLE",
+            help="Title of a release by the artist; artists.",
+            rich_help_panel=HINTS_PANEL,
+        ),
+    ] = None,
     output: FormatOption = OutputFormat.PRETTY,
     no_cache: Annotated[bool, typer.Option("--no-cache", help="Bypass the cache.")] = False,
     timeout: Annotated[
@@ -322,7 +444,19 @@ def lookup_command(  # noqa: PLR0913 -- one parameter per command-line option
             raise _usage_error("--track, --album, --artist, and --label are mutually exclusive")
         kind = kinds[0] if kinds else None
         try:
-            parsed = parse_query(query, kind, isrc=isrc)
+            hints = {
+                "year": year,
+                "label": label_name,
+                "catalog_number": catno,
+                "barcode": barcode,
+                "release_type": release_type.lower() if release_type else None,
+                "country": country,
+                "format": medium,
+                "album": on_album,
+                "duration": _seconds(duration),
+                "release": release,
+            }
+            parsed = parse_query(query, kind, isrc=isrc, hints=hints)
             wanted = _facets(facets)
             if (
                 artwork_min_size is not None
@@ -340,6 +474,8 @@ def lookup_command(  # noqa: PLR0913 -- one parameter per command-line option
                     exclude=_names(exclude) or (),
                 ),
             )
+        except InvalidHintError as error:
+            raise _usage_error(f"{_HINT_OPTIONS[error.hint]} {error.reason}") from error
         except (InvalidQueryError, ConfigurationError) as error:
             raise _usage_error(str(error)) from error
 

@@ -36,6 +36,14 @@ deadwax runs                                             # journaled runs; deadw
 
 A text query must state `--track`, `--album`, `--artist`, or `--label`; a track or album is written `Artist - Title`, an artist or label by its name; a URL implies its kind. Artists and labels are looked up by the sources that support them (`deadwax sources` lists each source's kinds); a query of a kind no selected source supports ends with an `unsupported` error and exit code 3. Options: `--sources` and `--exclude` (comma-separated names), `--facets` (kinds of facts), `--isrc CODE` (the track's ISRC), `--format pretty|json|markdown`, `--no-cache`, `--timeout SECONDS` per source, `--config PATH` (TOML), `--verbose` or `--debug` for diagnostic stderr logs. Normal runs print the dossier and its error summary without logs. Settings come from flags, `DEADWAX_*` variables, `.env`, and a TOML file, in that order of precedence; see [Configuration](configuration.md).
 
+Hints tell same-named records and artists apart without excluding any match: `--year` and `--label-name` for an album or track; `--catno`, `--barcode`, `--release-type album|ep|single|compilation`, `--country`, and `--medium` (such as `Vinyl`) for an album; `--on-album` and `--duration` (seconds, `M:SS`, or `H:MM:SS`) for a track; `--release` (a release of theirs) for an artist. A URL that does not show its kind needs the kind option as well. See [Hints](requests.md#hints).
+
+```bash
+deadwax --album "Autechre - Amber" --year 1994 --label-name Warp
+deadwax --track "Burial - Archangel" --on-album Untrue --duration 3:58
+deadwax --artist "Burial" --release Untrue
+```
+
 [Sources](sources.md) describes what each source contributes and needs; [Output](output.md) describes the dossier and its errors.
 
 | Exit code | Meaning |

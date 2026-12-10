@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from deadwax import (
+    AlbumQuery,
     ArtistQuery,
     Capability,
     ConfigurationError,
@@ -744,3 +745,116 @@ def test_artist_and_label_flags_name_the_query_kind(
     assert result.exit_code == 0, result.output
     [(query, *_)] = fake.calls
     assert query == expected
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        (
+            ["--album", "a - b", "--year", "1994", "--label-name", " Warp ", "--catno", "W 1",
+             "--barcode", "0123", "--release-type", "EP", "--country", "UK", "--medium", "Vinyl"],
+            {"year": 1994, "label": "Warp", "catalog_number": "W 1", "barcode": "0123",
+             "release_type": "ep", "country": "UK", "format": "Vinyl"},
+        ),
+        (
+            ["--track", "a - b", "--on-album", "Record", "--year", "1994", "--label-name", "Warp",
+             "--duration", "3:58"],
+            {"album": "Record", "year": 1994, "label": "Warp", "duration": 238.0},
+        ),
+        (["--artist", "a", "--release", "Record"], {"release": "Record"}),
+        (
+            ["https://www.deezer.com/album/1", "--year", "1994"],
+            {"year": 1994, "url": "https://www.deezer.com/album/1"},
+        ),
+        (
+            ["--album", "https://burial.bandcamp.com/x", "--year", "1994"],
+            {"year": 1994, "kind": "album"},
+        ),
+    ],
+)  # fmt: skip
+def test_hint_options_reach_the_query(
+    fake: FakeLookup,
+    arguments: list[str],
+    expected: dict[str, object],
+) -> None:
+    result = runner.invoke(app, arguments)
+
+    assert result.exit_code == 0, result.output
+    sent = fake.requests[0].query.model_dump(mode="json")
+    assert sent | expected == sent
+
+
+def test_blank_hint_options_are_absent(fake: FakeLookup) -> None:
+    blank = [option for name in app_module._HINT_OPTIONS.values() for option in (name, " ")]
+
+    result = runner.invoke(app, ["--track", "a - b", *blank])
+
+    assert result.exit_code == 0, result.output
+    assert fake.requests[0].query == TrackQuery(artist="a", title="b")
+
+
+@pytest.mark.parametrize(
+    ("text", "seconds"),
+    [("238", 238), ("238.5", 238.5), ("3:58", 238), ("0:58.5", 58.5), ("75:00", 4500),
+     ("1:02:03", 3723)],
+)  # fmt: skip
+def test_duration_forms(fake: FakeLookup, text: str, seconds: float) -> None:
+    result = runner.invoke(app, ["--track", "a - b", "--duration", text])
+
+    assert result.exit_code == 0, result.output
+    query = fake.requests[0].query
+    assert isinstance(query, TrackQuery)
+    assert query.duration == seconds
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["--artist", "a", "--year", "1994"],
+         "--year fits a query of kind track or album, not artist"),
+        (["--track", "a - b", "--barcode", "1"], "--barcode fits a query of kind album, not track"),
+        (["--album", "a - b", "--on-album", "c"], "--on-album fits a query of kind track"),
+        (["--label", "a", "--release", "c"], "--release fits a query of kind artist, not label"),
+        (["https://burial.bandcamp.com/x", "--medium", "CD"],
+         "--medium needs the kind of the record stated: album"),
+        (["--album", "a - b", "--year", "94"], "--year should be greater than or equal to 1000"),
+        (["--album", "a - b", "--year", "soon"], "--year should be a valid integer"),
+        (["--album", "a - b", "--release-type", "tape"],
+         "--release-type should be 'album', 'ep', 'single' or 'compilation'"),
+        (["--track", "a - b", "--duration", "0"], "--duration should be greater than 0"),
+        *((["--track", "a - b", "--duration", text], "--duration should be seconds, M:SS")
+          for text in ("3:5", "3:75", "1:75:00", ":30", "long", "-5")),
+    ],
+)  # fmt: skip
+def test_wrong_hint_options_are_usage_errors(
+    fake: FakeLookup,
+    arguments: list[str],
+    message: str,
+) -> None:
+    result = runner.invoke(app, arguments)
+
+    assert result.exit_code == EXIT_USAGE
+    assert f"Error: {message}" in result.stderr
+    assert "pydantic" not in result.stderr
+    assert not fake.calls
+
+
+def test_every_hint_has_an_option() -> None:
+    target = {"kind", "url", "ids", "artist", "title", "name"}
+    queries = (TrackQuery, AlbumQuery, ArtistQuery, LabelQuery)
+
+    hints = {name for query in queries for name in query.model_fields if name not in target}
+
+    assert set(app_module._HINT_OPTIONS) == hints
+
+
+def test_a_lookup_with_hints_is_journaled(fake: FakeLookup, tmp_path: Path) -> None:
+    result = runner.invoke(app, ["--album", "Autechre - Amber", "--year", "1994", "--medium", "CD"])
+
+    assert result.exit_code == 0, result.output
+    record = only_run(tmp_path)
+    assert (record.command, record.outcome) == ("lookup", RunOutcome.OK)
+    events = {event["event"]: event for event in read_events(journal(tmp_path) / record.file)}
+    query = events["query.parsed"]["query"]
+    assert isinstance(query, dict)
+    assert (query["year"], query["format"], query["label"]) == (1994, "CD", None)

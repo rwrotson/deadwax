@@ -1,4 +1,5 @@
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -13,6 +14,7 @@ from deadwax.core import (
     recognize_url,
     text_query,
     url_query,
+    with_hints,
 )
 
 
@@ -362,9 +364,16 @@ def parse_query(
     kind: EntityKind | None = None,
     *,
     isrc: str | None = None,
+    hints: Mapping[str, object] | None = None,
 ) -> Query:
-    """Build a query from 'Artist - Title' text or a record page URL, and an optional ISRC."""
+    """Build a query from 'Artist - Title' text or a record page URL.
+
+    `isrc` is the ISRC of a track. `hints` are named as the fields of the query's class, such
+    as `year` of an `AlbumQuery`; None and blank text count as absent.
+    """
     text = text.strip()
     if re.match(r"^[a-z][a-z0-9+.-]*://", text, re.IGNORECASE):
-        return _url_query(text, kind, isrc)
-    return text_query(text, kind, isrc=isrc)
+        query = _url_query(text, kind, isrc)
+    else:
+        query = text_query(text, kind, isrc=isrc)
+    return with_hints(query, hints or {})

@@ -1,6 +1,6 @@
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Literal, Self, assert_never
@@ -13,11 +13,12 @@ from pydantic import (
     Discriminator,
     Field,
     Tag,
+    ValidationError,
     field_validator,
     model_validator,
 )
 
-from deadwax.core.errors import InvalidQueryError
+from deadwax.core.errors import InvalidHintError, InvalidQueryError
 
 
 class EntityKind(StrEnum):
@@ -234,6 +235,40 @@ def with_kind(query: Query, kind: EntityKind | None) -> Query:
         ids = {id_kind: value for id_kind, value in ids.items() if id_kind is not IdKind.ISRC}
 
     return _QUERIES[kind](url=query.url, ids=ids)
+
+
+# Fields of a query that name its record; its other fields are hints.
+_TARGET_FIELDS = frozenset({"kind", "url", "ids", "artist", "title", "name"})
+
+_HINT_KINDS = {
+    name: [kind for kind, query in _QUERIES.items() if name in query.model_fields]
+    for query in _QUERIES.values()
+    for name in query.model_fields
+    if name not in _TARGET_FIELDS
+}
+
+
+def with_hints(query: Query, hints: Mapping[str, object]) -> Query:
+    """Add hints, named as the query's fields, to a query; None and blank text are absent.
+
+    A hint that is wrong or does not fit the query's kind is an `InvalidHintError`.
+    """
+    stated = {name: value for name, value in hints.items() if _strip_or_none(value) is not None}
+    for name in stated:
+        if name not in _HINT_KINDS:
+            raise InvalidHintError(name, "is not a hint")
+        fitting = " or ".join(_HINT_KINDS[name])
+        if query.kind is None:
+            raise InvalidHintError(name, f"needs the kind of the record stated: {fitting}")
+        if query.kind not in _HINT_KINDS[name]:
+            raise InvalidHintError(name, f"fits a query of kind {fitting}, not {query.kind}")
+    if not stated:
+        return query
+    try:
+        return type(query).model_validate(query.model_dump() | stated)
+    except ValidationError as error:
+        first = error.errors()[0]
+        raise InvalidHintError(str(first["loc"][0]), first["msg"].removeprefix("Input ")) from error
 
 
 @dataclass(frozen=True, slots=True)

@@ -80,6 +80,8 @@ Other sources ignore them.
 
 MusicBrainz, Discogs (with a token), and Spotify also search by the hints before their ordinary search, which costs a few more requests. For an album that is at most two for MusicBrainz, three for Discogs, and one for Spotify (a barcode); Discogs then reads the release that fits rather than the main release of its master. For a track it is one for MusicBrainz, and for Discogs one search and one release, which counts only when it lists the track. MusicBrainz describes the track by its release that agrees with the hints, if there is one.
 
+`parse_query(text, kind, hints={"year": 1994})` adds hints to the query it builds; a hint that is wrong or does not fit the kind is an `InvalidHintError`. On the command line each hint has an option; see [Getting started](getting_started.md).
+
 An `ArtistQuery` takes `release`, the title of a release of theirs. MusicBrainz and Discogs then look for that release by that artist first and take the artist it credits, which tells namesakes apart; it costs one request more on MusicBrainz and two on Discogs. Nothing is searched when the artist's identifier is already known, and without such a release the name is searched for as usual.
 
 ### ISRC

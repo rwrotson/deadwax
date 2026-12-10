@@ -24,6 +24,7 @@ from .errors import (
     BlockedError,
     ConfigurationError,
     DeadwaxError,
+    InvalidHintError,
     InvalidQueryError,
     NotFoundError,
     RateLimitedError,
@@ -133,6 +134,7 @@ from .query import (
     recognize_url,
     text_query,
     url_query,
+    with_hints,
     with_kind,
 )
 from .request import RelationLimit, Request
@@ -178,6 +180,7 @@ __all__ = [
     "IdKind",
     "Identity",
     "IdentityBase",
+    "InvalidHintError",
     "InvalidQueryError",
     "LabelCandidate",
     "LabelIdentity",
@@ -279,6 +282,7 @@ __all__ = [
     "trace_scope",
     "trim",
     "url_query",
+    "with_hints",
     "with_kind",
     "year_of",
 ]

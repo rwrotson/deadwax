@@ -1,9 +1,11 @@
 import pytest
 
 from deadwax.core import (
+    AlbumQuery,
     ArtistQuery,
     EntityKind,
     IdKind,
+    InvalidHintError,
     InvalidQueryError,
     LabelQuery,
     LinkTarget,
@@ -332,3 +334,49 @@ def test_artist_and_label_queries(text: str, kind: EntityKind | None, expected: 
 def test_artist_query_takes_no_isrc() -> None:
     with pytest.raises(InvalidQueryError, match="not an artist"):
         parse_query("https://www.discogs.com/artist/45", isrc="GBAYE9701376")
+
+
+def test_parse_query_takes_hints() -> None:
+    hints = {"year": "1994", "label": "Warp", "barcode": None, "country": " "}
+
+    text = parse_query("Autechre - Amber", EntityKind.ALBUM, hints=hints)
+    url = parse_query("https://www.deezer.com/album/1", hints={"year": 1994})
+
+    assert text == AlbumQuery(artist="Autechre", title="Amber", year=1994, label="Warp")
+    assert isinstance(url, AlbumQuery)
+    assert (url.year, url.url) == (1994, "https://www.deezer.com/album/1")
+
+
+def test_hints_keep_the_isrc() -> None:
+    query = parse_query(
+        "Burial - Archangel",
+        EntityKind.TRACK,
+        isrc="GBBPW0700012",
+        hints={"album": "Untrue"},
+    )
+
+    assert isinstance(query, TrackQuery)
+    assert (query.album, query.ids) == ("Untrue", {IdKind.ISRC: "GBBPW0700012"})
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "hints", "hint", "reason"),
+    [
+        ("Warp", EntityKind.LABEL, {"year": 1994}, "year", "fits a query of kind track or album"),
+        ("https://x.bandcamp.com/y", None, {"year": 1994}, "year", "needs the kind"),
+        ("a - b", EntityKind.ALBUM, {"year": 1}, "year", "should be greater than"),
+        ("a - b", EntityKind.ALBUM, {"title": "x"}, "title", "is not a hint"),
+    ],
+)
+def test_wrong_hints(
+    text: str,
+    kind: EntityKind | None,
+    hints: dict[str, object],
+    hint: str,
+    reason: str,
+) -> None:
+    with pytest.raises(InvalidHintError) as error:
+        parse_query(text, kind, hints=hints)
+
+    assert error.value.hint == hint
+    assert error.value.reason.startswith(reason)

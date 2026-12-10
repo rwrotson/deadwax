@@ -6,6 +6,18 @@ class InvalidQueryError(DeadwaxError, ValueError):
     """The query cannot be parsed or is inconsistent."""
 
 
+class InvalidHintError(InvalidQueryError):
+    """A hint has a wrong value, or does not fit the kind of the query.
+
+    `hint` names it as the query's field does, and `reason` completes a sentence about it.
+    """
+
+    def __init__(self, hint: str, reason: str) -> None:
+        super().__init__(f"{hint} {reason}")
+        self.hint = hint
+        self.reason = reason
+
+
 class ConfigurationError(DeadwaxError):
     """A setting, credential or optional dependency required for an operation is missing."""
 

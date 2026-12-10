@@ -178,6 +178,7 @@ The `deadwax` command calls it with `LogSettings` loaded from `DEADWAX_LOG__*`.
 | --- | --- | --- |
 | `DeadwaxError` | `Exception` | Base for every expected library failure |
 | `InvalidQueryError` | `DeadwaxError`, `ValueError` | The query cannot be parsed or is inconsistent |
+| `InvalidHintError` | `InvalidQueryError` | A hint has a wrong value or does not fit the query's kind; names the hint |
 | `ConfigurationError` | `DeadwaxError` | A setting, credential, or optional dependency required for an operation is missing |
 | `SourceError` | `DeadwaxError` | A source could not answer a request; carries the request URL without secrets |
 | `BlockedError` | `SourceError` | Every allowed transport met an anti-bot challenge |
