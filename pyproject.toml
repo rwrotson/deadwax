@@ -458,8 +458,17 @@ quick = ["lint", "lint-imports", "typecheck"]
 cmd = "pytest tests/integration --live -n 0 -p no:randomly"
 envfile = { optional = [".env"] }
 
-[tool.poe.tasks.audit]
+[tool.poe.tasks._audit]
+args = [{ name = "scope", positional = true }]
 shell = """
-uv export --quiet --format requirements-txt --all-groups --locked --no-emit-project --no-hashes --output-file requirements-audit.txt
+uv export --quiet --format requirements-txt $scope --locked --no-emit-project --no-hashes --output-file requirements-audit.txt
 uv run --locked --with pip-audit pip-audit --requirement requirements-audit.txt --no-deps
 """
+
+# Dependencies the package installs: project requirements with all extras, no dependency groups.
+[tool.poe.tasks.audit]
+ref = "_audit '--no-default-groups --all-extras'"
+
+# Everything locked, including development and docs dependency groups.
+[tool.poe.tasks.audit-all]
+ref = "_audit '--all-groups --all-extras'"
