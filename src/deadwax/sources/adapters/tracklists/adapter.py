@@ -1,12 +1,9 @@
-import re
 from collections.abc import Mapping
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import urlencode, urljoin
 
 from deadwax.core import (
     Capability,
-    Entity,
     EntityKind,
-    EntityType,
     LookupContext,
     Lookups,
     NotFoundError,
@@ -17,14 +14,9 @@ from deadwax.core import (
     RecordCandidate,
     RecordKey,
     Relation,
-    RelationKind,
-    Scope,
     SourceError,
     SourceGroup,
-    Verdict,
-    compare,
 )
-from deadwax.sources._html import attribute, parse_html, text_of
 from deadwax.sources._search import SearchHit, SearchPageAdapter, pick_hit, search_key
 from deadwax.sources.adapters.tracklists import parse
 
@@ -64,53 +56,8 @@ class TracklistsAdapter(SearchPageAdapter):
 
     async def _set(self, url: str, key: RecordKey) -> list[Relation]:
         response = await self.client.get(url, required_marker=parse.SET_MARKER)
-        page = parse_html(response.content)
-        rows = page.css('[itemprop="tracks"]')
-        positions = [
-            i
-            for i, row in enumerate(rows)
-            if (found := parse.row_key(row)) is not None
-            and compare(key, found).verdict is Verdict.MATCH
-        ]
-        if not positions:
-            return []
-        heading = (
-            text_of(page.css_first("h1#pageTitle")) or text_of(page.css_first("h1")) or "DJ set"
-        )
-        date_match = re.search(r"-(\d{4}-\d{2}-\d{2})\.html$", urlsplit(url).path)
-        date = date_match[1] if date_match else None
-        set_name = heading.removesuffix(f" {date}") if date else heading
-        dj = re.split(r" - | @ ", set_name, maxsplit=1)[0]
         provenance = [Provenance(source=self.name, url=url)]
-        relations = [
-            Relation(
-                kind=RelationKind.MIX,
-                target=Entity(type=EntityType.MIX, name=set_name, artist=dj, date=date, url=url),
-                scope=Scope.RECORDING,
-                sources=provenance,
-            ),
-        ]
-        for position in positions:
-            for neighbour in (position - 1, position + 1):
-                if not 0 <= neighbour < len(rows):
-                    continue
-                found = parse.row_key(rows[neighbour])
-                if found is None:
-                    continue
-                relations.append(
-                    Relation(
-                        kind=RelationKind.CO_PLAYED,
-                        target=Entity(
-                            type=EntityType.RECORDING,
-                            name=found.title,
-                            artist=found.artist,
-                        ),
-                        note="before" if neighbour < position else "after",
-                        scope=Scope.RECORDING,
-                        sources=provenance,
-                    ),
-                )
-        return relations
+        return parse.set_relations(response.content, url, key, provenance)
 
     @property
     def lookups(self) -> Lookups:
@@ -125,13 +72,7 @@ class TracklistsAdapter(SearchPageAdapter):
         url = await self._page_url(query, context, key)
         response = await self.client.get(url, required_marker=parse.TRACK_MARKER)
         partial = self.read_page(response.content, response.url, key)
-        sets = []
-        for link in parse_html(response.content).css('a[href*="/tracklist/"]'):
-            href = attribute(link, "href")
-            if href and "#tr_" in href:
-                set_url = urljoin(parse.ROOT, href).split("#", 1)[0]
-                if set_url not in sets:
-                    sets.append(set_url)
+        sets = parse.set_links(response.content)
         candidate = partial.candidate
         if not isinstance(candidate, RecordCandidate):
             raise SourceError("1001Tracklists page names no track", url=response.url)

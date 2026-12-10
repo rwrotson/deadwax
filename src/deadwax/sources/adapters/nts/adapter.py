@@ -1,23 +1,13 @@
 from deadwax.core import (
     Capability,
-    Entity,
-    EntityKind,
-    EntityType,
     LookupContext,
     Lookups,
     NotFoundError,
     Partial,
     Pass,
-    Provenance,
     Query,
-    RecordCandidate,
     RecordKey,
-    Relation,
-    RelationKind,
-    Scope,
     SourceGroup,
-    Tag,
-    TagKind,
 )
 from deadwax.sources._adapter import HttpAdapter
 from deadwax.sources._http import Profile
@@ -42,49 +32,7 @@ class NtsAdapter(HttpAdapter):
         path = url.split("/shows/", 1)[1]
         detail = await self.client.get(f"{parse.API}/shows/{path}")
         episode = models.Episode.model_validate_json(detail.content)
-        tracklist = episode.embeds.tracklist.results
-        positions = parse.matching_positions(tracklist, key)
-        if not positions:
-            return None
-        matched = tracklist[positions[0]]
-        candidate = RecordCandidate(
-            kind=EntityKind.TRACK,
-            artist=matched.artist or key.artist,
-            title=matched.title or key.title,
-            url=url,
-        )
-        source = [Provenance(source=self.name, url=url)]
-        date = episode.broadcast or episode.broadcast_date or episode.date
-        name = episode.name or hit.article.name or "NTS"
-        relations: list[Relation] = []
-        tags: list[Tag] = []
-        relations.append(
-            Relation(
-                kind=RelationKind.BROADCAST,
-                target=Entity(
-                    type=EntityType.BROADCAST,
-                    name=f"NTS: {name}",
-                    date=date[:10] if date else None,
-                    url=url,
-                ),
-                scope=Scope.RECORDING,
-                sources=source,
-            ),
-        )
-        relations.extend(parse.neighbours(tracklist, positions, source))
-        for genre in episode.genres:
-            label = genre.value or genre.name
-            if label:
-                tags.append(
-                    Tag(
-                        name=label,
-                        kind=TagKind.GENRE,
-                        context_url=url,
-                        scope=Scope.RECORDING,
-                        sources=source,
-                    ),
-                )
-        return Partial(source=self.name, candidate=candidate, relations=relations, tags=tags)
+        return parse.episode_partial(episode, hit.article, key, url, self.name)
 
     @property
     def lookups(self) -> Lookups:

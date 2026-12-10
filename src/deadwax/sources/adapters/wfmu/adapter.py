@@ -3,32 +3,19 @@ from urllib.parse import urlencode
 
 from deadwax.core import (
     Capability,
-    Entity,
-    EntityKind,
-    EntityType,
     LookupContext,
     Lookups,
     NotFoundError,
     Partial,
     Pass,
-    Provenance,
     Query,
-    RecordCandidate,
     RecordKey,
-    Relation,
-    RelationKind,
-    Scope,
     SourceGroup,
-    Text,
-    TextKind,
     TraceEvent,
-    Verdict,
     adapter_time_left,
-    compare,
     trace,
 )
 from deadwax.sources._adapter import HttpAdapter
-from deadwax.sources._html import parse_html, text_of
 from deadwax.sources._http import Profile
 from deadwax.sources._search import search_key
 from deadwax.sources.adapters.wfmu import parse
@@ -48,57 +35,7 @@ class WfmuAdapter(HttpAdapter):
 
     async def _playlist(self, url: str, key: RecordKey, date: str | None) -> Partial | None:
         detail = await self.client.get(url)
-        playlist = parse_html(detail.content)
-        title = text_of(playlist.css_first("title")) or "WFMU"
-        program = title.split(": Playlist", maxsplit=1)[0]
-        host = program.rsplit(" with ", maxsplit=1)[-1] if " with " in program else None
-        relations: list[Relation] = []
-        texts: list[Text] = []
-        candidate: RecordCandidate | None = None
-        for row in playlist.css("tr"):
-            cells = row.css("td")
-            if len(cells) < parse.MIN_CELLS:
-                continue
-            artist = text_of(row.css_first(".col_artist font")) or text_of(cells[0]) or ""
-            song = text_of(row.css_first(".col_song_title font")) or text_of(cells[1]) or ""
-            if (
-                compare(
-                    key,
-                    RecordKey(artist=artist, title=song, kind=EntityKind.TRACK),
-                ).verdict
-                is not Verdict.MATCH
-            ):
-                continue
-            candidate = RecordCandidate(
-                kind=EntityKind.TRACK,
-                artist=artist,
-                title=song,
-                url=url,
-            )
-            source = [Provenance(source=self.name, url=url)]
-            relations.append(
-                Relation(
-                    kind=RelationKind.BROADCAST,
-                    target=Entity(type=EntityType.BROADCAST, name=program, date=date, url=url),
-                    scope=Scope.RECORDING,
-                    sources=source,
-                ),
-            )
-            comment = text_of(row.css_first(".col_comments font"))
-            if comment:
-                texts.append(
-                    Text(
-                        kind=TextKind.BROADCAST,
-                        body=comment,
-                        author=host,
-                        publication=program,
-                        scope=Scope.RECORDING,
-                        sources=source,
-                    ),
-                )
-        if candidate is None:
-            return None
-        return Partial(source=self.name, candidate=candidate, relations=relations, texts=texts)
+        return parse.playlist(detail.content, url, key, date, self.name)
 
     @property
     def lookups(self) -> Lookups:

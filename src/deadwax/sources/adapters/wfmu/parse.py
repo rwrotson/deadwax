@@ -2,13 +2,23 @@ from datetime import UTC, datetime
 from urllib.parse import urljoin
 
 from deadwax.core import (
+    Entity,
     EntityKind,
+    EntityType,
+    Partial,
+    Provenance,
+    RecordCandidate,
     RecordKey,
+    Relation,
+    RelationKind,
+    Scope,
+    Text,
+    TextKind,
     Verdict,
     compare,
     normalize_artist,
 )
-from deadwax.sources._html import parse_html, text_of
+from deadwax.sources._html import Document, Node, parse_html, text_of
 
 ARTISTS = "https://wfmu.org/artistbrowser.php"
 MIN_CELLS = 2
@@ -60,3 +70,68 @@ def plays(content: bytes, key: RecordKey) -> list[tuple[str, str | None]]:
         if link is not None and (href := link.attributes.get("href")):
             found[urljoin("https://wfmu.org", href)] = _date(text_of(link))
     return sorted(found.items(), key=lambda item: item[1] or "", reverse=True)
+
+
+def program_and_host(page: Document) -> tuple[str, str | None]:
+    """Program name from the page title and its host, when the title names one."""
+    title = text_of(page.css_first("title")) or "WFMU"
+    program = title.split(": Playlist", maxsplit=1)[0]
+    host = program.rsplit(" with ", maxsplit=1)[-1] if " with " in program else None
+    return program, host
+
+
+def row_record(row: Node) -> RecordCandidate | None:
+    """Record of a playlist row, without a URL, or None for a row too short to hold one."""
+    cells = row.css("td")
+    if len(cells) < MIN_CELLS:
+        return None
+    artist = text_of(row.css_first(".col_artist font")) or text_of(cells[0]) or ""
+    song = text_of(row.css_first(".col_song_title font")) or text_of(cells[1]) or ""
+    return RecordCandidate(kind=EntityKind.TRACK, artist=artist, title=song)
+
+
+def playlist(
+    content: bytes,
+    url: str,
+    key: RecordKey,
+    date: str | None,
+    name: str,
+) -> Partial | None:
+    """Broadcast relations and DJ comments for each playlist row matching the record."""
+    page = parse_html(content)
+    program, host = program_and_host(page)
+    source = [Provenance(source=name, url=url)]
+    relations: list[Relation] = []
+    texts: list[Text] = []
+    candidate: RecordCandidate | None = None
+    for row in page.css("tr"):
+        found = row_record(row)
+        if found is None:
+            continue
+        found_key = RecordKey(artist=found.artist, title=found.title, kind=EntityKind.TRACK)
+        if compare(key, found_key).verdict is not Verdict.MATCH:
+            continue
+        candidate = found.model_copy(update={"url": url})
+        relations.append(
+            Relation(
+                kind=RelationKind.BROADCAST,
+                target=Entity(type=EntityType.BROADCAST, name=program, date=date, url=url),
+                scope=Scope.RECORDING,
+                sources=source,
+            ),
+        )
+        comment = text_of(row.css_first(".col_comments font"))
+        if comment:
+            texts.append(
+                Text(
+                    kind=TextKind.BROADCAST,
+                    body=comment,
+                    author=host,
+                    publication=program,
+                    scope=Scope.RECORDING,
+                    sources=source,
+                ),
+            )
+    if candidate is None:
+        return None
+    return Partial(source=name, candidate=candidate, relations=relations, texts=texts)

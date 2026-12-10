@@ -4,15 +4,19 @@ from deadwax.core import (
     Entity,
     EntityKind,
     EntityType,
+    Partial,
     Provenance,
+    RecordCandidate,
     RecordKey,
     Relation,
     RelationKind,
     Scope,
+    Tag,
+    TagKind,
     Verdict,
     compare,
 )
-from deadwax.sources.adapters.nts.models import Article, Hit, Track
+from deadwax.sources.adapters.nts.models import Article, Episode, Hit, Track
 
 API = "https://www.nts.live/api/v2"
 
@@ -84,3 +88,69 @@ def neighbours(
                 ),
             )
     return result
+
+
+def broadcast_relation(
+    episode: Episode, article: Article, url: str, source: list[Provenance]
+) -> Relation:
+    """Relation to the episode as a broadcast, named after the show episode."""
+    date = episode.broadcast or episode.broadcast_date or episode.date
+    name = episode.name or article.name or "NTS"
+    return Relation(
+        kind=RelationKind.BROADCAST,
+        target=Entity(
+            type=EntityType.BROADCAST,
+            name=f"NTS: {name}",
+            date=date[:10] if date else None,
+            url=url,
+        ),
+        scope=Scope.RECORDING,
+        sources=source,
+    )
+
+
+def genre_tags(episode: Episode, url: str, source: list[Provenance]) -> list[Tag]:
+    """Genres of an episode as tags."""
+    return [
+        Tag(
+            name=label,
+            kind=TagKind.GENRE,
+            context_url=url,
+            scope=Scope.RECORDING,
+            sources=source,
+        )
+        for genre in episode.genres
+        if (label := genre.value or genre.name)
+    ]
+
+
+def episode_partial(
+    episode: Episode,
+    article: Article,
+    key: RecordKey,
+    url: str,
+    name: str,
+) -> Partial | None:
+    """Facts of an episode whose tracklist holds the record, or None when it does not."""
+    tracklist = episode.embeds.tracklist.results
+    positions = matching_positions(tracklist, key)
+    if not positions:
+        return None
+    matched = tracklist[positions[0]]
+    candidate = RecordCandidate(
+        kind=EntityKind.TRACK,
+        artist=matched.artist or key.artist,
+        title=matched.title or key.title,
+        url=url,
+    )
+    source = [Provenance(source=name, url=url)]
+    relations = [
+        broadcast_relation(episode, article, url, source),
+        *neighbours(tracklist, positions, source),
+    ]
+    return Partial(
+        source=name,
+        candidate=candidate,
+        relations=relations,
+        tags=genre_tags(episode, url, source),
+    )

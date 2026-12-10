@@ -83,6 +83,30 @@ async def test_song_facts_and_lyrics() -> None:
     assert partial.errors == []
 
 
+@pytest.mark.asyncio
+async def test_page_requests_use_the_configured_user_agent_without_the_token() -> None:
+    seen: dict[str, httpx.Headers] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen[request.url.host] = request.headers
+        return response(request)
+
+    settings = GeniusSettings(token=SecretStr("test-token"), user_agent="custom-agent")
+    adapter = GeniusAdapter(
+        LookupConfig(sources=PerSourceSettings(genius=settings)),
+        HttpResources(transport=httpx.MockTransport(handler)),
+    )
+    query = parse_query("Example Artist - Example Song", kind=EntityKind.TRACK)
+    try:
+        await adapter.lookup(query, LookupContext(query=query))
+    finally:
+        await adapter.aclose()
+
+    assert seen["api.genius.com"]["user-agent"] == "custom-agent"
+    assert seen["genius.com"]["user-agent"] == "custom-agent"
+    assert "authorization" not in seen["genius.com"]
+
+
 def test_empty_lyrics() -> None:
     assert lyrics(b"<html></html>") == ""
 
