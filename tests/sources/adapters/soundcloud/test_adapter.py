@@ -243,6 +243,35 @@ async def test_link_from_an_earlier_source() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "known"),
+    [
+        (EntityKind.TRACK, "https://soundcloud.com/burial/sets/untrue"),
+        (EntityKind.ALBUM, "https://soundcloud.com/hyperdub/burial-archangel"),
+    ],
+)
+async def test_link_that_opens_another_kind_is_searched_instead(
+    kind: EntityKind,
+    known: str,
+) -> None:
+    adapter, seen = make()
+    title = "Archangel" if kind is EntityKind.TRACK else "Untrue"
+    query = parse_query(f"Burial - {title}", kind)
+    link = Link(
+        service="soundcloud",
+        url=known,
+        target=LinkTarget.TRACK,
+        sources=[Provenance(source="musicbrainz")],
+    )
+
+    await adapter.lookup(query, LookupContext(query=query, links=[link]))
+    await adapter.aclose()
+
+    assert seen[0].url.path.startswith("/search/")
+    assert all(request.url.params.get("url") != known for request in seen)
+
+
+@pytest.mark.asyncio
 async def test_merge_drops_an_edit() -> None:
     adapter, _ = make(tracks=[EDIT])
     query = parse_query("Burial - Archangel", EntityKind.TRACK)

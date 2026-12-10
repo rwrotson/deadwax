@@ -18,6 +18,7 @@ class PhonicaAdapter(SearchPageAdapter):
     name = "phonica"
     group = SourceGroup.SHOPS
     pass_ = Pass.ENRICH
+    track_on_release_page = True
     capabilities = frozenset(
         {
             Capability.IDENTITY,

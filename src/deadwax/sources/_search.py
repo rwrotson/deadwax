@@ -39,6 +39,7 @@ from deadwax.core import (
 )
 from deadwax.sources._adapter import HttpAdapter
 from deadwax.sources._http import HttpClient, Profile
+from deadwax.sources.services import recognize
 
 # Search results listed in a `search.pick` or `search.ranked` event.
 TRACED_HITS = 25
@@ -176,6 +177,9 @@ class SearchPageAdapter(HttpAdapter):
 
     profile = Profile.BROWSER
 
+    # Whether a release page serves a track query, because its listing holds the track.
+    track_on_release_page = False
+
     @property
     def search_client(self) -> HttpClient:
         """Client used for search; sources with JSON feeds may override it."""
@@ -196,7 +200,7 @@ class SearchPageAdapter(HttpAdapter):
     async def _page_url(self, query: Query, context: LookupContext, key: RecordKey | None) -> str:
         if query.url is not None and self.resolves(query):
             return query.url
-        if self.service is not None and (known := context.urls(self.service)):
+        if self.service is not None and (known := self._openable(query, context)):
             return known[0]
         if key is None:
             raise NotFoundError("neither the query nor earlier sources name the record")
@@ -204,6 +208,17 @@ class SearchPageAdapter(HttpAdapter):
         if url is None:
             raise NotFoundError(f"no matching {self.name} record")
         return url
+
+    def _openable(self, query: Query, context: LookupContext) -> list[str]:
+        """Return the known links of the service that open the kind of record asked for."""
+        wanted = query.kind or context.identity.kind
+        urls = context.urls(self.service or "")
+        if wanted is None:
+            return urls
+        opens = {wanted}
+        if wanted is EntityKind.TRACK and self.track_on_release_page:
+            opens.add(EntityKind.ALBUM)
+        return [url for url in urls if (kind := recognize(url)[0]) is None or kind in opens]
 
     async def search(self, key: RecordKey) -> str | None:
         """Search the source and return the page of the record, if a result matches."""

@@ -11,6 +11,7 @@ class SoundohmAdapter(SearchPageAdapter):
     name = "soundohm"
     group = SourceGroup.SHOPS
     pass_ = Pass.ENRICH
+    track_on_release_page = True
     capabilities = frozenset(
         {Capability.IDENTITY, Capability.TEXTS, Capability.TAGS, Capability.LINKS},
     )

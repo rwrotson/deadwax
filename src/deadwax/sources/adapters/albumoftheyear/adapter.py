@@ -19,6 +19,7 @@ class AlbumOfTheYearAdapter(SearchPageAdapter):
     name = parse.SOURCE
     group = SourceGroup.CATALOGUES
     pass_ = Pass.ENRICH
+    track_on_release_page = True
     service = "albumoftheyear"
     capabilities = frozenset(
         {Capability.IDENTITY, Capability.TEXTS, Capability.TAGS, Capability.METRICS},

@@ -19,6 +19,7 @@ from deadwax.sources._http import Response
 from deadwax.sources._search import pick_hit, search_key
 from deadwax.sources.adapters.soundcloud import models
 from deadwax.sources.adapters.soundcloud import parse as p
+from deadwax.sources.services import recognize
 
 API = "https://api-v2.soundcloud.com/"
 SEARCH_RESULTS = "20"
@@ -80,7 +81,7 @@ class SoundCloudAdapter(HttpAdapter):
 
         if query.url is not None and self.resolves(query):
             page = query.url
-        elif known := context.urls(p.SERVICE):
+        elif known := self._openable(context.urls(p.SERVICE), query.kind or context.identity.kind):
             page = known[0]
         elif key is None:
             raise NotFoundError("neither the query nor earlier sources name the record")
@@ -96,6 +97,14 @@ class SoundCloudAdapter(HttpAdapter):
         except NotFoundError:
             reposted_by = models.Users()
         return p.partial(item, kind, reposted_by)
+
+    @staticmethod
+    def _openable(urls: list[str], wanted: EntityKind | None) -> list[str]:
+        """Keep the links that open the kind asked for: sets are albums, other pages tracks."""
+        if wanted is None:
+            return urls
+        is_track = EntityKind.TRACK if wanted is EntityKind.TRACK else None
+        return [url for url in urls if recognize(url)[0] is is_track]
 
     def _item(self, response: Response) -> tuple[models.Item, EntityKind]:
         """Read a resolved track or release set; a listener's playlist is not a record."""

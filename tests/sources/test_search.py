@@ -171,6 +171,40 @@ async def test_search_page_adapter_reads_a_page_found_by_earlier_passes(
 
 
 @pytest.mark.asyncio
+async def test_search_page_adapter_searches_when_the_known_link_opens_another_kind(
+    config: LookupConfig,
+) -> None:
+    requested: list[str] = []
+    album = "https://burial.bandcamp.com/album/untrue"
+    link = Link(service="bandcamp", target=LinkTarget.ALBUM, url=album, sources=SOURCES)
+    page = "https://shop.example/archangel"
+    pages = {SEARCH: f"Burial|Archangel|{page}", page: "Burial|Archangel"}
+
+    await looked_up(
+        shop(config, pages, requested),
+        context=LookupContext(query=TRACK, links=[link]),
+    )
+
+    assert album not in requested
+    assert requested[0].startswith(SEARCH)
+
+
+@pytest.mark.asyncio
+async def test_search_page_adapter_reads_a_release_link_when_pages_list_tracks(
+    config: LookupConfig,
+) -> None:
+    requested: list[str] = []
+    album = "https://burial.bandcamp.com/album/untrue"
+    link = Link(service="bandcamp", target=LinkTarget.ALBUM, url=album, sources=SOURCES)
+    adapter = shop(config, {album: "Burial|Archangel"}, requested)
+    adapter.track_on_release_page = True
+
+    await looked_up(adapter, context=LookupContext(query=TRACK, links=[link]))
+
+    assert requested == [album]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("query", "results", "message"),
     [
