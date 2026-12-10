@@ -76,7 +76,7 @@ def test_lone_the_is_kept() -> None:
 
 
 def test_split_artists() -> None:
-    assert split_artists(normalize_text("Burial & Four Tet x Thom Yorke")) == [
+    assert split_artists("Burial & Four Tet x Thom Yorke") == [
         "burial",
         "four tet",
         "thom yorke",

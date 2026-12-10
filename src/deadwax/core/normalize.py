@@ -13,7 +13,10 @@ _LATIN_LETTERS = str.maketrans(
 _FEATURING = r"(?:feat\.?|ft\.?|featuring)"
 _FEATURING_BRACKETED = re.compile(rf"\s*[\(\[]{_FEATURING}\s+([^()\[\]]+)[\)\]]", re.IGNORECASE)
 _FEATURING_TRAILING = re.compile(rf"\s+{_FEATURING}\s+(.+)$", re.IGNORECASE)
-_ARTIST_SEPARATOR = re.compile(r"\s*(?:,|&|\+|\band\b|\bx\b|\bvs\.?|\bwith\b)\s*")
+_ARTIST_SEPARATOR = re.compile(
+    r"\s*[,&+]\s*|\s+/\s+|\s+(?:and|x|vs\.?|with)\s+",
+    re.IGNORECASE,
+)
 
 # Leading mark of a folded copyright line: phonographic (℗, (p)) or plain (©, (c), copyright).
 _COPYRIGHT_MARK = re.compile(r"^\s*(?:(?P<p>℗|\(p\))|©|\(c\)|copyright\b)\s*")
@@ -157,15 +160,25 @@ def split_featuring(text: str) -> tuple[str, list[str]]:
     return text.strip(), featured
 
 
-def normalize_artist(text: str) -> str:
-    """Build an artist comparison key without featured artists or a leading 'The'."""
-    key = normalize_text(split_featuring(text)[0])
+def normalize_name(text: str) -> str:
+    """Build a name key; a name made only of symbols keeps its folded text, so it still compares."""
+    return normalize_text(text) or " ".join(fold(text).split())
+
+
+def _artist_key(name: str) -> str:
+    key = normalize_name(name)
     return key.removeprefix("the ") if key != "the" else key
 
 
-def split_artists(key: str) -> list[str]:
-    """Split a normalized artist key into the names of a collaboration."""
-    return [part for part in _ARTIST_SEPARATOR.split(key) if part]
+def normalize_artist(text: str) -> str:
+    """Build an artist comparison key without featured artists or a leading 'The'."""
+    return _artist_key(split_featuring(text)[0])
+
+
+def split_artists(credit: str) -> list[str]:
+    """Split an artist credit on its separators into the keys of a collaboration's names."""
+    parts = _ARTIST_SEPARATOR.split(split_featuring(credit)[0])
+    return [key for part in parts if (key := _artist_key(part))]
 
 
 def normalize_barcode(code: str) -> str:

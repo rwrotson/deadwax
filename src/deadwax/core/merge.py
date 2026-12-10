@@ -47,6 +47,7 @@ from deadwax.core.normalize import (
     normalize_barcode,
     normalize_copyright,
     normalize_key,
+    normalize_name,
     normalize_text,
     shingle_overlap,
     strip_ellipsis,
@@ -423,7 +424,7 @@ def _record_identity(
     title, title_conflict = _consensus(
         "title",
         (
-            (c.title, f"{normalize_text(parse_title(c.title).base)}|{_resolve_version(c).kind}", p)
+            (c.title, f"{normalize_name(parse_title(c.title).base)}|{_resolve_version(c).kind}", p)
             for c, p in matched
         ),
     )
@@ -566,7 +567,7 @@ def _label_identity(accepted: list[Partial]) -> LabelIdentity:
         for partial in accepted
         if isinstance(partial.candidate, LabelCandidate)
     ]
-    parts = _name_parts(matched, normalize_text)
+    parts = _name_parts(matched, normalize_name)
     return LabelIdentity(
         name=parts.name,
         disambiguation=parts.disambiguation,
@@ -651,7 +652,7 @@ def _relation_key(relation: Relation) -> Hashable:
         relation.kind,
         target.type,
         normalize_artist(target.artist or ""),
-        normalize_text(target.name),
+        normalize_name(target.name),
         target.date if target.type in _DATED_TARGETS else None,
         (relation.recording_offset, relation.target_offset)
         if relation.kind in {RelationKind.SAMPLES, RelationKind.SAMPLED_BY}

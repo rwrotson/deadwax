@@ -147,6 +147,36 @@ def test_collaboration_credit_matches_one_artist() -> None:
     assert artist_similarity("The Beatles", "Beatles") == 1.0
 
 
+@pytest.mark.parametrize(
+    "credit",
+    [
+        "Skrillex, Fred again.., Flowdan",
+        "Skrillex + Fred again.. + Flowdan",
+        "Skrillex / Fred again.. / Flowdan",
+        "SKRILLEX AND Fred again.. VS Flowdan",
+        "Skrillex (feat. Someone), Fred again..",
+    ],
+)
+def test_collaboration_separators_match_one_artist(credit: str) -> None:
+    assert artist_similarity("Skrillex", credit) == 0.9
+
+
+def test_slash_without_spaces_is_part_of_a_name() -> None:
+    assert artist_similarity("AC/DC", "AC/DC") == 1.0
+    assert artist_similarity("AC/DC", "DC") < 0.85
+    assert artist_similarity("Earth, Wind & Fire", "Earth, Wind & Fire") == 1.0
+
+
+def test_symbol_only_names_compare_by_their_symbols() -> None:
+    assert artist_similarity("!!!", "!!!") == 1.0
+    assert artist_similarity("÷", "\u00d7") < 0.85
+    assert title_similarity("( )", "( )") == 1.0
+    assert title_similarity("÷", "\u00d7") < 0.85
+    assert artist_similarity("", "") == 0.0
+    label = NameKey(name="!!!", kind=EntityKind.LABEL)
+    assert compare_names(label, label).verdict is Verdict.MATCH
+
+
 def test_similarity_tolerates_word_order_and_typos() -> None:
     assert key_similarity("four tet burial", "burial four tet") == 1.0
     assert key_similarity("radiohead", "radiohed") > 0.85
@@ -299,7 +329,8 @@ def test_query_hints() -> None:
         (Hints(albums=("Untrue",)), Hints(albums=("Hits", "Untrue (Remastered)")), 1),
         (Hints(albums=("Untrue",)), Hints(albums=("Hits",)), -1),
         (Hints(albums=("Untrue",)), Hints(), 0),
-        (Hints(albums=("!!!",)), Hints(albums=("!!!",)), 0),
+        (Hints(albums=("!!!",)), Hints(albums=("!!!",)), 1),
+        (Hints(albums=("÷",)), Hints(albums=("\u00d7",)), -1),
         (Hints(duration=200), Hints(duration=203), 1),
         (Hints(duration=200), Hints(duration=196.5), 0),
         (Hints(duration=200), Hints(duration=210), 0),

@@ -12,6 +12,7 @@ from deadwax.core.normalize import (
     normalize_barcode,
     normalize_country,
     normalize_label,
+    normalize_name,
     normalize_text,
     split_artists,
 )
@@ -174,9 +175,7 @@ def artist_similarity(left: str, right: str) -> float:
     """Compare artist credits, accepting one name of a collaboration."""
     left_key, right_key = normalize_artist(left), normalize_artist(right)
     score = key_similarity(left_key, right_key)
-    if score < 1.0 and (
-        left_key in split_artists(right_key) or right_key in split_artists(left_key)
-    ):
+    if score < 1.0 and (left_key in split_artists(right) or right_key in split_artists(left)):
         score = max(score, COLLABORATION_SCORE)
     return score
 
@@ -184,7 +183,7 @@ def artist_similarity(left: str, right: str) -> float:
 def _title_keys(title: str) -> set[str]:
     """Return the title key, and the key without a trailing alternative title in brackets."""
     base = parse_title(title).base
-    keys = {normalize_text(base)}
+    keys = {normalize_name(base)}
     if (bracket := _TRAILING_BRACKET.match(base)) is not None:
         inner = normalize_text(bracket["inner"])
         if len(inner.split()) >= _ALTERNATIVE_TITLE_WORDS and not _DISTINCT_BRACKET.search(inner):
@@ -347,7 +346,7 @@ def name_similarity(left: str, right: str, kind: EntityKind) -> float:
     """Compare names of artists, accepting one name of a collaboration, or of labels."""
     if kind is EntityKind.ARTIST:
         return artist_similarity(left, right)
-    return key_similarity(normalize_text(left), normalize_text(right))
+    return key_similarity(normalize_name(left), normalize_name(right))
 
 
 def _ids_agree(reference: NameKey, candidate: NameKey) -> bool | None:
