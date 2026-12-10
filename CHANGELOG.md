@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.4.1 (2026-12-10)
+
+### Fix
+
+- **discogs**: rank album matches using release metadata
+
 ## v0.4.0 (2026-12-08)
 
 ### Feat
