@@ -118,15 +118,18 @@ class WikipediaAdapter(HttpAdapter):
         artist = key.artist if key is not None else None
         candidate = p.candidate(item, kind, labels, original, artist)
         failed: list[Exception] = []
-        texts = await self._articles(item, original, scope, failed)
-        known = {normalize_text(t.publication) for t in texts if t.publication and t.rating}
+        texts: list[Text] = []
+        if context.wants(Capability.TEXTS):
+            texts = await self._articles(item, original, scope, failed)
+            known = {normalize_text(t.publication) for t in texts if t.publication and t.rating}
+            texts += p.claim_ratings(item, labels, scope, known)
 
         return Partial(
             source=self.name,
             candidate=candidate,
             tags=p.claim_tags(item, labels, scope),
             credits=p.claim_credits(item, labels, scope),
-            texts=texts + p.claim_ratings(item, labels, scope, known),
+            texts=texts,
             relations=p.claim_relations(item, labels, scope, albums),
             errors=self.errors(failed),
         )

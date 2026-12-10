@@ -874,3 +874,22 @@ async def test_a_failed_release_list_keeps_the_profile(
 
     assert partial.candidate is not None
     assert len(partial.errors) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", [ALBUM, TRACK])
+async def test_relation_requests_are_skipped_without_the_relations_facet(query: Query) -> None:
+    seen: list[httpx.Request] = []
+    adapter = make(routes(), seen=seen)
+    wanted = LookupContext(
+        query=query,
+        identity=with_ids(query, discogs_release="10", discogs_master="1").identity,
+        facets=frozenset({Capability.TAGS}),
+    )
+
+    partial = await adapter.lookup(query, wanted)
+    await adapter.aclose()
+
+    assert "Ambient" in {tag.name for tag in partial.tags}
+    assert not partial.errors
+    assert {request.url.path for request in seen} == {"/releases/10", "/masters/1"}

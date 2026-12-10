@@ -207,3 +207,19 @@ async def test_httpx_fetcher_wraps_every_request_error(error: Exception) -> None
     with pytest.raises(TransportError, match=type(error).__name__):
         await fetcher.fetch(Request("GET", "https://x/a"))
     await fetcher.aclose()
+
+
+@pytest.mark.asyncio
+async def test_httpx_fetchers_share_one_tls_context_per_trust_env_value() -> None:
+    plain.ssl_context.cache_clear()
+    fetchers = [
+        HttpxFetcher(headers={}, timeout=1, max_bytes=3),
+        HttpxFetcher(headers={}, timeout=1, max_bytes=3),
+        HttpxFetcher(headers={}, timeout=1, max_bytes=3, proxy="direct"),
+    ]
+
+    assert plain.ssl_context(trust_env=True) is plain.ssl_context(trust_env=True)
+    assert plain.ssl_context(trust_env=True) is not plain.ssl_context(trust_env=False)
+    assert plain.ssl_context.cache_info().misses == 2
+    for fetcher in fetchers:
+        await fetcher.aclose()

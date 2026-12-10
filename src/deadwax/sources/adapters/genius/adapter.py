@@ -133,11 +133,13 @@ class GeniusAdapter(HttpAdapter):
             raise SourceError("Genius returned a song without artist or title")
         url = song.url or ""
         source = [Provenance(source=self.name, url=url)]
-        texts = parse.description_texts(song, source)
         failed: list[Exception] = []
-        texts.extend(await self._annotations(song_id, url, failed))
-        if url:
-            texts.extend(await self.secondary(self._page_lyrics(url, source), [], failed))
+        texts: list[Text] = []
+        if context.wants(Capability.TEXTS):
+            texts = parse.description_texts(song, source)
+            texts.extend(await self._annotations(song_id, url, failed))
+            if url:
+                texts.extend(await self.secondary(self._page_lyrics(url, source), [], failed))
         return Partial(
             source=self.name,
             candidate=candidate,

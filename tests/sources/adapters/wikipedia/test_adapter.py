@@ -6,6 +6,7 @@ import pytest
 
 from deadwax.core import (
     ArtistQuery,
+    Capability,
     EntityKind,
     ExternalId,
     IdKind,
@@ -375,3 +376,21 @@ async def test_a_failed_article_keeps_the_claims() -> None:
     assert track.texts == []
     # The Russian and the English article.
     assert len(track.errors) == len(name.errors) == 2
+
+
+@pytest.mark.asyncio
+async def test_articles_and_ratings_are_skipped_without_the_texts_facet() -> None:
+    seen: list[httpx.Request] = []
+    adapter = make(seen)
+    wanted = LookupContext(
+        query=TRACK,
+        identity=with_qid(TRACK, "Q1").identity,
+        facets=frozenset({Capability.TAGS}),
+    )
+
+    partial = await adapter.lookup(TRACK, wanted)
+    await adapter.aclose()
+
+    assert [t.name for t in partial.tags] == ["post-punk"]
+    assert not partial.texts
+    assert not {r.url.host for r in seen} & {"ru.wikipedia.org", "en.wikipedia.org"}

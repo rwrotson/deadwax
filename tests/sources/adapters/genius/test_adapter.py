@@ -4,7 +4,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from deadwax.core import EntityKind, LookupContext, RelationKind, TextKind
+from deadwax.core import Capability, EntityKind, LookupContext, RelationKind, TextKind
 from deadwax.sources import GeniusSettings, LookupConfig, PerSourceSettings, parse_query
 from deadwax.sources._http import HttpResources
 from deadwax.sources.adapters.genius import GeniusAdapter
@@ -170,3 +170,27 @@ async def test_failed_annotations_keep_the_song() -> None:
 
     assert {text.kind for text in partial.texts} == {TextKind.EDITORIAL, TextKind.LYRICS}
     assert len(partial.errors) == 1
+
+
+@pytest.mark.asyncio
+async def test_annotations_and_lyrics_are_skipped_without_the_texts_facet() -> None:
+    config = LookupConfig(
+        sources=PerSourceSettings(genius=GeniusSettings(token=SecretStr("test-token"))),
+    )
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return response(request)
+
+    adapter = GeniusAdapter(config, HttpResources(transport=httpx.MockTransport(handler)))
+    query = parse_query("Example Artist - Example Song", kind=EntityKind.TRACK)
+    wanted = LookupContext(query=query, facets=frozenset({Capability.CREDITS}))
+    try:
+        partial = await adapter.lookup(query, wanted)
+    finally:
+        await adapter.aclose()
+
+    assert partial.credits
+    assert not partial.texts
+    assert seen == ["/search", "/songs/42"]

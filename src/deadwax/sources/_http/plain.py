@@ -1,4 +1,6 @@
+import ssl
 from collections.abc import Collection, Mapping
+from functools import cache
 
 import httpx
 
@@ -15,6 +17,18 @@ from deadwax.sources.config import DIRECT
 # Seconds to open a connection, TLS included. A stalled connect is retried sooner than one
 # request timeout: in full lookups the retry of a 15 s connect timeout connected in 1-4 s.
 CONNECT_TIMEOUT = 5.0
+
+
+@cache
+def ssl_context(*, trust_env: bool) -> ssl.SSLContext:
+    """Return the process-wide default TLS context, built on first use (about 20 ms).
+
+    Sharing is safe here: httpcore sets the same ALPN list on it for every pool, since all
+    clients use HTTP/2, and TLS contexts carry no event-loop state. One context per
+    ``trust_env`` value keeps ``SSL_CERT_FILE`` and ``SSL_CERT_DIR`` honored only when
+    httpx itself would honor them.
+    """
+    return httpx.create_ssl_context(trust_env=trust_env)
 
 
 class _BypassTransport(httpx.AsyncBaseTransport):
@@ -50,8 +64,8 @@ def _transport(
     if transport is not None or proxy is None or proxy == DIRECT or not bypass:
         return transport
     return _BypassTransport(
-        httpx.AsyncHTTPTransport(http2=True, proxy=proxy),
-        httpx.AsyncHTTPTransport(http2=True),
+        httpx.AsyncHTTPTransport(verify=ssl_context(trust_env=True), http2=True, proxy=proxy),
+        httpx.AsyncHTTPTransport(verify=ssl_context(trust_env=True), http2=True),
         bypass,
     )
 
@@ -73,6 +87,7 @@ class HttpxFetcher:
     ) -> None:
         self._max_bytes = max_bytes
         routed = _transport(proxy, bypass, transport)
+        trust_env = proxy is None
         self._client = httpx.AsyncClient(
             headers=dict(headers),
             timeout=httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT)),
@@ -81,7 +96,8 @@ class HttpxFetcher:
             transport=routed,
             # A given transport, such as a test's or the bypass one, carries the route.
             proxy=proxy if proxy != DIRECT and routed is None else None,
-            trust_env=proxy is None,
+            trust_env=trust_env,
+            verify=ssl_context(trust_env=trust_env),
         )
 
     async def fetch(self, request: Request) -> Response:

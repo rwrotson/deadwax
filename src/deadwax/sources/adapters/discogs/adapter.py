@@ -255,7 +255,7 @@ class DiscogsAdapter(HttpAdapter):
         kind = query.kind or (key.kind if key is not None else None) or EntityKind.ALBUM
         release = await self._hinted_track_release(query, key)
         if release is not None:
-            return await self._with_master(release, None, kind, key)
+            return await self._with_master(release, None, kind, key, context)
 
         target = await self._target(query, context, key)
         if target is None:
@@ -270,7 +270,7 @@ class DiscogsAdapter(HttpAdapter):
             release_id = str(master.main_release)
 
         release = await self._get(models.Release, f"releases/{release_id}")
-        return await self._with_master(release, master, kind, key, master_id)
+        return await self._with_master(release, master, kind, key, context, master_id)
 
     async def _hinted_track_release(
         self,
@@ -297,12 +297,13 @@ class DiscogsAdapter(HttpAdapter):
         release = await self._existing_release(result)
         return release if release is not None and p.lists_version(release, key) else None
 
-    async def _with_master(
+    async def _with_master(  # noqa: PLR0913, PLR0917 -- one lookup's independent inputs
         self,
         release: models.Release,
         master: models.Master | None,
         kind: EntityKind,
         key: RecordKey | None,
+        context: LookupContext,
         master_id: str | None = None,
     ) -> Partial:
         failed: list[Exception] = []
@@ -312,7 +313,7 @@ class DiscogsAdapter(HttpAdapter):
                 self._get(models.Master, f"masters/{linked}"), None, failed
             )
 
-        return await self._partial(release, master, kind, key, failed)
+        return await self._partial(release, master, kind, key, context, failed)
 
     async def _target(
         self,
@@ -395,14 +396,18 @@ class DiscogsAdapter(HttpAdapter):
             return str(found.id), None
         return (str(found.master_id) if found.master_id else None), str(found.id)
 
-    async def _partial(
+    async def _partial(  # noqa: PLR0913, PLR0917 -- one lookup's independent inputs
         self,
         release: models.Release,
         master: models.Master | None,
         kind: EntityKind,
         key: RecordKey | None,
+        context: LookupContext,
         failed: list[Exception],
     ) -> Partial:
+        # The extra requests feed relations only; tags, credits, texts, and links come from
+        # the release and master read above.
+        related = context.wants(Capability.RELATIONS)
         release_url = p.page("release", release.id)
         group_url = p.page("master", master.id) if master is not None else release_url
         group_scope = Scope.RELEASE_GROUP if master is not None else Scope.RELEASE
@@ -425,18 +430,20 @@ class DiscogsAdapter(HttpAdapter):
                 raise NotFoundError("the track is not on the Discogs release", url=release_url)
             candidate = p.track_candidate(release, master, track)
             people = p.release_credits(release, track)
-            relations += await self.secondary(
-                self._compilations(track, release, master), [], failed
-            )
+            if related:
+                relations += await self.secondary(
+                    self._compilations(track, release, master), [], failed
+                )
             relations.append(p.appears_on(release, master))
         else:
             candidate = p.album_candidate(release, master)
             people = p.release_credits(release)
-        relations += await self.secondary(self._versions(master, release), [], failed)
-        relations += await self.secondary(self._artist(release), [], failed)
-        relations += await self.secondary(
-            self._label_releases(release, candidate.title), [], failed
-        )
+        if related:
+            relations += await self.secondary(self._versions(master, release), [], failed)
+            relations += await self.secondary(self._artist(release), [], failed)
+            relations += await self.secondary(
+                self._label_releases(release, candidate.title), [], failed
+            )
 
         return Partial(
             source=self.name,
