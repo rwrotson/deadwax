@@ -513,7 +513,7 @@ def test_verbose_enables_debug_logging(
     runner.invoke(app, ["sources", "--debug"])
 
     assert clean_root_logger.level == logging.DEBUG
-    assert logging.getLogger("httpx").level == logging.NOTSET
+    assert logging.getLogger("httpx").level == logging.WARNING
 
 
 def test_browser_prompts_reach_stderr_without_verbose(
@@ -858,3 +858,25 @@ def test_a_lookup_with_hints_is_journaled(fake: FakeLookup, tmp_path: Path) -> N
     query = events["query.parsed"]["query"]
     assert isinstance(query, dict)
     assert (query["year"], query["format"], query["label"]) == (1994, "CD", None)
+
+
+@pytest.mark.parametrize("source", ["env", "toml"])
+def test_invalid_proxy_error_does_not_print_the_password(
+    source: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    proxy = "socks5://user:hunter2@h:1"
+    args = ["sources"]
+    if source == "env":
+        monkeypatch.setenv("DEADWAX_HTTP__PROXY", proxy)
+    else:
+        config = tmp_path / "c.toml"
+        config.write_text(f'[http]\nproxy = "{proxy}"\n')
+        args = ["sources", "--config", str(config)]
+
+    result = runner.invoke(app, args)
+
+    assert result.exit_code == EXIT_USAGE
+    assert result.stderr.startswith("Invalid configuration:")
+    assert "hunter2" not in result.stderr

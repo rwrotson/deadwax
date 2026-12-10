@@ -2,7 +2,10 @@ import json
 import logging
 import logging.handlers
 from pathlib import Path
+from typing import Literal
 
+import hpack
+import httpx
 import pytest
 
 from deadwax.core import TraceEvent, trace, trace_scope
@@ -226,3 +229,33 @@ def test_console_shows_trace_event_fields(
 
     event = json.loads(capsys.readouterr().err.splitlines()[-1])
     assert (event["event"], event["source"], event["score"]) == ("search.pick", "itunes", 1)
+
+
+@pytest.mark.parametrize("level", ["INFO", "DEBUG"])
+def test_setup_logging_keeps_secrets_of_wire_loggers_out_of_output(
+    level: Literal["INFO", "DEBUG"],
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    clean_root_logger: logging.Logger,
+) -> None:
+    setup_logging(LogSettings(level=level, file_level=level, console_level=level, dir=tmp_path))
+    secret = "hunter2-secret"
+
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
+        client.get(f"https://example.test/path?api_key={secret}")
+    hpack.Encoder().encode([("authorization", f"Bearer {secret}")])
+    logging.getLogger("websockets.client").debug("> Authorization: %s", secret)
+    for handler in clean_root_logger.handlers:
+        handler.flush()
+
+    assert secret not in capfd.readouterr().err
+    assert secret not in (tmp_path / "deadwax.log").read_text()
+
+
+def test_setup_logging_holds_wire_loggers_at_warning_on_every_call(
+    clean_root_logger: logging.Logger,
+) -> None:
+    setup_logging(LogSettings(level="DEBUG"))
+    setup_logging(LogSettings(level="DEBUG"))
+    for name in ("httpx", "httpcore", "hpack", "websockets"):
+        assert logging.getLogger(name).level == logging.WARNING

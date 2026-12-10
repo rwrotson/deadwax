@@ -70,8 +70,17 @@ def _prepare_handlers(
     return handlers
 
 
+# Dependency loggers that record request URLs or headers (query-string keys, Authorization).
+_WIRE_LOGGERS = ("httpx", "httpcore", "hpack", "websockets")
+
+
 def setup_logging(config: LogSettings | None = None, *, console: bool = True) -> None:
-    """Configure structlog and stdlib handlers for an application that uses the library."""
+    """Configure structlog and stdlib handlers for an application that uses the library.
+
+    The wire-level loggers of the HTTP and WebSocket dependencies (httpx, httpcore, hpack,
+    websockets) are held at WARNING whatever the configured level, because they log request URLs
+    and headers that carry API keys and tokens.
+    """
     if config is None:
         config = LogSettings()
 
@@ -117,6 +126,8 @@ def setup_logging(config: LogSettings | None = None, *, console: bool = True) ->
     for handler in handlers:
         root_logger.addHandler(handler)
     root_logger.setLevel(config.level)
+    for name in _WIRE_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
     structlog.configure(
         processors=[*shared_processors, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],

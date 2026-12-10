@@ -52,6 +52,8 @@ class Settings(BaseSettings):
         env_nested_delimiter="__",
         env_ignore_empty=True,
         extra="ignore",
+        # Errors are printed; they must not echo input such as a proxy URL with a password.
+        hide_input_in_errors=True,
     )
 
     config_file: Path | None = Field(

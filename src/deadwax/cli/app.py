@@ -161,10 +161,6 @@ def _settings(config: Path | None, verbose: bool, **overrides: object) -> Settin
     log = settings.log.model_copy(update={"level": "DEBUG"}) if verbose else settings.log
     setup_logging(log, console=verbose)
     _show_browser_notices(not verbose)
-    if not verbose:
-        # httpx logs every request at INFO; deadwax reports failures in the dossier instead.
-        for name in ("httpx", "httpcore"):
-            logging.getLogger(name).setLevel(logging.WARNING)
     return settings
 
 

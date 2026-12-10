@@ -169,6 +169,7 @@ Library modules log through `logging.getLogger(__name__)`. The `NullHandler` on 
 3. It replaces the handlers it created before and keeps all others.
 4. It adds a stderr handler (console or JSON) and, when a log directory is set, a rotating JSON file handler.
 5. It configures structlog to render through the same stdlib handlers, so structlog and stdlib records share one format.
+6. It holds the `httpx`, `httpcore`, `hpack`, and `websockets` loggers at WARNING at every level, because they log request URLs and headers that carry API keys and tokens.
 
 The `deadwax` command calls it with `LogSettings` loaded from `DEADWAX_LOG__*`.
 
