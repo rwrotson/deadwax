@@ -360,3 +360,18 @@ async def test_artist_search_without_matching_item() -> None:
 
     with pytest.raises(NotFoundError, match="no matching Wikidata item"):
         await make(wikidata=respond).lookup(query, LookupContext(query=query))
+
+
+@pytest.mark.asyncio
+async def test_a_failed_article_keeps_the_claims() -> None:
+    adapter = make(articles=lambda _: [])
+    artist = ArtistQuery(name="Pesnya")
+
+    track = await adapter.lookup(TRACK, with_qid(TRACK, "Q1"))
+    name = await adapter.lookup(artist, with_qid(artist, "Q1"))
+    await adapter.aclose()
+
+    assert [t.name for t in track.tags] == ["post-punk"]
+    assert track.texts == []
+    # The Russian and the English article.
+    assert len(track.errors) == len(name.errors) == 2

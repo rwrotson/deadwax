@@ -7,6 +7,7 @@ from deadwax.core import (
     AlbumQuery,
     Capability,
     EntityKind,
+    ErrorKind,
     Identity,
     IdKind,
     LookupContext,
@@ -311,6 +312,7 @@ async def test_artist_relations_are_not_read_without_the_relations_facet() -> No
     assert partial.relations == []
 
 
+UNREADABLE: list[object] = []
 COVER_WORK = {"id": MBID.format(8), "title": "Original Song"}
 COVER_RECORDING = {
     **RECORDING,
@@ -328,6 +330,7 @@ async def test_cover_link_survives_missing_work_details(title: str) -> None:
     routes = {
         "recording": {"recordings": [COVER_RECORDING]},
         f"recording/{COVER_RECORDING['id']}": COVER_RECORDING,
+        f"work/{COVER_WORK['id']}": UNREADABLE,
         **artist_route(),
     }
 
@@ -348,7 +351,7 @@ async def test_cover_link_survives_missing_work_details(title: str) -> None:
             source="musicbrainz", url=f"https://musicbrainz.org/recording/{COVER_RECORDING['id']}"
         ),
     ]
-    assert partial.errors[0].url == f"https://musicbrainz.org/work/{COVER_WORK['id']}"
+    assert [error.kind for error in partial.errors] == [ErrorKind.FAILED]
 
 
 @pytest.mark.asyncio
@@ -583,3 +586,54 @@ async def test_recordings_of_an_isrc_rank_by_the_hints() -> None:
 
     assert candidate.ids[IdKind.MUSICBRAINZ_RECORDING] == MBID.format("d")
     assert asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_recording_alone_gives_a_candidate_when_the_rest_fails() -> None:
+    release = {"id": MBID.format(8), "title": "Amplified Heart", "release-group": GROUP}
+    recording = {
+        **RECORDING,
+        "releases": [release],
+        "relations": [{"type": "performance", "target-type": "work", "work": COVER_WORK}],
+    }
+    query = parse_query(f"https://musicbrainz.org/recording/{RECORDING['id']}")
+    routes: dict[str, object] = {
+        f"recording/{RECORDING['id']}": recording,
+        f"release/{release['id']}": UNREADABLE,
+        f"release-group/{GROUP['id']}": UNREADABLE,
+        f"work/{COVER_WORK['id']}": UNREADABLE,
+        f"artist/{ARTIST['id']}": UNREADABLE,
+    }
+
+    partial = await lookup(query, routes)
+
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert partial.candidate.title == "Missing"
+    assert [error.kind for error in partial.errors] == [ErrorKind.FAILED] * 4
+
+
+@pytest.mark.asyncio
+async def test_an_album_survives_its_failed_release_and_artist() -> None:
+    release = {"id": MBID.format(8), "title": "Amplified Heart"}
+    query = parse_query(f"https://musicbrainz.org/release-group/{GROUP['id']}")
+    routes: dict[str, object] = {
+        f"release-group/{GROUP['id']}": {**GROUP, "releases": [release]},
+        f"release/{release['id']}": UNREADABLE,
+        f"artist/{ARTIST['id']}": UNREADABLE,
+    }
+
+    partial = await lookup(query, routes)
+
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert partial.candidate.title == "Amplified Heart"
+    assert len(partial.errors) == 2
+
+
+@pytest.mark.asyncio
+async def test_an_artist_survives_failed_releases() -> None:
+    query = parse_query(f"https://musicbrainz.org/artist/{ARTIST['id']}")
+
+    partial = await lookup(query, {f"artist/{ARTIST['id']}": ARTIST, "release-group": UNREADABLE})
+
+    assert partial.candidate is not None
+    assert len(partial.errors) == 1

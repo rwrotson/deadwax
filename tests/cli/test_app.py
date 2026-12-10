@@ -880,3 +880,21 @@ def test_invalid_proxy_error_does_not_print_the_password(
     assert result.exit_code == EXIT_USAGE
     assert result.stderr.startswith("Invalid configuration:")
     assert "hunter2" not in result.stderr
+
+
+def test_the_timeout_option_wins_over_every_source_setting(
+    fake: FakeLookup,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEADWAX_SOURCES__NTS__TIMEOUT", "60")
+
+    saved = runner.invoke(app, ["lookup", "--track", "Radiohead - Reckoner"])
+    flagged = runner.invoke(
+        app, ["lookup", "--track", "Radiohead - Reckoner", "--timeout", "5", "--headed"]
+    )
+
+    assert (saved.exit_code, flagged.exit_code) == (0, 0), flagged.output
+    before, after = (call[1] for call in fake.calls)
+    sources = ("musicbrainz", "nts", "tracklists")
+    assert [before.timeout_for(source) for source in sources] == [30, 60, 120]
+    assert [after.timeout_for(source) for source in sources] == [5, 5, 5]

@@ -140,9 +140,14 @@ class TracklistsAdapter(SearchPageAdapter):
             title=candidate.title,
             kind=EntityKind.TRACK,
         )
+        failed: list[Exception] = []
         relations = [
-            r for set_url in sets[: parse.MAX_SETS] for r in await self._set(set_url, confirmed)
+            relation
+            for set_url in sets[: parse.MAX_SETS]
+            for relation in await self.secondary(self._set(set_url, confirmed), [], failed)
         ]
+        if failed and not relations:
+            raise failed[0]
         if not relations:
             raise NotFoundError("no verified 1001Tracklists set with this track", url=response.url)
-        return partial.model_copy(update={"relations": relations})
+        return partial.model_copy(update={"relations": relations, "errors": self.errors(failed)})

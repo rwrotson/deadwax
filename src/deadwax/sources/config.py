@@ -309,6 +309,14 @@ def _rate(default: float, note: str = "") -> Any:  # noqa: ANN401 -- a Pydantic 
     return Field(default=default, gt=0, description=f"Requests per second{note}")
 
 
+def _timeout(default: float | None = None) -> Any:  # noqa: ANN401 -- a Pydantic field
+    return Field(
+        default=default,
+        gt=0,
+        description="Seconds per lookup of this source; adapter_timeout when unset",
+    )
+
+
 def _transports(*default: Escalation) -> Any:  # noqa: ANN401 -- a Pydantic field
     return Field(
         default=default,
@@ -340,6 +348,7 @@ class SourceSettings(_Model):
         ge=0,
         description="Cache lifetime in seconds; cache.ttl when unset",
     )
+    timeout: float | None = _timeout()
     user_agent: str | None = Field(
         default=None,
         description="User-Agent of this source's requests; the source default when unset",
@@ -636,6 +645,8 @@ class TracklistsSettings(SourceSettings):
     """Settings of the 1001Tracklists source."""
 
     rate: float = _rate(0.125)
+    # A search, a track page, and five sets, 8 s apart.
+    timeout: float | None = _timeout(120.0)
     # Patchright first: the search is a POST, which Nodriver cannot send.
     html_transports: Transports = _transports(Escalation.BROWSER, Escalation.NODRIVER)
     browser_headless: bool | None = _headless(default=False)
@@ -714,6 +725,10 @@ class LookupConfig(_Model):
     )
     concurrency: int = Field(default=8, ge=1, description="Sources queried at once in a lookup")
     sources: PerSourceSettings = PerSourceSettings()
+
+    def timeout_for(self, source: str) -> float:
+        """Return the seconds one lookup of a source may take."""
+        return self.sources.of(source).timeout or self.adapter_timeout
 
     def client_settings(self, source: str) -> ClientSettings:
         """Resolve the HTTP settings of a source's clients."""

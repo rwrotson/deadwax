@@ -192,13 +192,18 @@ class DiscogsAdapter(HttpAdapter):
         artist = await self._get(models.Artist, f"artists/{artist_id}")
         candidate = p.artist_candidate(artist)
         url = p.page("artist", artist.id)
+        failed: list[Exception] = []
         relations = []
         if context.wants(Capability.RELATIONS):
-            found = await self._get(
-                models.ArtistReleases,
-                f"artists/{artist.id}/releases",
-                sort="year",
-                per_page=PAGE_SIZE,
+            found = await self.secondary(
+                self._get(
+                    models.ArtistReleases,
+                    f"artists/{artist.id}/releases",
+                    sort="year",
+                    per_page=PAGE_SIZE,
+                ),
+                models.ArtistReleases(),
+                failed,
             )
             relations = p.artist_relations(artist, aliases_as_aliases=True)
             relations += p.artist_release_relations(found.releases, url)
@@ -209,6 +214,7 @@ class DiscogsAdapter(HttpAdapter):
             relations=relations,
             links=p.profile_links(artist.urls, LinkTarget.ARTIST, url),
             artwork=p.images(artist.images, ArtworkKind.ARTIST, Scope.ARTIST, url),
+            errors=self.errors(failed),
         )
 
     async def find_label(self, query: LabelQuery, context: LookupContext) -> Partial:
@@ -219,12 +225,17 @@ class DiscogsAdapter(HttpAdapter):
         label = await self._get(models.Label, f"labels/{label_id}")
         candidate = p.label_candidate(label)
         url = p.page("label", label.id)
+        failed: list[Exception] = []
         relations = []
         if context.wants(Capability.RELATIONS):
-            found = await self._get(
-                models.LabelReleases,
-                f"labels/{label.id}/releases",
-                per_page=PAGE_SIZE,
+            found = await self.secondary(
+                self._get(
+                    models.LabelReleases,
+                    f"labels/{label.id}/releases",
+                    per_page=PAGE_SIZE,
+                ),
+                models.LabelReleases(),
+                failed,
             )
             relations = p.label_hierarchy(label)
             relations += p.label_release_relations(found.releases, candidate.name, label.id)
@@ -235,10 +246,11 @@ class DiscogsAdapter(HttpAdapter):
             relations=relations,
             links=p.profile_links(label.urls, LinkTarget.LABEL, url),
             artwork=p.images(label.images, ArtworkKind.OTHER, Scope.LABEL, url),
+            errors=self.errors(failed),
         )
 
     async def find(self, query: Query, context: LookupContext) -> Partial:
-        """Read the master and its main release, then versions, artist, label, and reviews."""
+        """Read the release or the master's main release, then versions, artist, and label."""
         key = search_key(query, context)
         kind = query.kind or (key.kind if key is not None else None) or EntityKind.ALBUM
         release = await self._hinted_track_release(query, key)
@@ -250,14 +262,15 @@ class DiscogsAdapter(HttpAdapter):
             return self._skipped_search()
 
         master_id, release_id = target
-        master = await self._get(models.Master, f"masters/{master_id}") if master_id else None
-        if release_id is None and master is not None and master.main_release is not None:
-            release_id = str(master.main_release)
+        master = None
         if release_id is None:
-            raise NotFoundError("the Discogs master names no main release")
+            master = await self._get(models.Master, f"masters/{master_id}")
+            if master.main_release is None:
+                raise NotFoundError("the Discogs master names no main release")
+            release_id = str(master.main_release)
 
         release = await self._get(models.Release, f"releases/{release_id}")
-        return await self._with_master(release, master, kind, key)
+        return await self._with_master(release, master, kind, key, master_id)
 
     async def _hinted_track_release(
         self,
@@ -290,11 +303,16 @@ class DiscogsAdapter(HttpAdapter):
         master: models.Master | None,
         kind: EntityKind,
         key: RecordKey | None,
+        master_id: str | None = None,
     ) -> Partial:
-        if master is None and release.master_id:
-            master = await self._get(models.Master, f"masters/{release.master_id}")
+        failed: list[Exception] = []
+        linked = master_id or release.master_id
+        if master is None and linked:
+            master = await self.secondary(
+                self._get(models.Master, f"masters/{linked}"), None, failed
+            )
 
-        return await self._partial(release, master, kind, key)
+        return await self._partial(release, master, kind, key, failed)
 
     async def _target(
         self,
@@ -383,6 +401,7 @@ class DiscogsAdapter(HttpAdapter):
         master: models.Master | None,
         kind: EntityKind,
         key: RecordKey | None,
+        failed: list[Exception],
     ) -> Partial:
         release_url = p.page("release", release.id)
         group_url = p.page("master", master.id) if master is not None else release_url
@@ -406,14 +425,18 @@ class DiscogsAdapter(HttpAdapter):
                 raise NotFoundError("the track is not on the Discogs release", url=release_url)
             candidate = p.track_candidate(release, master, track)
             people = p.release_credits(release, track)
-            relations += await self._compilations(track, release, master)
+            relations += await self.secondary(
+                self._compilations(track, release, master), [], failed
+            )
             relations.append(p.appears_on(release, master))
         else:
             candidate = p.album_candidate(release, master)
             people = p.release_credits(release)
-        relations += await self._versions(master, release)
-        relations += await self._artist(release)
-        relations += await self._label_releases(release, candidate.title)
+        relations += await self.secondary(self._versions(master, release), [], failed)
+        relations += await self.secondary(self._artist(release), [], failed)
+        relations += await self.secondary(
+            self._label_releases(release, candidate.title), [], failed
+        )
 
         return Partial(
             source=self.name,
@@ -424,6 +447,7 @@ class DiscogsAdapter(HttpAdapter):
             relations=relations,
             links=p.links(release, master),
             artwork=p.images(release.images, ArtworkKind.FRONT, Scope.RELEASE, release_url),
+            errors=self.errors(failed),
         )
 
     async def _versions(

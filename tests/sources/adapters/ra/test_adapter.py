@@ -9,11 +9,13 @@ from deadwax import (
     ErrorKind,
     HttpSettings,
     LookupConfig,
+    Provenance,
+    ReviewLink,
     Scope,
     TextKind,
     lookup,
 )
-from deadwax.core import BlockedError, LookupContext, RecordKey
+from deadwax.core import BlockedError, LookupContext, RecordKey, SourceError
 from deadwax.sources._http import HttpResources
 from deadwax.sources.adapters.ra import ResidentAdvisorAdapter
 from deadwax.sources.adapters.ra.models import Review
@@ -141,3 +143,41 @@ async def test_blocked_graphql_search() -> None:
             await adapter.lookup(query, LookupContext(query=query))
     finally:
         await adapter.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("good", ["1", None])
+async def test_a_failed_review_keeps_the_others(good: str | None) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if json.loads(request.content)["variables"]["id"] != good:
+            return httpx.Response(200, json={"errors": [{"message": "down"}], "data": {}})
+        review = {
+            "type": "ALBUM",
+            "title": "Burial - Untrue",
+            "content": "<p>Full review.</p>",
+            "artists": [{"name": "Burial"}],
+        }
+        return httpx.Response(200, json={"data": {"review": review}})
+
+    query = AlbumQuery(artist="Burial", title="Untrue")
+    context = LookupContext(
+        query=query,
+        review_links=[
+            ReviewLink(url=url, sources=[Provenance(source="test", url=url)])
+            for url in ("https://ra.co/reviews/1", "https://ra.co/reviews/2")
+        ],
+    )
+    config = LookupConfig(http=HttpSettings(escalation=(), retries=0))
+    adapter = ResidentAdvisorAdapter(config, HttpResources(transport=httpx.MockTransport(respond)))
+
+    try:
+        if good is None:
+            with pytest.raises(SourceError, match="GraphQL returned errors"):
+                await adapter.lookup(query, context)
+            return
+        partial = await adapter.lookup(query, context)
+    finally:
+        await adapter.aclose()
+
+    assert [text.body for text in partial.texts] == ["Full review."]
+    assert len(partial.errors) == 1

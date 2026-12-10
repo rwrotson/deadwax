@@ -378,16 +378,34 @@ async def test_independent_requests_run_at_once(kind: EntityKind, requests: int)
 
 
 @pytest.mark.asyncio
-async def test_a_failed_request_fails_the_lookup_and_cancels_the_others() -> None:
-    # The other requests wait for ever; only the failure ends the lookup.
-    adapter = make(routes={"/similar-artists/json": FAIL}, gate=asyncio.Barrier(99))
+async def test_a_failed_request_keeps_what_the_others_found() -> None:
+    adapter = make(routes={"/similar-artists/json": FAIL})
     found = context(
         EntityKind.TRACK,
         (IdKind.MUSICBRAINZ_RECORDING, RECORDING),
         (IdKind.MUSICBRAINZ_ARTIST, ARTIST),
     )
 
-    async with asyncio.timeout(5):
-        with pytest.raises(SourceError, match="HTTP 500"):
-            await adapter.lookup(found.query, found)
+    partial = await adapter.lookup(found.query, found)
+    await adapter.aclose()
+
+    assert partial.metrics
+    assert RelationKind.SIMILAR in {r.kind for r in partial.relations}
+    [error] = partial.errors
+    assert "HTTP 500" in error.reason
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", [EntityKind.TRACK, EntityKind.ALBUM])
+async def test_the_lookup_fails_when_every_request_does(kind: EntityKind) -> None:
+    adapter = make(routes=dict.fromkeys(ROUTES, FAIL))
+    found = context(
+        kind,
+        (IdKind.MUSICBRAINZ_RECORDING, RECORDING),
+        (IdKind.MUSICBRAINZ_RELEASE_GROUP, GROUP),
+        (IdKind.MUSICBRAINZ_ARTIST, ARTIST),
+    )
+
+    with pytest.raises(SourceError, match="HTTP 500"):
+        await adapter.lookup(found.query, found)
     await adapter.aclose()

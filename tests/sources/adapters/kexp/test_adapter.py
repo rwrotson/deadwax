@@ -140,3 +140,21 @@ async def test_no_plays_of_the_record() -> None:
 )
 def test_playlist_url(airdate: str, page: str) -> None:
     assert playlist_url(airdate) == f"https://www.kexp.org/playlist/{page}/"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_show_keeps_the_plays() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if "/shows/" in request.url.path:
+            return httpx.Response(500)
+        return httpx.Response(200, json={"results": PLAYS})
+
+    config = LookupConfig.model_validate({"http": {"retries": 0, "escalation": []}})
+    adapter = KexpAdapter(config, HttpResources(transport=httpx.MockTransport(respond)))
+    found = context(EntityKind.TRACK)
+
+    partial = await adapter.lookup(found.query, found)
+    await adapter.aclose()
+
+    assert [r.target.name for r in partial.relations] == ["KEXP", "KEXP"]
+    assert len(partial.errors) == 1

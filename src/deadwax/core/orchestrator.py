@@ -122,13 +122,22 @@ async def run_source[T](
             source=source, kind=ErrorKind.TIMEOUT, reason=f"no answer within {seconds:g} s"
         )
     except SourceError as error:
-        kind = next((k for cls, k in _ERROR_KINDS if isinstance(error, cls)), ErrorKind.FAILED)
-        return AdapterError(source=source, kind=kind, reason=str(error), url=error.url)
+        return adapter_error(source, error)
     except Exception as error:
         logger.warning("%s failed", source, exc_info=True)
-        return AdapterError(
-            source=source, kind=ErrorKind.FAILED, reason=f"{type(error).__name__}: {error}"
-        )
+        return adapter_error(source, error)
+
+
+def adapter_error(source: str, error: Exception) -> AdapterError:
+    """Describe the failure of a source or of one of its requests."""
+    if isinstance(error, SourceError):
+        kind = next((k for cls, k in _ERROR_KINDS if isinstance(error, cls)), ErrorKind.FAILED)
+        return AdapterError(source=source, kind=kind, reason=str(error), url=error.url)
+    if isinstance(error, TimeoutError):
+        return AdapterError(source=source, kind=ErrorKind.TIMEOUT, reason=str(error))
+    return AdapterError(
+        source=source, kind=ErrorKind.FAILED, reason=f"{type(error).__name__}: {error}"
+    )
 
 
 class LookupOptions(BaseModel):

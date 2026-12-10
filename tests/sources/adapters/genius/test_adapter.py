@@ -125,3 +125,24 @@ async def test_blocked_page_keeps_api_facts() -> None:
     assert any(text.kind is TextKind.EDITORIAL for text in partial.texts)
     assert all(text.kind is not TextKind.LYRICS for text in partial.texts)
     assert partial.errors
+
+
+@pytest.mark.asyncio
+async def test_failed_annotations_keep_the_song() -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/referents":
+            return httpx.Response(200, text="<html>")
+        return response(request)
+
+    config = LookupConfig(
+        sources=PerSourceSettings(genius=GeniusSettings(token=SecretStr("test-token"))),
+    )
+    adapter = GeniusAdapter(config, HttpResources(transport=httpx.MockTransport(broken)))
+    query = parse_query("Example Artist - Example Song", kind=EntityKind.TRACK)
+    try:
+        partial = await adapter.lookup(query, LookupContext(query=query))
+    finally:
+        await adapter.aclose()
+
+    assert {text.kind for text in partial.texts} == {TextKind.EDITORIAL, TextKind.LYRICS}
+    assert len(partial.errors) == 1

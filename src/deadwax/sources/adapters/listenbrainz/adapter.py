@@ -155,26 +155,45 @@ class ListenBrainzAdapter(HttpAdapter):
         counted = recording if context.wants(Capability.METRICS) else None
         related = context.wants(Capability.RELATIONS)
         reviewed = context.wants(Capability.TEXTS)
+        failed: list[Exception] = []
         async with _at_once() as requests:
             metrics = requests.create_task(
-                self._metrics("recording", counted, Scope.RECORDING, url)
+                self.secondary(
+                    self._metrics("recording", counted, Scope.RECORDING, url), [], failed
+                )
             )
             similar = requests.create_task(
-                self._similar_recordings(recording if related else None, url)
+                self.secondary(
+                    self._similar_recordings(recording if related else None, url), [], failed
+                )
             )
-            artists = requests.create_task(self._similar_artists(artist if related else None))
-            radio = requests.create_task(self._radio(artist if related else None))
+            artists = requests.create_task(
+                self.secondary(self._similar_artists(artist if related else None), [], failed)
+            )
+            radio = requests.create_task(
+                self.secondary(self._radio(artist if related else None), [], failed)
+            )
             own = requests.create_task(
-                self._reviews("recording", recording if reviewed else None, Scope.RECORDING)
+                self.secondary(
+                    self._reviews("recording", recording if reviewed else None, Scope.RECORDING),
+                    [],
+                    failed,
+                )
             )
             album = requests.create_task(
-                self._reviews("release_group", group if reviewed else None, Scope.RELEASE_GROUP)
+                self.secondary(
+                    self._reviews(
+                        "release_group", group if reviewed else None, Scope.RELEASE_GROUP
+                    ),
+                    [],
+                    failed,
+                )
             )
-        return Partial(
-            source=self.name,
-            metrics=metrics.result(),
-            relations=[*similar.result(), *artists.result(), *radio.result()],
-            texts=[*own.result(), *album.result()],
+        return self._partial(
+            metrics.result(),
+            [*similar.result(), *artists.result(), *radio.result()],
+            [*own.result(), *album.result()],
+            failed,
         )
 
     async def _album(self, group: str, artist: str | None, context: LookupContext) -> Partial:
@@ -182,19 +201,43 @@ class ListenBrainzAdapter(HttpAdapter):
         counted = group if context.wants(Capability.METRICS) else None
         related = context.wants(Capability.RELATIONS)
         reviewed = context.wants(Capability.TEXTS)
+        failed: list[Exception] = []
         async with _at_once() as requests:
             metrics = requests.create_task(
-                self._metrics("release-group", counted, Scope.RELEASE_GROUP, url)
+                self.secondary(
+                    self._metrics("release-group", counted, Scope.RELEASE_GROUP, url), [], failed
+                )
             )
-            artists = requests.create_task(self._similar_artists(artist if related else None))
+            artists = requests.create_task(
+                self.secondary(self._similar_artists(artist if related else None), [], failed)
+            )
             texts = requests.create_task(
-                self._reviews("release_group", group if reviewed else None, Scope.RELEASE_GROUP)
+                self.secondary(
+                    self._reviews(
+                        "release_group", group if reviewed else None, Scope.RELEASE_GROUP
+                    ),
+                    [],
+                    failed,
+                )
             )
+        return self._partial(metrics.result(), artists.result(), texts.result(), failed)
+
+    def _partial(
+        self,
+        metrics: list[Metric],
+        relations: list[Relation],
+        texts: list[Text],
+        failed: list[Exception],
+    ) -> Partial:
+        """Return what the requests found; raise the first failure when that is nothing."""
+        if failed and not (metrics or relations or texts):
+            raise failed[0]
         return Partial(
             source=self.name,
-            metrics=metrics.result(),
-            relations=artists.result(),
-            texts=texts.result(),
+            metrics=metrics,
+            relations=relations,
+            texts=texts,
+            errors=self.errors(failed),
         )
 
 
@@ -202,7 +245,7 @@ class ListenBrainzAdapter(HttpAdapter):
 async def _at_once() -> AsyncIterator[asyncio.TaskGroup]:
     """Run independent requests at once, so the slowest, not their sum, bounds the lookup.
 
-    The first failure cancels the others and is raised as itself.
+    Failed requests are the caller's to handle; any other error cancels the rest and is raised.
     """
     try:
         async with asyncio.TaskGroup() as group:

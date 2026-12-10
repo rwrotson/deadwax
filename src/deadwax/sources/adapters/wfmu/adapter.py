@@ -126,14 +126,18 @@ class WfmuAdapter(HttpAdapter):
             body=urlencode({"id": artist_id}).encode(),
         )
         plays = parse.plays(response.content, key)[: parse.MAX_PLAYLISTS]
+        failed: list[Exception] = []
         partials: list[Partial] = []
         for read, (url, date) in enumerate(plays):
             left = adapter_time_left()
             if partials and left is not None and left < parse.PLAYLIST_RESERVE:
                 trace(logger, TraceEvent.WFMU_TRUNCATED, read=read, remaining=len(plays) - read)
                 break
-            if (partial := await self._playlist(url, key, date)) is not None:
+            partial = await self.secondary(self._playlist(url, key, date), None, failed)
+            if partial is not None:
                 partials.append(partial)
+        if failed and not partials:
+            raise failed[0]
         if not partials:
             raise NotFoundError("no WFMU playlist with this recording", url=response.url)
         return Partial(
@@ -141,4 +145,5 @@ class WfmuAdapter(HttpAdapter):
             candidate=partials[0].candidate,
             relations=[relation for partial in partials for relation in partial.relations],
             texts=[text for partial in partials for text in partial.texts],
+            errors=self.errors(failed),
         )

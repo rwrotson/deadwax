@@ -108,7 +108,14 @@ class NtsAdapter(HttpAdapter):
         )
         hits = models.Search.model_validate_json(response.content).results
         matching = [hit for hit in hits if parse.hit_matches(hit, key)]
-        partials = [p for hit in matching[:10] if (p := await self._episode(hit, key)) is not None]
+        failed: list[Exception] = []
+        partials = [
+            partial
+            for hit in matching[:10]
+            if (partial := await self.secondary(self._episode(hit, key), None, failed)) is not None
+        ]
+        if failed and not partials:
+            raise failed[0]
         if not partials:
             raise NotFoundError("no NTS episode with this recording", url=response.url)
         return Partial(
@@ -116,4 +123,5 @@ class NtsAdapter(HttpAdapter):
             candidate=partials[0].candidate,
             relations=[relation for partial in partials for relation in partial.relations],
             tags=[tag for partial in partials for tag in partial.tags],
+            errors=self.errors(failed),
         )

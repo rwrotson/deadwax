@@ -163,10 +163,14 @@ class SpotifyAdapter(HttpAdapter):
         if kind is EntityKind.ALBUM:
             return p.album_partial(await self._get(models.Album, url), size)
         track = await self._get(models.Track, url)
+        failed: list[Exception] = []
         album = None
         if track.album is not None:
-            album = await self._get(models.Album, f"{API}albums/{track.album.id}")
-        return p.track_partial(track, album, size)
+            album = await self.secondary(
+                self._get(models.Album, f"{API}albums/{track.album.id}"), None, failed
+            )
+        partial = p.track_partial(track, album, size)
+        return partial.model_copy(update={"errors": self.errors(failed)})
 
     async def _find_by_code(
         self,

@@ -244,3 +244,19 @@ async def test_cover_query_rejects_original_and_same_artist_versions(number: int
             await adapter.lookup(query, LookupContext(query=query))
     finally:
         await adapter.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_originals_and_works_keep_the_performance() -> None:
+    unreadable: list[object] = []
+    adapter = make(
+        search_for(3, "Song", "Singer") | {"/performance/1": unreadable, "/work/1": unreadable}
+    )
+    query = parse_query("Singer - Song", EntityKind.TRACK)
+
+    partial = await adapter.lookup(query, LookupContext(query=query))
+    await adapter.aclose()
+
+    assert partial.candidate is not None
+    assert RelationKind.COVER_OF in {r.kind for r in partial.relations}
+    assert len(partial.errors) == 2

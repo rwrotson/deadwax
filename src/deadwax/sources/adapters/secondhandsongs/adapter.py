@@ -52,14 +52,17 @@ class SecondHandSongsAdapter(HttpAdapter):
 
         cover = key.resolved_version.kind is VersionKind.COVER
         performance = await self._cover_performance(key) if cover else await self._find(key)
+        failed: list[Exception] = []
         relations = (
             p.covers(performance, COVERS)
             if performance.is_original
-            else p.originals(performance, await self._originals(performance), COVERS)
+            else p.originals(performance, await self._originals(performance, failed), COVERS)
         )
         writers: list[Credit] = []
         for work_ref in performance.works:
-            work = await self._get(models.Work, work_ref.uri)
+            work = await self.secondary(self._get(models.Work, work_ref.uri), None, failed)
+            if work is None:
+                continue
             writers += p.writers(work)
             relations += p.adaptations(work)
         return Partial(
@@ -67,6 +70,7 @@ class SecondHandSongsAdapter(HttpAdapter):
             candidate=p.candidate(performance, cover=cover),
             credits=writers,
             relations=relations,
+            errors=self.errors(failed),
         )
 
     async def _get[M: models.ApiModel](self, model: type[M], url: str) -> M:
@@ -107,10 +111,19 @@ class SecondHandSongsAdapter(HttpAdapter):
                 return performance
         raise NotFoundError("no confirmed SecondHandSongs cover", url=f"{API}/search/performance")
 
-    async def _originals(self, performance: models.Performance) -> dict[str, models.Performance]:
+    async def _originals(
+        self,
+        performance: models.Performance,
+        failed: list[Exception],
+    ) -> dict[str, models.Performance]:
         """Original performances of the works a non-original performance performs, by URI."""
         found: dict[str, models.Performance] = {}
         for work in performance.originals:
-            if work.original is not None and work.original.uri not in found:
-                found[work.original.uri] = await self._get(models.Performance, work.original.uri)
+            if work.original is None or work.original.uri in found:
+                continue
+            original = await self.secondary(
+                self._get(models.Performance, work.original.uri), None, failed
+            )
+            if original is not None:
+                found[work.original.uri] = original
         return found

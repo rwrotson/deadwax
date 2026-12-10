@@ -1,7 +1,10 @@
+import logging
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Coroutine, Mapping, Sequence
+from typing import Any
 
 from deadwax.core import (
+    AdapterError,
     Capability,
     LookupContext,
     Lookups,
@@ -11,14 +14,22 @@ from deadwax.core import (
     Query,
     Requirement,
     SourceAccess,
+    SourceError,
     SourceGroup,
     SourceState,
     SourceStatus,
+    adapter_error,
+    adapter_reserve,
     with_kind,
 )
 from deadwax.sources._http import ClientSpec, HttpClient, HttpResources, Profile
 from deadwax.sources.config import ClientSettings, LookupConfig, SourceSettings
 from deadwax.sources.services import service_of
+
+logger = logging.getLogger(__name__)
+
+# Seconds kept, after the last secondary request, for the adapter to return what it found.
+SECONDARY_RESERVE = 2.0
 
 
 class HttpAdapter(ABC):
@@ -156,6 +167,42 @@ class HttpAdapter(ABC):
         if lookup is None:
             raise NotFoundError(f"{self.name} does not look up a record of kind {context.kind}")
         return await lookup(context)
+
+    async def secondary[T](
+        self,
+        request: Coroutine[Any, Any, T],
+        default: T,
+        failed: list[Exception],
+    ) -> T:
+        """Run a request the lookup can do without; return `default` when it fails.
+
+        A failed source, an unreadable body, or a request still running `SECONDARY_RESERVE`
+        seconds before the adapter times out is added to `failed`; a missing page is no failure.
+        Once a request ran out of time, later ones sharing `failed` do not start. The reserve
+        moves with a paused timeout; see `adapter_reserve`. Pass `failed` to `errors()`.
+        """
+        if any(isinstance(error, TimeoutError) for error in failed):
+            request.close()
+            return default
+        try:
+            async with adapter_reserve(SECONDARY_RESERVE):
+                return await request
+        except NotFoundError:
+            pass
+        except TimeoutError:
+            # Of several requests running at once, only the first reports the timeout.
+            if not any(isinstance(error, TimeoutError) for error in failed):
+                failed.append(TimeoutError("out of time before every request was answered"))
+        except SourceError as error:
+            failed.append(error)
+        except ValueError as error:
+            logger.warning("%s: unreadable answer", self.name, exc_info=True)
+            failed.append(error)
+        return default
+
+    def errors(self, failed: Sequence[Exception]) -> list[AdapterError]:
+        """Describe the failures of secondary requests for the partial's `errors`."""
+        return [adapter_error(self.name, error) for error in failed]
 
     async def aclose(self) -> None:
         """Close the HTTP client if it was opened."""

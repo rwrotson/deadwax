@@ -98,7 +98,7 @@ class Deadwax:
             )
             return result_type(errors=[error])
         try:
-            result = await run_source(adapter.name, call, self._config.adapter_timeout)
+            result = await run_source(adapter.name, call, self._config.timeout_for(adapter.name))
         finally:
             await adapter.aclose()
         if isinstance(result, AdapterError):
@@ -170,6 +170,9 @@ class Deadwax:
         adapters = build_adapters(self._config, self._resources)
         options = LookupOptions(
             adapter_timeout=self._config.adapter_timeout,
+            adapter_timeouts={
+                adapter.name: self._config.timeout_for(adapter.name) for adapter in adapters
+            },
             include=frozenset(include if include is not None else self._config.default_sources),
             exclude=frozenset(exclude),
             concurrency=self._config.concurrency,

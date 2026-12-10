@@ -822,3 +822,55 @@ async def test_a_known_artist_id_needs_no_release_search() -> None:
     identity = ArtistIdentity(external_ids=[external])
 
     assert await artist_lookup(HINTED_ARTIST, [PRESSING], CREDITS, identity) == ("4", [])
+
+
+@pytest.mark.asyncio
+async def test_a_release_survives_its_failed_secondary_requests() -> None:
+    down: Route = (500, {})
+    table = dict.fromkeys(routes(), down) | {f"{API}/releases/10": (200, RELEASE)}
+    adapter = make(table, token="t", search=lambda _: down)
+
+    album = await adapter.lookup(ALBUM, with_ids(ALBUM, discogs_release="10", discogs_master="1"))
+    track = await adapter.lookup(TRACK, with_ids(TRACK, discogs_release="10"))
+    await adapter.aclose()
+
+    assert isinstance(album.candidate, RecordCandidate)
+    assert album.candidate.title == "Record"
+    # The master, the artist, and the label's releases; a track also searches compilations.
+    assert [error.kind for error in album.errors] == [ErrorKind.FAILED] * 3
+    assert isinstance(track.candidate, RecordCandidate)
+    assert len(track.errors) == 4
+
+
+@pytest.mark.asyncio
+async def test_failed_versions_keep_the_master() -> None:
+    adapter = make(routes(**{f"{API}/masters/1/versions": (500, {})}))
+
+    partial = await adapter.lookup(ALBUM, with_ids(ALBUM, discogs_master="1"))
+    await adapter.aclose()
+
+    assert "Ambient" in {tag.name for tag in partial.tags}
+    assert len(partial.errors) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "path", "body"),
+    [
+        ("artist", "artists/3", {"id": 3, "name": "Band"}),
+        ("label", "labels/5", {"id": 5, "name": "Label"}),
+    ],
+)
+async def test_a_failed_release_list_keeps_the_profile(
+    kind: str,
+    path: str,
+    body: dict[str, object],
+) -> None:
+    query = parse_query(f"https://www.discogs.com/{kind}/{body['id']}-x")
+    adapter = make({f"{API}/{path}": (200, body), f"{API}/{path}/releases": (500, {})})
+
+    partial = await adapter.lookup(query, LookupContext(query=query))
+    await adapter.aclose()
+
+    assert partial.candidate is not None
+    assert len(partial.errors) == 1

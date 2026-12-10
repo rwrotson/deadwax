@@ -171,3 +171,31 @@ async def test_direct_record_url_needs_no_search() -> None:
         ),
     )
     assert any(item.kind is RelationKind.SAMPLES for item in dossier.relations)
+
+
+@pytest.mark.asyncio
+async def test_failed_sample_pages_keep_the_relations_without_offsets() -> None:
+    page = (FIXTURES / "whosampled.html").read_bytes()
+    config = LookupConfig.model_validate(
+        {
+            "http": {"retries": 0},
+            "sources": {"whosampled": {"rate": 1000, "html_transports": ["httpx"]}},
+        }
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if "/sample/" in request.url.path:
+            return httpx.Response(500)
+        return httpx.Response(200, content=page)
+
+    dossier = await lookup(
+        TrackQuery(artist="Daft Punk", title="One More Time"),
+        config,
+        include=["whosampled"],
+        transport=httpx.MockTransport(respond),
+    )
+
+    sample = next(item for item in dossier.relations if item.kind is RelationKind.SAMPLES)
+    assert sample.element == "Multiple Elements"
+    assert (sample.recording_offset, sample.target_offset) == (None, None)
+    assert {error.kind for error in dossier.errors} == {ErrorKind.FAILED}

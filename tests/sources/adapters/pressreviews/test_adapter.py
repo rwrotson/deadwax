@@ -4,6 +4,7 @@ import pytest
 from deadwax import (
     AlbumQuery,
     EntityKind,
+    ErrorKind,
     HttpSettings,
     LookupConfig,
     Provenance,
@@ -125,3 +126,35 @@ async def test_blocked_press_page() -> None:
             await adapter.lookup(query, context)
     finally:
         await adapter.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_review_keeps_the_others() -> None:
+    blocked = "https://thequietus.com/reviews/example/"
+    readable = "https://pitchfork.com/reviews/albums/example/"
+    page = """
+    <h1>Untrue</h1><span class="artist">Burial</span>
+    <div class="body__inner-container"><p>A review.</p></div>
+    """
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "thequietus.com":
+            return httpx.Response(403, text="<title>Just a moment...</title>")
+        return httpx.Response(200, text=page)
+
+    query = AlbumQuery(artist="Burial", title="Untrue")
+    context = LookupContext(
+        query=query,
+        review_links=[
+            ReviewLink(url=url, sources=[Provenance(source="test", url=url)])
+            for url in (blocked, readable)
+        ],
+    )
+    config = LookupConfig(http=HttpSettings(escalation=(), retries=0))
+    adapter = PressAdapter(config, HttpResources(transport=httpx.MockTransport(respond)))
+
+    partial = await adapter.lookup(query, context)
+    await adapter.aclose()
+
+    assert [text.body for text in partial.texts] == ["A review."]
+    assert [error.kind for error in partial.errors] == [ErrorKind.BLOCKED]

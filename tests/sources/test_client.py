@@ -11,6 +11,7 @@ from deadwax import (
     Capability,
     Deadwax,
     EntityKind,
+    ErrorKind,
     LinkTarget,
     LookupConfig,
     RecordIdentity,
@@ -18,6 +19,8 @@ from deadwax import (
     lookup,
     parse_query,
 )
+from deadwax.core import AdapterError, Dossier, LookupOptions, Query
+from deadwax.core import run as core_run
 from deadwax.sources import client as client_module
 from deadwax.sources import registry
 from deadwax.sources._adapter import HttpAdapter
@@ -149,3 +152,31 @@ async def test_artwork_min_size_picks_renditions_and_drops_smaller_images(
     assert fronts["bandcamp"].endswith("_5.jpg")
     assert all(image.width is None or image.width >= 620 for image in dossier.artwork)
     assert (dossier.tags, dossier.links) == ([], [])
+
+
+async def test_a_source_may_have_its_own_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+    replay: Replay,
+) -> None:
+    config = LookupConfig.model_validate(
+        {"adapter_timeout": 9, "sources": {"musicbrainz": {"timeout": 50}}}
+    )
+    limits: list[float] = []
+
+    async def run(query: Query, adapters: object, options: LookupOptions) -> Dossier:
+        sources = ("musicbrainz", "kexp", "tracklists")
+        limits.extend(options.timeout_for(source) for source in sources)
+        return await core_run(query, (), options)
+
+    async def run_source(source: str, call: object, seconds: float) -> AdapterError:
+        limits.append(seconds)
+        return AdapterError(source=source, kind=ErrorKind.FAILED, reason="stopped")
+
+    monkeypatch.setattr(client_module, "run", run)
+    monkeypatch.setattr(client_module, "run_source", run_source)
+
+    async with Deadwax(config, transport=replay("paranoid_android")) as client:
+        await client.lookup(PARANOID_ANDROID, include=())
+        await client.work_performances("2be60b42-e477-3d91-b31f-a61a00780158")
+
+    assert limits == [50, 9, 120, 50]

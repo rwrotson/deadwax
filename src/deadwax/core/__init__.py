@@ -19,7 +19,7 @@ from .adapter import (
     UnresolvedLookup,
     fitting_size,
 )
-from .deadline import adapter_time_left, pause_adapter_timeout
+from .deadline import adapter_reserve, adapter_time_left, pause_adapter_timeout
 from .errors import (
     BlockedError,
     ConfigurationError,
@@ -114,7 +114,14 @@ from .normalize import (
     strip_label_suffix,
     year_of,
 )
-from .orchestrator import LOOKUP_SOURCE, LookupOptions, expand_names, run, run_source
+from .orchestrator import (
+    LOOKUP_SOURCE,
+    LookupOptions,
+    adapter_error,
+    expand_names,
+    run,
+    run_source,
+)
 from .query import (
     AlbumQuery,
     ArtistQuery,
@@ -243,6 +250,8 @@ __all__ = [
     "VersionInfo",
     "VersionKind",
     "WorkPerformance",
+    "adapter_error",
+    "adapter_reserve",
     "adapter_time_left",
     "artist_similarity",
     "best_hint_rank",

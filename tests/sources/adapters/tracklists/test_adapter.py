@@ -175,3 +175,39 @@ async def test_direct_track_url_needs_no_search() -> None:
         transport=httpx.MockTransport(respond),
     )
     assert any(item.kind is RelationKind.MIX for item in dossier.relations)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("readable", [1, 0])
+async def test_a_failed_set_keeps_the_others(readable: int) -> None:
+    track = (FIXTURES / "tracklists.html").read_bytes()
+    dj_set = (FIXTURES / "set.html").read_bytes()
+    sets: list[str] = []
+    config = LookupConfig.model_validate(
+        {
+            "http": {"retries": 0},
+            "sources": {"tracklists": {"rate": 1000, "html_transports": ["httpx"]}},
+        }
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if "/tracklist/" not in request.url.path:
+            return httpx.Response(200, content=track)
+        sets.append(request.url.path)
+        if len(sets) > readable:
+            return httpx.Response(403, headers={"cf-mitigated": "challenge"})
+        return httpx.Response(200, content=dj_set)
+
+    dossier = await lookup(
+        UnresolvedQuery(
+            url="https://www.1001tracklists.com/track/j4rvgx/daft-punk-one-more-time/index.html",
+        ),
+        config,
+        include=["tracklists"],
+        transport=httpx.MockTransport(respond),
+    )
+
+    assert len(sets) > 1
+    mixes = [item for item in dossier.relations if item.kind is RelationKind.MIX]
+    assert len(mixes) == readable
+    assert {error.kind for error in dossier.errors} == {ErrorKind.BLOCKED}

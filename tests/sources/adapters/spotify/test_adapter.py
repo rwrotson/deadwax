@@ -508,3 +508,22 @@ def test_track_hits_rank_by_album_year_and_length() -> None:
     assert picked(Hints(albums=("OK Computer",))) == 2
     assert picked(Hints(year=1998)) == 1
     assert picked(Hints(duration=386)) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_failed_album_keeps_the_track() -> None:
+    class NoAlbums(Server):
+        def __call__(self, request: httpx.Request) -> httpx.Response:
+            if request.url.path.startswith("/v1/albums/"):
+                return httpx.Response(500)
+            return super().__call__(request)
+
+    adapter = make(NoAlbums())
+    found = context("Radiohead - Paranoid Android", EntityKind.TRACK)
+
+    partial = await adapter.lookup(found.query, found)
+    await adapter.aclose()
+
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert partial.candidate.title == "Paranoid Android"
+    assert len(partial.errors) == 1

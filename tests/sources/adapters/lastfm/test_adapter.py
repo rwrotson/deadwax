@@ -198,3 +198,23 @@ async def test_asks_only_for_wanted_facets(
 
     assert partial.candidate is not None
     assert {request.url.params["method"] for request in seen} == methods
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "requests"),
+    [(TRACK, 4), (ALBUM, 3), (parse_query("Band", EntityKind.ARTIST), 2)],
+)
+async def test_failed_tags_and_similar_keep_the_record(query: Query, requests: int) -> None:
+    down = {"error": 16, "message": "temporarily unavailable"}
+    methods: dict[str, object] = {
+        method: down for method in METHODS if not method.endswith("getInfo")
+    }
+    methods["artist.getInfo"] = {"artist": {"name": "Band", "url": "https://www.last.fm/music/B"}}
+    adapter = make(methods)
+
+    partial = await adapter.lookup(query, LookupContext(query=query))
+    await adapter.aclose()
+
+    assert partial.candidate is not None
+    assert len(partial.errors) == requests

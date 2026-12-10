@@ -2,17 +2,13 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pydantic import ValidationError
-
 from deadwax.core import (
-    AdapterError,
     ArtistQuery,
     Artwork,
     Capability,
     CatalogExpansion,
     EntityKind,
     EntityType,
-    ErrorKind,
     IdKind,
     LabelQuery,
     LinkTarget,
@@ -28,7 +24,6 @@ from deadwax.core import (
     Relation,
     ReleaseTrack,
     Scope,
-    SourceError,
     SourceGroup,
     TraceEvent,
     TrackQuery,
@@ -106,7 +101,7 @@ class _TrackSources:
     release: models.Release | None
     group: models.ReleaseGroup | None
     work: models.Work | None
-    errors: list[AdapterError]
+    failed: list[Exception]
     artist_relations: list[Relation]
     artwork_min_size: int | None
 
@@ -187,14 +182,19 @@ class MusicBrainzAdapter(HttpAdapter):
             *p.artist_labels(artist),
             *p.aliases(artist, EntityType.ARTIST, Scope.ARTIST, url),
         ]
+        failed: list[Exception] = []
         if context.wants(Capability.RELATIONS):
-            groups = await self._get(
-                models.ReleaseGroupBrowse,
-                "release-group",
-                artist=artist.id,
-                type="album|ep",
-                limit=_BROWSE_LIMIT,
-                **{"release-group-status": "website-default"},
+            groups = await self.secondary(
+                self._get(
+                    models.ReleaseGroupBrowse,
+                    "release-group",
+                    artist=artist.id,
+                    type="album|ep",
+                    limit=_BROWSE_LIMIT,
+                    **{"release-group-status": "website-default"},
+                ),
+                models.ReleaseGroupBrowse(),
+                failed,
             )
             relations += p.releases(groups.release_groups, artist)
         return Partial(
@@ -203,6 +203,7 @@ class MusicBrainzAdapter(HttpAdapter):
             tags=p.tags(artist.tags, artist.genres, Scope.ARTIST, url),
             relations=relations,
             links=p.links(artist.relations, LinkTarget.ARTIST, url),
+            errors=self.errors(failed),
         )
 
     async def find_label(self, query: LabelQuery, context: LookupContext) -> Partial:
@@ -472,41 +473,35 @@ class MusicBrainzAdapter(HttpAdapter):
         context: LookupContext,
     ) -> _TrackSources:
         main = p.first_release(recording.releases, query_hints(context.query))
+        failed: list[Exception] = []
         release = group = work = None
         if main is not None:
-            release = await self._get(models.Release, f"release/{main.id}", inc=_RELEASE_INC)
+            release = await self.secondary(
+                self._get(models.Release, f"release/{main.id}", inc=_RELEASE_INC), None, failed
+            )
             if main.release_group is not None:
                 group_path = f"release-group/{main.release_group.id}"
-                group = await self._get(models.ReleaseGroup, group_path, inc=_GROUP_INC)
+                group = await self.secondary(
+                    self._get(models.ReleaseGroup, group_path, inc=_GROUP_INC), None, failed
+                )
 
         performance = next(
             (r for r in recording.relations if r.type == "performance" and r.work is not None),
             None,
         )
-        errors: list[AdapterError] = []
         if performance is not None and performance.work is not None:
             path = f"work/{performance.work.id}"
-            try:
-                work = await self._get(models.Work, path, inc=_WORK_INC)
-            except (SourceError, ValidationError) as error:
-                if not p.cover_relations(recording):
-                    raise
-                errors.append(
-                    AdapterError(
-                        source=self.name,
-                        kind=ErrorKind.FAILED,
-                        reason=str(error),
-                        url=p.page("work", performance.work.id),
-                    ),
-                )
+            work = await self.secondary(self._get(models.Work, path, inc=_WORK_INC), None, failed)
 
         return _TrackSources(
             recording=recording,
             release=release,
             group=group,
             work=work,
-            errors=errors,
-            artist_relations=await self._artist_relations(recording.artist_credit, context),
+            failed=failed,
+            artist_relations=await self.secondary(
+                self._artist_relations(recording.artist_credit, context), [], failed
+            ),
             artwork_min_size=context.artwork_min_size,
         )
 
@@ -544,7 +539,7 @@ class MusicBrainzAdapter(HttpAdapter):
         return Partial(
             source=self.name,
             candidate=_track_candidate(found, cover=cover and bool(covers)),
-            errors=found.errors,
+            errors=self.errors(found.failed),
             tags=tags,
             credits=people,
             relations=relations,
@@ -557,12 +552,19 @@ class MusicBrainzAdapter(HttpAdapter):
         group = await self._get(models.ReleaseGroup, f"release-group/{group_id}", inc=_GROUP_INC)
         url = p.page("release-group", group_id)
         main = p.first_release(group.releases)
+        failed: list[Exception] = []
         release = None
         if main is not None:
-            release = await self._get(models.Release, f"release/{main.id}", inc=_ALBUM_RELEASE_INC)
+            release = await self.secondary(
+                self._get(models.Release, f"release/{main.id}", inc=_ALBUM_RELEASE_INC),
+                None,
+                failed,
+            )
 
         people = p.artist_credits(group.relations, Scope.RELEASE_GROUP, url)
-        relations = await self._artist_relations(group.artist_credit, context)
+        relations = await self.secondary(
+            self._artist_relations(group.artist_credit, context), [], failed
+        )
         links = p.links(group.relations, LinkTarget.ALBUM, url)
         review_links = p.review_links(group.relations, url)
         artwork: list[Artwork] = []
@@ -584,6 +586,7 @@ class MusicBrainzAdapter(HttpAdapter):
             links=links,
             review_links=review_links,
             artwork=artwork,
+            errors=self.errors(failed),
         )
 
 

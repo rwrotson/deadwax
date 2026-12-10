@@ -39,7 +39,23 @@ class WhoSampledAdapter(HttpAdapter):
     profile = Profile.BROWSER
     capabilities = frozenset({Capability.RELATIONS})
 
-    async def _section_relations(self, section: Node, kind: RelationKind) -> list[Relation]:
+    async def _offsets(self, url: str) -> tuple[int | None, int | None]:
+        """Read where a sample plays in the sampling and in the sampled recording."""
+        detail = parse_html((await self.client.get(url)).content)
+        boxes = detail.css(".sampleEntryBox")
+        if len(boxes) < parse.MIN_SAMPLE_BOXES:
+            return None, None
+        return (
+            parse.offset(text_of(boxes[0].css_first(".timing"))),
+            parse.offset(text_of(boxes[1].css_first(".timing"))),
+        )
+
+    async def _section_relations(
+        self,
+        section: Node,
+        kind: RelationKind,
+        failed: list[Exception],
+    ) -> list[Relation]:
         rows = section.css("tr")
         relations = []
         for row in rows:
@@ -57,14 +73,12 @@ class WhoSampledAdapter(HttpAdapter):
             )
             recording_offset = target_offset = None
             if element:
-                detail = parse_html((await self.client.get(source_url)).content)
-                boxes = detail.css(".sampleEntryBox")
-                if len(boxes) >= parse.MIN_SAMPLE_BOXES:
-                    first = parse.offset(text_of(boxes[0].css_first(".timing")))
-                    second = parse.offset(text_of(boxes[1].css_first(".timing")))
-                    recording_offset, target_offset = (
-                        (first, second) if kind is RelationKind.SAMPLES else (second, first)
-                    )
+                first, second = await self.secondary(
+                    self._offsets(source_url), (None, None), failed
+                )
+                recording_offset, target_offset = (
+                    (first, second) if kind is RelationKind.SAMPLES else (second, first)
+                )
             relations.append(
                 Relation(
                     kind=kind,
@@ -109,6 +123,7 @@ class WhoSampledAdapter(HttpAdapter):
             is not Verdict.MATCH
         ):
             raise NotFoundError("WhoSampled page is another recording", url=response.url)
+        failed: list[Exception] = []
         relations: list[Relation] = []
         for section in page.css("section.subsection"):
             heading = text_of(section.css_first("header")) or ""
@@ -122,7 +137,7 @@ class WhoSampledAdapter(HttpAdapter):
             )
             if kind is None:
                 continue
-            relations.extend(await self._section_relations(section, kind))
+            relations.extend(await self._section_relations(section, kind, failed))
         return Partial(
             source=self.name,
             candidate=RecordCandidate(
@@ -132,4 +147,5 @@ class WhoSampledAdapter(HttpAdapter):
                 url=response.url,
             ),
             relations=relations,
+            errors=self.errors(failed),
         )

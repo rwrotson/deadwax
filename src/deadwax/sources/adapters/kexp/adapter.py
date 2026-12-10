@@ -34,6 +34,10 @@ class KexpAdapter(HttpAdapter):
         """Plays of tracks and albums."""
         return Lookups(track=self.find, album=self.find)
 
+    async def _show(self, show_id: int) -> models.Show:
+        response = await self.client.get(f"{API}/shows/{show_id}/")
+        return models.Show.model_validate_json(response.content)
+
     async def find(self, query: Query, context: LookupContext) -> Partial:
         """Read the latest plays by MusicBrainz recording ID, else by artist and title."""
         key = search_key(query, context)
@@ -59,13 +63,16 @@ class KexpAdapter(HttpAdapter):
         if not plays:
             raise NotFoundError("no KEXP plays of the record", url=response.url)
 
+        failed: list[Exception] = []
         shows: dict[int, models.Show] = {}
         for show_id in dict.fromkeys(play.show for play in plays if play.show is not None):
-            show = await self.client.get(f"{API}/shows/{show_id}/")
-            shows[show_id] = models.Show.model_validate_json(show.content)
+            show = await self.secondary(self._show(show_id), None, failed)
+            if show is not None:
+                shows[show_id] = show
         return Partial(
             source=self.name,
             candidate=p.candidate(plays[0], kind),
             relations=p.broadcasts(plays, shows, scope),
             texts=p.comments(plays, shows, scope),
+            errors=self.errors(failed),
         )

@@ -219,18 +219,21 @@ def _html_transports(value: str) -> tuple[str, ...]:
     return names
 
 
-def _browser_overrides(
+def _source_overrides(
     headless: bool,
     hidden: bool,
     headed: bool,
     html_transport: str | None,
+    timeout: float | None,
 ) -> dict[str, object]:
-    """Build one-run browser settings without changing saved configuration."""
+    """Build one-run browser and timeout settings without changing saved configuration."""
     if headless + hidden + headed > 1:
         raise _usage_error("--headless, --hidden, and --headed cannot be used together")
     overrides: dict[str, object] = {}
     http: dict[str, object] = {}
     source: dict[str, object] = {}
+    if timeout is not None:
+        overrides["adapter_timeout"] = source["timeout"] = timeout
     if headless or hidden or headed:
         http["browser_headless"] = source["browser_headless"] = headless
         http["browser_hidden"] = source["browser_hidden"] = hidden
@@ -395,7 +398,7 @@ def lookup_command(  # noqa: PLR0913 -- one parameter per command-line option
     no_cache: Annotated[bool, typer.Option("--no-cache", help="Bypass the cache.")] = False,
     timeout: Annotated[
         float | None,
-        typer.Option("--timeout", min=0.001, help="Seconds per source."),
+        typer.Option("--timeout", min=0.001, help="Seconds per source, over every saved timeout."),
     ] = None,
     headless: Annotated[
         bool,
@@ -423,9 +426,7 @@ def lookup_command(  # noqa: PLR0913 -- one parameter per command-line option
     overrides: dict[str, object] = {}
     if no_cache:
         overrides["cache"] = {"enabled": False}
-    if timeout is not None:
-        overrides["adapter_timeout"] = timeout
-    overrides.update(_browser_overrides(headless, hidden, headed, html_transport))
+    overrides.update(_source_overrides(headless, hidden, headed, html_transport, timeout))
     settings = _settings(config, verbose, **overrides)
 
     with _journal(ctx, settings, "lookup") as journal:

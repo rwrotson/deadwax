@@ -8,6 +8,7 @@ from deadwax.core import (
     Partial,
     Pass,
     Query,
+    RecordCandidate,
     RecordKey,
     SourceError,
     SourceGroup,
@@ -83,6 +84,15 @@ class ResidentAdvisorAdapter(HttpAdapter):
         """Reviews of tracks and albums."""
         return Lookups(track=self.find, album=self.find)
 
+    async def _review(
+        self,
+        review_id: str,
+        key: RecordKey,
+        url: str,
+    ) -> tuple[RecordCandidate, list[Text]] | None:
+        data = await self._graphql("DEADWAX_REVIEW", {"id": review_id}, parse.QUERY)
+        return parse.extract(data.review, key, url)
+
     async def find(self, query: Query, context: LookupContext) -> Partial:
         """Query RA for a linked review and keep facts matching the record."""
         key = search_key(query, context)
@@ -94,18 +104,20 @@ class ResidentAdvisorAdapter(HttpAdapter):
             if found is None:
                 raise NotFoundError("no matching Resident Advisor review")
             links = [found]
+        failed: list[Exception] = []
         texts: list[Text] = []
         candidate = None
         for url in dict.fromkeys(links):
             review_id = parse.review_id(url)
             if review_id is None:
                 continue
-            record = (await self._graphql("DEADWAX_REVIEW", {"id": review_id}, parse.QUERY)).review
-            extracted = parse.extract(record, key, url)
+            extracted = await self.secondary(self._review(review_id, key, url), None, failed)
             if extracted is None:
                 continue
             candidate, found_texts = extracted
             texts.extend(found_texts)
         if not texts:
-            raise NotFoundError("no matching Resident Advisor review")
-        return Partial(source=self.name, candidate=candidate, texts=texts)
+            raise failed[0] if failed else NotFoundError("no matching Resident Advisor review")
+        return Partial(
+            source=self.name, candidate=candidate, texts=texts, errors=self.errors(failed)
+        )

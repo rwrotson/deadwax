@@ -3,7 +3,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from deadwax import HttpSettings, LookupConfig, RelationKind, TrackQuery, lookup
+from deadwax import ErrorKind, HttpSettings, LookupConfig, RelationKind, TrackQuery, lookup
 from deadwax.sources.adapters.wfmu import adapter as wfmu_module
 
 
@@ -98,3 +98,41 @@ async def test_wfmu_returns_the_playlists_read_before_its_deadline(
     assert len(dossier.relations) == 1
     [event] = traced("wfmu.truncated")
     assert (event["read"], event["remaining"]) == (1, 2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("good", [("1",), ()])
+async def test_a_failed_playlist_keeps_the_others(good: tuple[str, ...]) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("artistbrowser.php"):
+            if request.method == "GET":
+                return httpx.Response(200, text='<button name="id" value="1">Burial</button>')
+            rows = "".join(
+                '<tr><td class="show">Burial</td><td class="show">Archangel</td>'
+                f'<td class="show">Example</td><td class="date">'
+                f'<a href="/playlists/shows/{show}">Nov 15 2026</a></td></tr>'
+                for show in (1, 2)
+            )
+            return httpx.Response(200, text=f"<table>{rows}</table>")
+        if not request.url.path.endswith(good):
+            return httpx.Response(403, headers={"cf-mitigated": "challenge"})
+        return httpx.Response(
+            200,
+            text=(
+                '<table><tr><td class="col_artist"><font>Burial</font></td>'
+                '<td class="col_song_title"><font>Archangel</font></td></tr></table>'
+            ),
+        )
+
+    config = LookupConfig.model_validate(
+        {"http": {"retries": 0, "escalation": []}, "sources": {"wfmu": {"rate": 1000}}}
+    )
+    dossier = await lookup(
+        TrackQuery(artist="Burial", title="Archangel"),
+        config,
+        include=("wfmu",),
+        transport=httpx.MockTransport(respond),
+    )
+
+    assert len(dossier.relations) == len(good)
+    assert [error.kind for error in dossier.errors] == [ErrorKind.BLOCKED]

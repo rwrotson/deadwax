@@ -117,7 +117,8 @@ class WikipediaAdapter(HttpAdapter):
         scope = Scope.RELEASE_GROUP if kind is EntityKind.ALBUM else Scope.RECORDING
         artist = key.artist if key is not None else None
         candidate = p.candidate(item, kind, labels, original, artist)
-        texts = await self._articles(item, original, scope)
+        failed: list[Exception] = []
+        texts = await self._articles(item, original, scope, failed)
         known = {normalize_text(t.publication) for t in texts if t.publication and t.rating}
 
         return Partial(
@@ -127,6 +128,7 @@ class WikipediaAdapter(HttpAdapter):
             credits=p.claim_credits(item, labels, scope),
             texts=texts + p.claim_ratings(item, labels, scope, known),
             relations=p.claim_relations(item, labels, scope, albums),
+            errors=self.errors(failed),
         )
 
     async def _search_ids(self, search: str) -> list[str]:
@@ -188,14 +190,17 @@ class WikipediaAdapter(HttpAdapter):
         )
         labels = p.Labels(referenced, original)
         scope = Scope.ARTIST if kind is EntityKind.ARTIST else Scope.LABEL
+        failed: list[Exception] = []
+        texts: list[Text] = []
+        if context.wants(Capability.TEXTS):
+            texts = await self._articles(item, original, scope, failed)
         return Partial(
             source=self.name,
             candidate=p.name_candidate(item, kind, labels, key, known_ids),
             tags=p.claim_tags(item, labels, scope),
             relations=p.name_relations(item, kind, labels, scope),
-            texts=await self._articles(item, original, scope)
-            if context.wants(Capability.TEXTS)
-            else [],
+            texts=texts,
+            errors=self.errors(failed),
         )
 
     async def _search_name(
@@ -239,7 +244,13 @@ class WikipediaAdapter(HttpAdapter):
         )
         return p.wiki_code(claims)
 
-    async def _articles(self, item: models.Item, original: str | None, scope: Scope) -> list[Text]:
+    async def _articles(
+        self,
+        item: models.Item,
+        original: str | None,
+        scope: Scope,
+        failed: list[Exception],
+    ) -> list[Text]:
         """Sections and ratings of the English and original-language articles."""
         texts: list[Text] = []
         records = scope not in {Scope.ARTIST, Scope.LABEL}
@@ -247,8 +258,8 @@ class WikipediaAdapter(HttpAdapter):
             sitelink = item.sitelinks.get(f"{language}wiki")
             if sitelink is None:
                 continue
-            try:
-                page = await self._api(
+            page = await self.secondary(
+                self._api(
                     models.Parse,
                     f"https://{language}.wikipedia.org/w/api.php",
                     action="parse",
@@ -258,12 +269,13 @@ class WikipediaAdapter(HttpAdapter):
                     redirects="1",
                     disableeditsection="1",
                     disabletoc="1",
-                )
-            except NotFoundError:
-                continue
+                ),
+                None,
+                failed,
+            )
             # A sitelink that redirects leads to an article about something else, such as
             # a song's link to its album.
-            if page.parse.title != sitelink.title:
+            if page is None or page.parse.title != sitelink.title:
                 continue
             url = p.article_url(language, page.parse.title)
             texts += p.sections(page.parse.text, page.parse.title, language, scope, url)

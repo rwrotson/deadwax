@@ -1,14 +1,11 @@
 from collections.abc import Mapping
 
 from deadwax.core import (
-    AdapterError,
-    BlockedError,
     Capability,
     Credit,
     Entity,
     EntityKind,
     EntityType,
-    ErrorKind,
     Link,
     LinkTarget,
     LookupContext,
@@ -114,17 +111,26 @@ class GeniusAdapter(HttpAdapter):
             raise NotFoundError("no matching Genius song")
         return ids[hit.url]
 
-    async def _annotations(self, song_id: int, url: str) -> list[Text]:
+    async def _annotations(
+        self,
+        song_id: int,
+        url: str,
+        failed: list[Exception],
+    ) -> list[Text]:
         texts: list[Text] = []
         page = 1
         while page <= parse.MAX_ANNOTATION_PAGES:
-            referents = await self._get(
-                models.Referents,
-                "/referents",
-                song_id=str(song_id),
-                page=str(page),
-                per_page="20",
-                text_format="plain",
+            referents = await self.secondary(
+                self._get(
+                    models.Referents,
+                    "/referents",
+                    song_id=str(song_id),
+                    page=str(page),
+                    per_page="20",
+                    text_format="plain",
+                ),
+                models.Referents(),
+                failed,
             )
             for referent in referents.referents:
                 for note in referent.annotations:
@@ -187,25 +193,11 @@ class GeniusAdapter(HttpAdapter):
                     found.append(Credit(role=role, name=name, scope=Scope.WORK, sources=source))
         return found
 
-    async def _page_lyrics(
-        self,
-        url: str,
-        source: list[Provenance],
-    ) -> tuple[list[Text], list[AdapterError]]:
-        try:
-            body = parse.lyrics((await self.page_client.get(url)).content)
-        except (BlockedError, SourceError) as error:
-            return [], [
-                AdapterError(
-                    source=self.name,
-                    kind=ErrorKind.BLOCKED if isinstance(error, BlockedError) else ErrorKind.FAILED,
-                    reason=str(error),
-                    url=url,
-                ),
-            ]
-        if body:
-            return [Text(kind=TextKind.LYRICS, body=body, scope=Scope.WORK, sources=source)], []
-        return [], []
+    async def _page_lyrics(self, url: str, source: list[Provenance]) -> list[Text]:
+        body = parse.lyrics((await self.page_client.get(url)).content)
+        if not body:
+            return []
+        return [Text(kind=TextKind.LYRICS, body=body, scope=Scope.WORK, sources=source)]
 
     @property
     def lookups(self) -> Lookups:
@@ -230,12 +222,10 @@ class GeniusAdapter(HttpAdapter):
             texts.append(
                 Text(kind=TextKind.EDITORIAL, body=description, scope=Scope.WORK, sources=source),
             )
-        texts.extend(await self._annotations(song_id, url))
-        lyrics: list[Text] = []
-        errors: list[AdapterError] = []
+        failed: list[Exception] = []
+        texts.extend(await self._annotations(song_id, url, failed))
         if url:
-            lyrics, errors = await self._page_lyrics(url, source)
-        texts.extend(lyrics)
+            texts.extend(await self.secondary(self._page_lyrics(url, source), [], failed))
         return Partial(
             source=self.name,
             candidate=candidate,
@@ -245,5 +235,5 @@ class GeniusAdapter(HttpAdapter):
             links=[Link(service=self.name, url=url, target=LinkTarget.TRACK, sources=source)]
             if url
             else [],
-            errors=errors,
+            errors=self.errors(failed),
         )
