@@ -115,5 +115,6 @@ The pages below are generated from public objects in `src/deadwax/`. Names expor
 | `deadwax.cli.text` | Format ratings, versions, relation details, and source access as plain text |
 | `deadwax.cli.markdown` | Render a dossier as Markdown |
 | `deadwax.cli.render` | Print dossiers and sources as rich text, JSON, or Markdown |
+| `deadwax.cli.render_runs` | Print the run journal as a list and a timeline |
 | `deadwax.cli.app` | Define the `deadwax` command |
 | `deadwax.main` | Run the `deadwax` console script |

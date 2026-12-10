@@ -8,7 +8,7 @@ Layers, import rules, the lookup flow, and errors are described in the [architec
 - Use non-rewriting checks (`poe fmt-check`, `poe lint`) for verification; run formatters or `--fix` only when intentionally editing files. Pre-commit's Ruff hooks rewrite files.
 - `poe test-fast` skips coverage. CI also runs tests on macOS, the lowest-dependency job, package and docs builds, and `pip-audit` over the package dependencies; a weekly workflow audits all dependency groups and runs trivy (`poe audit-all`).
 - Do not lower coverage thresholds, disable checks, relax import-linter contracts, or add lint and type suppressions solely to pass CI. Explain necessary suppressions at the affected line.
-- MyPy runs with `strict = true` and the Pydantic plugin over `src/`, `tests/`, and `docs/`. All code has complete type annotations; prefer `X | Y` over `Optional[X]`.
+- MyPy runs with `strict = true` and the Pydantic plugin over `src/`, `tests/`, `docs/`, and `scripts/`. All code has complete type annotations; prefer `X | Y` over `Optional[X]`.
 
 ## Dependencies
 

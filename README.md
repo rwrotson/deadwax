@@ -11,8 +11,6 @@ Artist and label dossiers can include profiles, aliases, catalogues, and relatio
 
 Every fact carries the source and URL where it was found. Nothing is invented: missing data leaves a field empty. The result is equally usable in a terminal and as JSON for other programs.
 
-> The [archived plans](https://github.com/rwrotson/deadwax/tree/main/plans) contain the implementation stages, decisions, and progress logs.
-
 ## Usage
 
 ```bash
@@ -94,11 +92,11 @@ and Last.fm similarity relations.
 | WFMU | track | implemented, default | playlist broadcasts and DJ comments | searches the artist browser because the basic and advanced searches are unavailable; at most 10 recent matching playlists |
 | Spotify | track, album | implemented, needs `sources.spotify.client_id` and `sources.spotify.client_secret` | links, ISRC or barcode, ℗ and © lines; label, popularity, and previews when Spotify gives them; resolves Spotify URLs | `skipped` without credentials; development-mode apps get no label, popularity, or previews; no audio features |
 | YouTube | track, album | implemented, needs `sources.youtube.api_key` | links to uploads of the record only, official channels first | about 100 lookups a day on the free quota |
-| Beatport | track, album | implemented, opt-in | tempo, key, genre and sub-genre, mix name as the version, ISRC, label and catalog number, remixers, DJ charts that list the track; resolves Beatport URLs | Cloudflare: passes in masked headless Patchright (`browser` extra), not in Nodriver, else `blocked`; the only sanctioned route is the API with approved partner credentials, which deadwax lacks, and its terms forbid scraping |
+| Beatport | track, album | implemented, opt-in | tempo, key, genre and sub-genre, mix name as the version, ISRC, label and catalog number, remixers, DJ charts that list the track; resolves Beatport URLs | Cloudflare: passes in masked headless Nodriver or Patchright, else `blocked`; the only sanctioned route is the API with approved partner credentials, which deadwax lacks, and its terms forbid scraping |
 | Hard Wax | track, album | implemented, default | one-line shop text, store section as genre, label and catalog number, the release a track is on; resolves Hard Wax product pages | searched through the shop's JSON feed |
 | Soundohm | track, album | implemented, default | full shop text (often the label's press release), genre, label, catalog number, year; resolves Soundohm product pages | albums only: product pages list no tracks |
 | Juno | track, album | implemented, opt-in | shop review, genre and Juno tags, label and catalog number, release date, the release a track is on; resolves Juno product pages | Cloudflare: passes through curl_cffi impersonation (`stealth` extra) or a masked headless browser, else `blocked`; built on pages saved from a browser |
-| Forced Exposure | track, album | implemented, opt-in | label copy, genre, release date, label, catalog number, related releases | curl_cffi impersonation first, then Patchright; albums only; parsing through impersonation is unchecked on a release the shop carries |
+| Forced Exposure | track, album | implemented, opt-in | label copy, genre, release date, label, catalog number, related releases | curl_cffi impersonation first, then Patchright and Nodriver; albums only; release parsing through impersonation is checked on a live release page |
 | Bleep | track, album | implemented, opt-in | editorial description, genres, release date, label, catalog number, tracklist | AWS WAF: needs a masked headless Patchright or Nodriver; httpx and curl_cffi are challenged |
 | Phonica | track, album | implemented, opt-in | shop description, genres, release details | masked headless Patchright only (Nodriver cannot send POST); search title and artist separately through a browser session |
 | Boomkat | track, album | implemented, opt-in | editorial description and genres | Patchright, then Nodriver, hidden by default; curl_cffi impersonation and masked headless browsers also pass |
@@ -185,20 +183,7 @@ src/
     ├── cli/                 # deadwax[cli]: Typer app, DEADWAX_* settings, rendering
     ├── logs/                # deadwax[logs]: LogSettings, setup_logging(), run_journal()
     ├── sources/             # adapters, HTTP stack, lookup()
-    │   ├── musicbrainz/     # MusicBrainz models, parsers, adapter
-    │   ├── discogs/         # Discogs models, parsers, adapter
-    │   ├── bandcamp/        # Bandcamp models, page parsers, adapter
-    │   ├── lastfm/          # Last.fm models, parsers, adapter
-    │   ├── wikipedia/       # Wikidata and Wikipedia models, parsers, adapter
-    │   ├── listenbrainz/    # ListenBrainz and CritiqueBrainz models, parsers, adapter
-    │   ├── secondhandsongs/ # SecondHandSongs models, parsers, adapter
-    │   ├── kexp/            # KEXP models, parsers, adapter
-    │   ├── spotify/         # Spotify Web API models, parsers, adapter
-    │   ├── soundcloud/      # SoundCloud models, parsers, adapter
-    │   ├── beatport/        # Beatport page-state models, parsers, adapter
-    │   ├── hardwax/         # Hard Wax search-feed models, page parsers, adapter
-    │   ├── soundohm/        # Soundohm page parsers, adapter
-    │   ├── juno/            # Juno page parsers, adapter
+    │   ├── adapters/        # one package per source: models, parsers, adapter
     │   └── _http/           # rate limits, retries, cache, escalation transports
     └── core/                # models, matching, orchestrator, errors (Pydantic only)
 tests/                       # mirrors the package; network is disabled
@@ -210,7 +195,7 @@ scripts/probe_access.py      # what pages see of each transport, and which prote
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs format, lint, import contracts and strict mypy; tests on Ubuntu and macOS with a 95% branch coverage gate; tests against the lowest allowed direct dependencies with all extras; a package build with a wheel smoke test, a strict docs build, and `pip-audit` over the dependencies the package installs (`poe audit`). `.github/workflows/release.yml` builds on version tags and deploys the docs to GitHub Pages. `.github/workflows/audit.yml` runs weekly and on demand: `pip-audit` over all dependency groups (`poe audit-all`) and trivy on the repository, so an advisory in a development dependency does not block a release.
+`.github/workflows/ci.yml` runs format, lint, import contracts and strict mypy; tests on Ubuntu and macOS with a 95% branch coverage gate; tests against the lowest allowed direct dependencies with the `cli`, `stealth`, `browser`, and development-group dependencies (Nodriver included); a package build with a wheel smoke test, a strict docs build, and `pip-audit` over the dependencies the package installs (`poe audit`). `.github/workflows/release.yml` builds on version tags and deploys the docs to GitHub Pages. `.github/workflows/audit.yml` runs weekly and on demand: `pip-audit` over all dependency groups (`poe audit-all`) and trivy on the repository, so an advisory in a development dependency does not block a release.
 
 ## Author
 

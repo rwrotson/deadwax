@@ -1,6 +1,6 @@
 # Sources
 
-`deadwax sources` lists every source with its group, whether it is in the default set, its pass, the record kinds it looks up, what it contributes, and whether it can run. Genius, SecondHandSongs, NTS, WFMU, 1001Tracklists, and WhoSampled look up tracks only and do not run for an album. Each source has the settings `enabled`, `rate` (requests per second), `timeout` (seconds per lookup), `ttl` (cache lifetime), `user_agent`, and `proxy`, set as `DEADWAX_SOURCES__<SOURCE>__<SETTING>` or in a `[<source>]` TOML table; see [Configuration](configuration.md).
+`deadwax sources` lists every source with its group, whether it is in the default set, its pass, the record kinds it looks up, what it contributes, and whether it can run. Genius, SecondHandSongs, NTS, WFMU, 1001Tracklists, and WhoSampled look up tracks only and do not run for an album. Each source has the settings `enabled`, `rate` (requests per second), `timeout` (seconds per lookup), `ttl` (cache lifetime), `user_agent`, and `proxy`, and, for sources that read HTML pages, `html_transports`, `browser_headless`, and `browser_hidden`, set as `DEADWAX_SOURCES__<SOURCE>__<SETTING>` or in a `[<source>]` TOML table; see [Configuration](configuration.md).
 
 MusicBrainz, Discogs, Bandcamp, and Wikipedia/Wikidata look up both artists and labels. Last.fm also looks up artists and supplies biographies, similar artists, and listener and scrobble counts.
 
@@ -26,8 +26,8 @@ Use `--sources` to opt into Album of the Year, AllMusic, Beatport, Bleep, Boomka
 
 1. **URL resolution.** For a URL query, the first ready source that recognises the URL reads it alone. Its record becomes the reference, and for a URL that does not reveal its kind it sets the kind. MusicBrainz and Discogs resolve their artist and label URLs. Last.fm resolves its artist URLs when it is selected, and Bandcamp reads the account page to determine whether it belongs to an artist or a label. Spotify reads its own track and album URLs when it has credentials. MusicBrainz can resolve them without Spotify credentials.
 2. **Identity pass.** MusicBrainz finds the recording, release group, artist, or label. For artists and labels, it passes MusicBrainz and Discogs IDs, Wikidata IDs, and links such as Bandcamp account pages to the enrichment sources. For tracks and albums it can also pass ISRCs, barcodes, and streaming links.
-3. **Enrichment pass.** All other sources except Odesli run concurrently, at most `concurrency` at once. Each one uses the IDs and links from the identity pass first and falls back to its own search.
-4. **Links pass.** Odesli opens the song.link page of a streaming URL found by any earlier source, such as the Apple Music link from iTunes. YouTube searches uploads of the record.
+3. **Enrichment pass.** All other sources except those of the links pass run concurrently, at most `concurrency` at once. Each one uses the IDs and links from the identity pass first and falls back to its own search.
+4. **Links pass.** Odesli opens the song.link page of a streaming URL found by any earlier source, such as the Apple Music link from iTunes. YouTube searches uploads of the record. Press reviews and Resident Advisor read the review links the earlier sources found.
 
 Each source runs under its own `timeout` setting, else under `adapter_timeout` (30 s); only 1001Tracklists has its own by default (120 s). `--timeout` replaces both for every source of that run, while a saved `adapter_timeout` leaves the sources' own in place. When a request other than the one for the record itself fails, or is still running 2 s before the timeout, the source keeps what it has read and reports the failure in `errors`. Waiting for another source to release a shared persistent browser profile does not consume that budget; active fetching and parsing do. A full lookup may take longer as browser sources queue for the profile. Each request may take `http.timeout` (15 s) per phase, but an httpx request gives up on opening its connection after 5 s and retries it, so a stalled connect does not use up half of a source's budget. Every candidate passes the version-aware matching gate described in [Output](output.md).
 
@@ -35,7 +35,7 @@ Each source runs under its own `timeout` setting, else under `adapter_timeout` (
 
 | Tier | Sources | Role |
 |------|---------|------|
-| 1, identity and links | MusicBrainz, iTunes Search, Deezer, Odesli | Identity of the recording, release, artist, or label and links |
+| 1, identity and links | MusicBrainz, iTunes Search, Deezer | Identity of the recording, release, artist, or label and links; only MusicBrainz runs in the identity pass, the other two in the enrichment pass |
 | 2, enrichment | Discogs, Bandcamp, Last.fm, Wikipedia/Wikidata, ListenBrainz, SecondHandSongs, Genius, Album of the Year, Rate Your Music, KEXP, NTS, WFMU, 1001Tracklists, Spotify, SoundCloud, Beatport, Hard Wax, Soundohm, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, WhoSampled | Tags, credits, texts, relations, metrics, artwork |
 | 3, links | Odesli, YouTube, press reviews, Resident Advisor | Listening links; reviews found through links of earlier passes |
 
