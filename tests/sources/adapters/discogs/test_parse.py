@@ -4,11 +4,16 @@ import pytest
 
 from deadwax.core import (
     ArtworkKind,
+    Discrepancy,
     EntityKind,
     IdKind,
+    LabelRef,
+    NotFoundError,
+    RecordIdentity,
     RecordKey,
     RelationKind,
     Scope,
+    Sourced,
     TagKind,
     TextKind,
 )
@@ -249,6 +254,55 @@ def test_search_results() -> None:
     assert track is not None
     assert track.id == 1
     assert nobody is None
+
+
+def test_album_search_prefers_an_edition_with_the_same_label_and_catalog_number() -> None:
+    reference = RecordKey("Band", "Record", EntityKind.ALBUM)
+    identity = RecordIdentity(
+        date=Sourced(value="2025", sources=[]),
+        labels=[LabelRef(name="Label", catalog_number="L-01", sources=[])],
+    )
+    results = [
+        models.SearchResult(id=1, type="master", title="Band - Record", year="2025",
+                            label=["Other"], catno="L01"),
+        models.SearchResult(id=2, type="master", title="Band - Record", year="2025",
+                            label=["Label"], catno="L02"),
+        models.SearchResult(id=3, type="master", title="Band (2) - Record", year="2024",
+                            label=["Label (2)"], catno="L 01"),
+    ]  # fmt: skip
+
+    assert p.pick_result(reference, results, identity) == results[2]
+    assert p.pick_result(reference, results[:2], identity) == results[1]
+
+
+def test_album_search_reports_ambiguity_when_the_year_is_disputed() -> None:
+    reference = RecordKey("Band", "Record", EntityKind.ALBUM)
+    identity = RecordIdentity(
+        date=Sourced(value="2025", sources=[]),
+        discrepancies=[
+            Discrepancy(
+                field="date",
+                values=[Sourced(value="2025", sources=[]), Sourced(value="2020", sources=[])],
+            )
+        ],
+    )
+    results = [
+        models.SearchResult(id=1, type="master", title="Band - Record", year="2025"),
+        models.SearchResult(id=2, type="master", title="Band (2) - Record", year="2020"),
+    ]
+
+    with pytest.raises(NotFoundError, match="ambiguous Discogs album"):
+        p.pick_result(reference, results, identity)
+
+
+def test_album_search_skips_a_candidate_with_only_conflicting_evidence() -> None:
+    reference = RecordKey("Band", "Record", EntityKind.ALBUM)
+    identity = RecordIdentity(date=Sourced(value="2025", sources=[]))
+    result = models.SearchResult(id=1, type="master", title="Band - Record", year="1999")
+
+    assert p.pick_result(reference, [result], identity) is None
+    missing_year = result.model_copy(update={"year": "0000"})
+    assert p.pick_result(reference, [missing_year], identity) == missing_year
 
 
 def test_links_and_appearance(huerco: tuple[models.Master, models.Release]) -> None:

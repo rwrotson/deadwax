@@ -20,6 +20,7 @@ from deadwax.core import (
     Partial,
     Pass,
     Query,
+    RecordIdentity,
     RecordKey,
     Relation,
     ReleaseTrack,
@@ -252,12 +253,14 @@ class DiscogsAdapter(HttpAdapter):
         if self.token is None:
             return None
 
-        found = await self._search(key)
+        found = await self._search(key, context)
         if found is None:
             raise NotFoundError("no matching Discogs release")
         return found
 
-    async def _search(self, key: RecordKey) -> tuple[str | None, str | None] | None:
+    async def _search(
+        self, key: RecordKey, context: LookupContext
+    ) -> tuple[str | None, str | None] | None:
         """Find a master, or for a track a release containing it; needs the token."""
         params = {"artist": key.artist, "per_page": PAGE_SIZE}
         if key.kind is EntityKind.TRACK:
@@ -265,9 +268,11 @@ class DiscogsAdapter(HttpAdapter):
         else:
             params |= {"release_title": key.title, "type": "master"}
 
+        identity = context.identity
         found = p.pick_result(
             key,
             (await self._get(models.Search, "database/search", **params)).results,
+            identity if isinstance(identity, RecordIdentity) else None,
         )
 
         if found is None:

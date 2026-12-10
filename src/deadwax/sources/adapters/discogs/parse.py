@@ -21,8 +21,10 @@ from deadwax.core import (
     Link,
     LinkTarget,
     NameKey,
+    NotFoundError,
     Provenance,
     RecordCandidate,
+    RecordIdentity,
     RecordKey,
     Relation,
     RelationKind,
@@ -36,6 +38,7 @@ from deadwax.core import (
     compare,
     compare_names,
     normalize_barcode,
+    normalize_code,
     normalize_text,
 )
 from deadwax.sources.adapters.discogs import models
@@ -644,23 +647,74 @@ def compilation_relations(
     return result
 
 
+def _matching_results(
+    reference: RecordKey,
+    results: Iterable[models.SearchResult],
+) -> Iterator[models.SearchResult]:
+    for item in results:
+        artist, title = split_title(item.title)
+        key = RecordKey(
+            artist=artist,
+            title=reference.title if reference.kind is EntityKind.TRACK else title,
+            kind=reference.kind,
+        )
+        if compare(reference, key).verdict is Verdict.MATCH:
+            yield item
+
+
+def _search_label(name: str) -> str:
+    normalized = normalize_text(clean_name(name))
+    return "" if normalized == _NO_LABEL else normalized
+
+
+def _search_year(value: str | None) -> str | None:
+    year = (value or "")[:4]
+    return year if year != "0000" and re.fullmatch(r"[0-9]{4}", year) else None
+
+
 def pick_result(
     reference: RecordKey,
     results: Iterable[models.SearchResult],
+    identity: RecordIdentity | None = None,
 ) -> models.SearchResult | None:
-    """Return the first search result whose artist and title match an album query.
+    """Rank album matches by earlier evidence. For tracks, the release tracklist decides later."""
+    matches = _matching_results(reference, results)
+    if reference.kind is EntityKind.TRACK:
+        return next(matches, None)
 
-    For a track query only the artist is compared; the tracklist decides later.
-    """
-    for item in results:
-        artist, title = split_title(item.title)
-        if reference.kind is EntityKind.TRACK:
-            key = RecordKey(artist=artist, title=reference.title, kind=EntityKind.TRACK)
-        else:
-            key = RecordKey(artist=artist, title=title, kind=EntityKind.ALBUM)
-        if compare(reference, key).verdict is Verdict.MATCH:
-            return item
-    return None
+    labels = {
+        (_search_label(label.name), normalize_code(label.catalog_number or ""))
+        for label in (identity.labels if identity else [])
+    }
+    names = {name for name, _ in labels if name}
+    year = None
+    if identity and identity.date and not any(d.field == "date" for d in identity.discrepancies):
+        year = _search_year(identity.date.value)
+
+    ranked: dict[int, tuple[tuple[bool, bool, bool], models.SearchResult]] = {}
+    for item in matches:
+        item_year = _search_year(item.year)
+        item_names = {_search_label(label) for label in item.label} - {""}
+        catno = normalize_code(item.catno or "")
+        same_catalog = catno not in {"", "NONE"} and any(
+            (name, catno) in labels for name in item_names
+        )
+        same_year = year is not None and year == item_year
+        same_label = bool(names & item_names)
+        score = (same_catalog, same_year, same_label)
+        conflicts = (year and item_year and year != item_year) or (
+            names and item_names and not same_label
+        )
+        if any(score) or not conflicts:
+            ranked[item.id] = (score, item)
+
+    if not ranked:
+        return None
+    best = max(score for score, _ in ranked.values())
+    winners = [item for score, item in ranked.values() if score == best]
+    if len(winners) != 1:
+        raise NotFoundError("ambiguous Discogs album: multiple matching releases")
+    return winners[0]
 
 
 def links(release: models.Release, master: models.Master | None) -> list[Link]:

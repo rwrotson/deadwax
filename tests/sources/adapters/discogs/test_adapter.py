@@ -22,6 +22,7 @@ from deadwax.core import (
     RecordIdentity,
     RelationKind,
     Scope,
+    Sourced,
     SourceState,
     TextKind,
     UnresolvedQuery,
@@ -382,6 +383,64 @@ async def test_album_search_finds_a_master() -> None:
 
     assert partial.candidate is not None
     assert partial.candidate.ids[IdKind.DISCOGS_MASTER] == "1"
+
+
+@pytest.mark.asyncio
+async def test_soar_album_search_uses_the_year_from_an_earlier_pass() -> None:
+    query = parse_query("Soar - Soar", EntityKind.ALBUM)
+    found = {
+        "results": [
+            {"id": 52119, "type": "master", "title": "Soar - Soar", "year": "1999",
+             "label": ["Stonehenge Records"], "catno": "STONE 023"},
+            {"id": 4068814, "type": "master", "title": "Soar (3) - Soar", "year": "2025",
+             "label": ["Efficient Space"], "catno": "ES048"},
+            {"id": 695988, "type": "master", "title": "Soar (3) - Soar", "year": "1995",
+             "label": ["Corazoo"], "catno": "Cora 4-1"},
+        ],
+    }  # fmt: skip
+    master = {
+        "id": 4068814,
+        "title": "Soar",
+        "main_release": 35890087,
+        "genres": ["Electronic"],
+        "styles": ["Ambient"],
+    }
+    release = {
+        "id": 35890087,
+        "title": "Soar",
+        "master_id": 4068814,
+        "artists": [{"name": "Soar (3)"}],
+        "labels": [{"name": "Efficient Space", "catno": "ES048"}],
+        "released": "2025-11-21",
+    }
+    identity = RecordIdentity(
+        date=Sourced(value="2025-11-21", sources=[Provenance(source="musicbrainz")])
+    )
+    seen: list[httpx.Request] = []
+    adapter = make(
+        {
+            f"{API}/masters/4068814": (200, master),
+            f"{API}/releases/35890087": (200, release),
+            f"{API}/masters/4068814/versions": (200, {}),
+        },
+        token="test",
+        seen=seen,
+        search=lambda _: (200, found),
+    )
+
+    partial = await adapter.lookup(query, LookupContext(query=query, identity=identity))
+
+    assert partial.candidate is not None
+    assert partial.candidate.ids[IdKind.DISCOGS_RELEASE] == "35890087"
+    assert {tag.name for tag in partial.tags} == {"Electronic", "Ambient"}
+    assert any(link.url == "https://www.discogs.com/release/35890087" for link in partial.links)
+    assert [request.url.path for request in seen] == [
+        "/database/search",
+        "/masters/4068814",
+        "/releases/35890087",
+        "/masters/4068814/versions",
+    ]
+    await adapter.aclose()
 
 
 @pytest.mark.asyncio
