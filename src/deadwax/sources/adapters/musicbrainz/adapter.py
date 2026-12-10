@@ -86,7 +86,7 @@ logger = logging.getLogger(__name__)
 def _trace_ranked(
     query: str,
     results: int,
-    ranked: Sequence[models.Recording | models.ReleaseGroup],
+    ranked: Sequence[models.Recording | models.ReleaseGroup | models.ReleaseGroupRef],
 ) -> None:
     """Record how a search was narrowed to the entities that match the reference."""
     trace(
@@ -393,6 +393,18 @@ class MusicBrainzAdapter(HttpAdapter):
         return None
 
     async def _search_album(self, reference: RecordKey) -> Target | None:
+        for query in p.release_queries(reference):
+            releases = await self._get(
+                models.ReleaseSearch,
+                "release",
+                query=query,
+                limit=_SEARCH_LIMIT,
+            )
+            groups = p.rank_releases(reference, releases.releases)
+            _trace_ranked(query, len(releases.releases), groups)
+            if groups:
+                return EntityKind.ALBUM, groups[0].id
+
         title, artist = p.phrase(reference.title), p.phrase(reference.artist)
         query = f"releasegroup:{title} AND artist:{artist}"
         found = await self._get(

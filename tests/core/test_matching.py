@@ -1,18 +1,26 @@
 from collections.abc import Callable
+from itertools import pairwise
 
 import pytest
 
 from deadwax.core import (
+    AlbumQuery,
     EntityKind,
+    Hints,
     IdKind,
     NameKey,
     RecordKey,
+    ReleaseType,
+    TrackQuery,
     Verdict,
     VersionInfo,
     VersionKind,
     artist_similarity,
+    best_hint_rank,
     compare,
     compare_names,
+    hint_rank,
+    query_hints,
     title_similarity,
 )
 from deadwax.core.matching import key_similarity, same_version
@@ -209,3 +217,77 @@ def test_name_comparison_is_traced(traced: Callable[[str], list[dict[str, object
     assert event["failed"] == ["ids"]
     assert event["name_score"] == 1.0
     assert event["reference"] == {"name": "Aphex Twin", "kind": "artist", "ids": MBID}
+
+
+@pytest.mark.parametrize(
+    ("wanted", "agrees", "differs"),
+    [
+        (Hints(barcodes=("0 12345 67890 5",)), Hints(barcodes=("12345678905",)),
+         Hints(barcodes=("999",))),
+        (Hints(catalog_numbers=("warp-25",)), Hints(catalog_numbers=("X", "WARP 25")),
+         Hints(catalog_numbers=("WARP 26",))),
+        (Hints(labels=("Warp",)), Hints(labels=("Sire", "Warp Records")),
+         Hints(labels=("Sire",))),
+        (Hints(year=1994), Hints(year=1994), Hints(year=1995)),
+        (Hints(release_types=(ReleaseType.EP,)),
+         Hints(release_types=(ReleaseType.EP, ReleaseType.SINGLE)),
+         Hints(release_types=(ReleaseType.ALBUM,))),
+        (Hints(countries=("UK",)), Hints(countries=("GB",)), Hints(countries=("US",))),
+        (Hints(formats=("Vinyl",)), Hints(formats=('12" Vinyl',)), Hints(formats=("CD",))),
+    ],
+)  # fmt: skip
+def test_hint_rank_of_each_hint(wanted: Hints, agrees: Hints, differs: Hints) -> None:
+    unknown = Hints()
+
+    assert hint_rank(wanted, agrees) == best_hint_rank(wanted)
+    assert sum(hint_rank(wanted, agrees)) == 1
+    assert hint_rank(wanted, agrees) > hint_rank(wanted, unknown) > hint_rank(wanted, differs)
+    assert hint_rank(unknown, agrees) == hint_rank(unknown, differs)
+
+
+def test_hint_rank_puts_the_most_specific_hint_first() -> None:
+    wanted = Hints(
+        barcodes=("1234567",),
+        catalog_numbers=("C1",),
+        labels=("L",),
+        year=1994,
+        release_types=(ReleaseType.ALBUM,),
+        countries=("UK",),
+        formats=("CD",),
+    )
+    ordered = [
+        Hints(barcodes=("1234567",), catalog_numbers=("X",), labels=("X",), year=1),
+        Hints(catalog_numbers=("C1",), labels=("X",), year=1),
+        Hints(labels=("L",), year=1),
+        Hints(year=1994, release_types=(ReleaseType.EP,)),
+        Hints(release_types=(ReleaseType.ALBUM,), countries=("US",)),
+        Hints(countries=("GB",), formats=("Vinyl",)),
+        Hints(formats=("CD",)),
+        Hints(),
+    ]
+
+    ranks = [hint_rank(wanted, hints) for hints in ordered]
+    assert all(better > worse for better, worse in pairwise(ranks))
+
+
+def test_hints_never_change_a_verdict() -> None:
+    reference = RecordKey("Band", "Record", hints=Hints(year=1994, labels=("Warp",)))
+    candidate = RecordKey("Band", "Record", hints=Hints(year=2020, labels=("Sire",)))
+
+    assert compare(reference, candidate).verdict is Verdict.MATCH
+
+
+def test_query_hints() -> None:
+    query = AlbumQuery(artist="B", title="R", year=1994, label="Warp", barcode="123", format="CD")
+
+    hints = query_hints(query)
+
+    assert hints == Hints(barcodes=("123",), labels=("Warp",), year=1994, formats=("CD",))
+    assert RecordKey("B", "R", hints=hints).describe()["hints"] == {
+        "barcodes": ["123"],
+        "labels": ["Warp"],
+        "year": 1994,
+        "formats": ["CD"],
+    }
+    assert "hints" not in RecordKey("B", "R").describe()
+    assert not query_hints(TrackQuery(artist="B", title="R"))

@@ -5,6 +5,7 @@ from deadwax.core import (
     ArtworkKind,
     CandidateLabel,
     EntityKind,
+    Hints,
     IdKind,
     Link,
     LinkTarget,
@@ -14,7 +15,9 @@ from deadwax.core import (
     Provenance,
     RecordCandidate,
     RecordKey,
+    ReleaseType,
     Scope,
+    year_of,
 )
 from deadwax.sources._search import SearchHit
 from deadwax.sources.adapters.spotify import models
@@ -29,6 +32,14 @@ THUMBNAIL_WIDTH = 250
 # Copyright lines that already start with their mark.
 _MARKED = re.compile(r"^\s*(?:℗|©|\([PpCc]\))")
 _MARKS = {"P": "℗", "C": "©"}
+
+
+# Release types of each album type; Spotify lists EPs as singles.
+_RELEASE_TYPES = {
+    "album": (ReleaseType.ALBUM,),
+    "single": (ReleaseType.SINGLE, ReleaseType.EP),
+    "compilation": (ReleaseType.COMPILATION,),
+}
 
 
 def artist_name(artists: list[models.Artist]) -> str:
@@ -70,6 +81,10 @@ def album_hits(results: models.SearchResults) -> list[SearchHit]:
                 artist=artist_name(album.artists),
                 title=album.name,
                 kind=EntityKind.ALBUM,
+                hints=Hints(
+                    year=year_of(album.release_date),
+                    release_types=_RELEASE_TYPES.get(album.album_type or "", ()),
+                ),
             ),
         )
         for album in results.albums.items

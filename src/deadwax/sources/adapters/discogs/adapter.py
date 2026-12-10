@@ -246,6 +246,16 @@ class DiscogsAdapter(HttpAdapter):
             None if IdKind.DISCOGS_RELEASE in query.ids else context.id(IdKind.DISCOGS_MASTER)
         )
 
+        # A pressing the hints name beats the release an earlier pass linked to its master.
+        if (
+            key is not None
+            and key.hints
+            and self.token is not None
+            and IdKind.DISCOGS_RELEASE not in query.ids
+            and (hinted := await self._search_release(key, master_id)) is not None
+        ):
+            return hinted
+
         if master_id is not None or release_id is not None:
             return master_id, release_id
         if key is None:
@@ -257,6 +267,25 @@ class DiscogsAdapter(HttpAdapter):
         if found is None:
             raise NotFoundError("no matching Discogs release")
         return found
+
+    async def _search_release(
+        self,
+        key: RecordKey,
+        master_id: str | None,
+    ) -> tuple[str | None, str] | None:
+        """Find the release the hints name, only among those of a known master."""
+        for params in p.release_params(key):
+            found = await self._get(
+                models.Search,
+                "database/search",
+                **params,
+                type="release",
+                per_page=PAGE_SIZE,
+            )
+            release = p.pick_release(key, found.results, master_id)
+            if release is not None:
+                return (str(release.master_id) if release.master_id else None), str(release.id)
+        return None
 
     async def _search(
         self, key: RecordKey, context: LookupContext

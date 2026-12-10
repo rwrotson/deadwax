@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from deadwax.core import (
     Capability,
     EntityKind,
@@ -8,7 +10,6 @@ from deadwax.core import (
     Partial,
     Pass,
     Query,
-    RecordKey,
     SourceGroup,
 )
 from deadwax.sources._adapter import HttpAdapter
@@ -71,7 +72,7 @@ class ItunesAdapter(HttpAdapter):
         )
 
         item = parse.pick(
-            RecordKey(reference.artist, reference.title, kind, reference.version),
+            replace(reference, kind=kind),
             items,
         )
         if item is None:

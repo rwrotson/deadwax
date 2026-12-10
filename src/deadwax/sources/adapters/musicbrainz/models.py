@@ -152,6 +152,7 @@ class Medium(ApiModel):
     """Disc or side of a release."""
 
     position: int | None = None
+    format: str | None = None
     track_count: int | None = Field(default=None, alias="track-count")
     pregap: Track | None = None
     tracks: list[Track] = []
@@ -168,13 +169,14 @@ class CoverArtArchive(ApiModel):
 
 
 class Release(ApiModel):
-    """Release from a lookup."""
+    """Release from a lookup or a search."""
 
     id: str
     title: str
     status: str | None = None
     date: str | None = None
     barcode: str | None = None
+    country: str | None = None
     disambiguation: str = ""
     artist_credit: list[ArtistCredit] = Field(default=[], alias="artist-credit")
     label_info: list[LabelInfo] = Field(default=[], alias="label-info")
@@ -207,6 +209,12 @@ class ReleaseGroupSearch(ApiModel):
     """Result of a release group search."""
 
     release_groups: list[ReleaseGroup] = Field(default=[], alias="release-groups")
+
+
+class ReleaseSearch(ApiModel):
+    """Result of a release search."""
+
+    releases: list[Release] = []
 
 
 class Work(ApiModel):

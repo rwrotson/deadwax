@@ -204,6 +204,8 @@ class SearchResult(ApiModel):
     format: list[str] = []
     label: list[str] = []
     catno: str | None = None
+    country: str | None = None
+    barcode: list[str] = []
 
 
 class Search(ApiModel):

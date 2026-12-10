@@ -6,12 +6,14 @@ from deadwax.core import (
     ArtworkKind,
     Discrepancy,
     EntityKind,
+    Hints,
     IdKind,
     LabelRef,
     NotFoundError,
     RecordIdentity,
     RecordKey,
     RelationKind,
+    ReleaseType,
     Scope,
     Sourced,
     TagKind,
@@ -341,3 +343,71 @@ def test_images_mark_the_primary_one_and_skip_those_without_a_url(
     assert images[0].url.startswith("https://i.discogs.com/")
     assert images[0].thumbnail_url is not None
     assert images[0].sources[0].url == url
+
+
+def result(result_id: int, **fields: object) -> models.SearchResult:
+    base = {"id": result_id, "type": "master", "title": "Band - Record"}
+    return models.SearchResult.model_validate(base | fields)
+
+
+def hinted(**hints: object) -> RecordKey:
+    return RecordKey("Band", "Record", EntityKind.ALBUM, hints=Hints(**hints))  # type: ignore[arg-type]
+
+
+def test_hints_rank_album_results_before_earlier_evidence() -> None:
+    identity = RecordIdentity(date=Sourced(value="1994", sources=[]))
+    original = result(1, year="1994")
+    reissue = result(2, year="2013", label=["Warp (2)", "Not On Label"], catno="W1, W2")
+
+    assert p.pick_result(hinted(year=2013), [original, reissue], identity) == reissue
+    assert p.pick_result(hinted(labels=("Warp",)), [original, reissue], identity) == reissue
+    assert p.pick_result(hinted(catalog_numbers=("W-2",)), [original, reissue]) == reissue
+
+    # Evidence decides between results the hints do not tell apart.
+    assert p.pick_result(hinted(countries=("UK",)), [original, reissue], identity) == original
+
+
+def test_hints_keep_the_only_match() -> None:
+    identity = RecordIdentity(date=Sourced(value="1994", sources=[]))
+    reissue = result(2, year="2013", label=["Warp"])
+
+    assert p.pick_result(hinted(year=1980, labels=("Sire",)), [reissue], identity) == reissue
+
+
+def test_result_types_come_from_its_formats() -> None:
+    best_of = result(1, format=["CD", "Album", "Compilation"])
+    ep = result(2, format=["Vinyl", "EP"])
+    compilation = hinted(release_types=(ReleaseType.COMPILATION,))
+    album = hinted(release_types=(ReleaseType.ALBUM,))
+
+    assert p.pick_result(compilation, [ep, best_of]) == best_of
+    assert p.pick_result(hinted(release_types=(ReleaseType.EP,)), [best_of, ep]) == ep
+    assert p.pick_release(album, [best_of, ep]) == best_of
+
+
+def test_several_pressings_are_not_ambiguous() -> None:
+    pressings = [result(n, type="release", master_id=7, year="2013") for n in (1, 2)]
+
+    assert p.pick_release(hinted(year=2013), pressings) == pressings[0]
+    assert p.pick_release(hinted(year=2013), pressings, "8") is None
+    with pytest.raises(NotFoundError, match="ambiguous"):
+        p.pick_result(hinted(year=2013), pressings)
+
+
+def test_release_params() -> None:
+    record = {"artist": "Band", "release_title": "Record"}
+    key = hinted(
+        barcodes=("0 123-4",),
+        catalog_numbers=("W 1",),
+        labels=("Warp Records",),
+        year=2013,
+        countries=("GB",),
+        formats=("Vinyl",),
+    )
+
+    assert p.release_params(key) == [
+        {"barcode": "01234"},
+        record | {"catno": "W 1"},
+        record | {"label": "Warp", "year": "2013", "country": "UK", "format": "Vinyl"},
+    ]
+    assert p.release_params(hinted(release_types=(ReleaseType.EP,), barcodes=("x",))) == []

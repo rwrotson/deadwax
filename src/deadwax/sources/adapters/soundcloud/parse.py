@@ -4,6 +4,7 @@ from deadwax.core import Entity as RelatedEntity
 from deadwax.core import (
     EntityKind,
     EntityType,
+    Hints,
     IdKind,
     Link,
     LinkTarget,
@@ -15,12 +16,14 @@ from deadwax.core import (
     RecordKey,
     Relation,
     RelationKind,
+    ReleaseType,
     Scope,
     Tag,
     TagKind,
     Text,
     TextKind,
     normalize_artist,
+    year_of,
 )
 from deadwax.sources._search import SearchHit
 from deadwax.sources.adapters.soundcloud import models
@@ -45,7 +48,7 @@ _MARKED = re.compile(r"^\s*(?:℗|©|\([PpCc]\))")
 
 
 def record_key(item: models.Item, kind: EntityKind) -> RecordKey:
-    """Artist and title an upload names.
+    """Artist, title, and release details an upload names.
 
     The distributor's artist comes first; otherwise a 'Artist - Title' title, else the uploader.
     """
@@ -59,7 +62,15 @@ def record_key(item: models.Item, kind: EntityKind) -> RecordKey:
         artist, title = parts
     else:
         artist = item.user.username if item.user is not None else ""
-    return RecordKey(artist=artist, title=title, kind=kind)
+    set_type = item.set_type if isinstance(item, models.Playlist) else None
+    codes = item.publisher_metadata
+    barcode = codes.upc_or_ean if codes is not None else None
+    hints = Hints(
+        barcodes=(barcode,) if barcode else (),
+        year=year_of(item.release_date),
+        release_types=(ReleaseType(set_type),) if set_type in ALBUM_SET_TYPES else (),
+    )
+    return RecordKey(artist=artist, title=title, kind=kind, hints=hints)
 
 
 def _official_rank(item: models.Item, artist: str) -> int:

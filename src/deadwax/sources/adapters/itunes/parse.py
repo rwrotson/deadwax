@@ -5,6 +5,7 @@ from deadwax.core import (
     Artwork,
     ArtworkKind,
     EntityKind,
+    Hints,
     IdKind,
     Link,
     LinkTarget,
@@ -19,6 +20,8 @@ from deadwax.core import (
     TagKind,
     Verdict,
     compare,
+    hint_rank,
+    year_of,
 )
 from deadwax.sources.adapters.itunes.models import Item
 from deadwax.sources.services import recognize
@@ -45,15 +48,16 @@ def clean_url(url: str, *, album: bool = False) -> str:
 
 
 def pick(reference: RecordKey, items: list[Item]) -> Item | None:
-    """Return the earliest release among the items that match the reference."""
-    matching = [
-        item
-        for item in items
-        if item.kind is reference.kind
-        and compare(reference, RecordKey(item.artist_name, item.title, item.kind)).verdict
-        is Verdict.MATCH
-    ]
-    return min(matching, key=lambda item: item.release_date or "9999", default=None)
+    """Return the matching item that fits the hints best, the earliest of equal ones."""
+    matching = []
+    for item in items:
+        hints = Hints(year=year_of(item.release_date))
+        key = RecordKey(item.artist_name, item.title, item.kind, hints=hints)
+        if item.kind is reference.kind and compare(reference, key).verdict is Verdict.MATCH:
+            matching.append((hint_rank(reference.hints, key.hints), item))
+
+    matching.sort(key=lambda match: match[1].release_date or "9999")
+    return max(matching, key=lambda match: match[0], default=((), None))[1]
 
 
 def artwork(item: Item, sources: list[Provenance], min_size: int | None) -> list[Artwork]:

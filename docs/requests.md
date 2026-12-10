@@ -45,6 +45,24 @@ After the merge the dossier is trimmed to the request. `identity`, `errors`, and
 
 With `artwork_min_size`, each source that offers several renditions of an image (the Cover Art Archive, iTunes, Deezer, Bandcamp, Spotify) picks the smallest that reaches the minimum. When none reaches it, it gives its original upload when it has one (Cover Art Archive, Bandcamp), whose size is unknown, else its largest rendition. The trimmed dossier then drops every image with a known width or height below the minimum; an image of unknown size is kept, and comes after the sized ones in its group (see [Output](output.md#artwork)).
 
+### Album hints
+
+An `AlbumQuery` may state what is known about the release meant, so a lookup can tell same-named records and reissues apart:
+
+```python
+from deadwax import AlbumQuery, ReleaseType
+
+query = AlbumQuery(
+    artist="Autechre", title="Amber", year=1994, label="Warp", release_type=ReleaseType.ALBUM
+)
+```
+
+The hints are `barcode`, `catalog_number`, `label`, `year`, `release_type` (`album`, `ep`, `single`, `compilation`), `country` (a name or ISO code), and `format` (such as `Vinyl`). All are optional, and blank text counts as absent.
+
+Hints only rank the records that already match the artist and title. The hints are compared in the order above, so a barcode outweighs all the others; for each, a record that agrees goes before one that does not state it, and that one before a record that differs. A record that contradicts every hint is still found when it is the only match. Each source ranks by what its search results list: MusicBrainz, Discogs, and Beatport by most of the hints, SoundCloud by barcode, year, and type, Spotify by year and type, iTunes by year, Deezer by type. Other sources ignore them.
+
+MusicBrainz, Discogs (with a token), and Spotify also search by the hints before their ordinary search, which costs a few more requests: at most two for MusicBrainz, three for Discogs, and one for Spotify. Discogs then reads the release that fits rather than the main release of its master. Without hints, nothing changes.
+
 ### ISRC
 
 A track query may carry the ISRC the caller knows (`IdKind.ISRC` in the query's `ids`, normalized to 12 uppercase characters; a malformed one, or one on an album, artist, or label query, is rejected). MusicBrainz looks it up before searching, and Spotify searches by it. It is input, not a fact: the dossier's `identity.isrcs` lists only ISRCs that sources report.

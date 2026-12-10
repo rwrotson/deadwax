@@ -16,6 +16,8 @@ from deadwax.core import (
     EntityKind,
     EntityType,
     ErrorKind,
+    HintRank,
+    Hints,
     IdKind,
     LabelCandidate,
     Link,
@@ -29,6 +31,7 @@ from deadwax.core import (
     Relation,
     RelationKind,
     ReleaseTrack,
+    ReleaseType,
     Scope,
     Tag,
     TagKind,
@@ -37,9 +40,13 @@ from deadwax.core import (
     Verdict,
     compare,
     compare_names,
+    country_name,
+    hint_rank,
     normalize_barcode,
     normalize_code,
     normalize_text,
+    strip_label_suffix,
+    year_of,
 )
 from deadwax.sources.adapters.discogs import models
 from deadwax.sources.services import link_target, service_of
@@ -647,19 +654,74 @@ def compilation_relations(
     return result
 
 
+def _result_hints(item: models.SearchResult) -> Hints:
+    formats = {name.casefold() for name in item.format}
+    types = tuple(kind for kind in ReleaseType if kind in formats)
+    catno = item.catno or ""
+    return Hints(
+        barcodes=tuple(item.barcode),
+        catalog_numbers=() if catno.strip().casefold() in _NO_CATNO else tuple(catno.split(",")),
+        labels=tuple(clean_name(name) for name in item.label if _search_label(name)),
+        year=year_of(item.year),
+        # A compilation is one whatever else its format says.
+        release_types=((ReleaseType.COMPILATION,) if ReleaseType.COMPILATION in types else types),
+        countries=(item.country,) if item.country else (),
+        formats=tuple(item.format),
+    )
+
+
+def release_params(reference: RecordKey) -> list[dict[str, str]]:
+    """Release searches for the hints of an album, the most specific first.
+
+    The codes are searched each on its own, so a typo in one leaves the others to find it.
+    """
+    hints = reference.hints
+    record = {"artist": reference.artist, "release_title": reference.title}
+    searches = [{"barcode": key} for code in hints.barcodes if (key := _digits(code))]
+    searches += [record | {"catno": number} for number in hints.catalog_numbers]
+    details = {
+        "label": next((strip_label_suffix(name) for name in hints.labels), None),
+        "year": str(hints.year) if hints.year is not None else None,
+        "country": next((country_name(name) for name in hints.countries), None),
+        "format": next(iter(hints.formats), None),
+    }
+    stated = {name: value for name, value in details.items() if value}
+    return [*searches, record | stated] if stated else searches
+
+
+def _digits(code: str) -> str:
+    return "".join(char for char in code if char.isdecimal())
+
+
+def pick_release(
+    reference: RecordKey,
+    results: Iterable[models.SearchResult],
+    master_id: str | None = None,
+) -> models.SearchResult | None:
+    """Pick the release that fits the hints best, of one master if given; ties keep their order."""
+    matches = [
+        match
+        for match in _matching_results(reference, results)
+        if master_id is None or str(match[0].master_id) == master_id
+    ]
+    return max(matches, key=lambda match: match[1], default=(None, ()))[0]
+
+
 def _matching_results(
     reference: RecordKey,
     results: Iterable[models.SearchResult],
-) -> Iterator[models.SearchResult]:
+) -> Iterator[tuple[models.SearchResult, HintRank]]:
+    """Results that match the reference, each with its rank by the reference's hints."""
     for item in results:
         artist, title = split_title(item.title)
         key = RecordKey(
             artist=artist,
             title=reference.title if reference.kind is EntityKind.TRACK else title,
             kind=reference.kind,
+            hints=_result_hints(item),
         )
         if compare(reference, key).verdict is Verdict.MATCH:
-            yield item
+            yield item, hint_rank(reference.hints, key.hints)
 
 
 def _search_label(name: str) -> str:
@@ -672,15 +734,23 @@ def _search_year(value: str | None) -> str | None:
     return year if year != "0000" and re.fullmatch(r"[0-9]{4}", year) else None
 
 
+# Agreement with the hints, then whether evidence does not rule it out, then that evidence.
+type _ResultScore = tuple[HintRank, bool, tuple[bool, bool, bool]]
+
+
 def pick_result(
     reference: RecordKey,
     results: Iterable[models.SearchResult],
     identity: RecordIdentity | None = None,
 ) -> models.SearchResult | None:
-    """Rank album matches by earlier evidence. For tracks, the release tracklist decides later."""
+    """Rank album matches by the reference's hints, then by earlier evidence.
+
+    A match that contradicts the evidence is dropped, unless hints say which record is meant:
+    then it only ranks lower. For tracks, the release tracklist decides later.
+    """
     matches = _matching_results(reference, results)
     if reference.kind is EntityKind.TRACK:
-        return next(matches, None)
+        return next((item for item, _ in matches), None)
 
     labels = {
         (_search_label(label.name), normalize_code(label.catalog_number or ""))
@@ -691,8 +761,8 @@ def pick_result(
     if identity and identity.date and not any(d.field == "date" for d in identity.discrepancies):
         year = _search_year(identity.date.value)
 
-    ranked: dict[int, tuple[tuple[bool, bool, bool], models.SearchResult]] = {}
-    for item in matches:
+    ranked: dict[int, tuple[_ResultScore, models.SearchResult]] = {}
+    for item, rank in matches:
         item_year = _search_year(item.year)
         item_names = {_search_label(label) for label in item.label} - {""}
         catno = normalize_code(item.catno or "")
@@ -705,8 +775,9 @@ def pick_result(
         conflicts = (year and item_year and year != item_year) or (
             names and item_names and not same_label
         )
-        if any(score) or not conflicts:
-            ranked[item.id] = (score, item)
+        fits = any(score) or not conflicts
+        if fits or reference.hints:
+            ranked[item.id] = ((rank, fits, score), item)
 
     if not ranked:
         return None

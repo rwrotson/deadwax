@@ -1,14 +1,21 @@
 import logging
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from difflib import SequenceMatcher
 from enum import StrEnum
 
 from deadwax.core.events import TraceEvent, trace
 from deadwax.core.models import VersionInfo, VersionKind
-from deadwax.core.normalize import normalize_artist, normalize_text, split_artists
-from deadwax.core.query import EntityKind, IdKind
+from deadwax.core.normalize import (
+    normalize_artist,
+    normalize_barcode,
+    normalize_country,
+    normalize_label,
+    normalize_text,
+    split_artists,
+)
+from deadwax.core.query import AlbumQuery, EntityKind, IdKind, Query, ReleaseType, normalize_code
 from deadwax.core.versions import parse_title
 
 ARTIST_THRESHOLD = 0.85
@@ -49,6 +56,39 @@ class Verdict(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class Hints:
+    """Release details that rank records which match by artist and title.
+
+    A reference states what the query asks for, a candidate what its source lists; a
+    candidate may list several values. An empty field is unknown.
+    """
+
+    barcodes: tuple[str, ...] = ()
+    catalog_numbers: tuple[str, ...] = ()
+    labels: tuple[str, ...] = ()
+    year: int | None = None
+    release_types: tuple[ReleaseType, ...] = ()
+    countries: tuple[str, ...] = ()
+    formats: tuple[str, ...] = ()
+
+    def __bool__(self) -> bool:
+        """Whether any detail is known."""
+        return self != Hints()
+
+    def describe(self) -> dict[str, object]:
+        """Return the known details as JSON values for trace events."""
+        values = {item.name: getattr(self, item.name) for item in fields(self)}
+        return {
+            name: list(value) if isinstance(value, tuple) else value
+            for name, value in values.items()
+            if value
+        }
+
+
+type HintRank = tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class RecordKey:
     """Fields that identify a record for matching."""
 
@@ -56,6 +96,7 @@ class RecordKey:
     title: str
     kind: EntityKind | None = None
     version: VersionInfo | None = None
+    hints: Hints = Hints()
 
     @property
     def resolved_version(self) -> VersionInfo:
@@ -66,7 +107,8 @@ class RecordKey:
         """Return the key as JSON values for trace events."""
         version = self.resolved_version
         label = str(version.kind) if version.detail is None else f"{version.kind}: {version.detail}"
-        return {"artist": self.artist, "title": self.title, "kind": self.kind, "version": label}
+        key = {"artist": self.artist, "title": self.title, "kind": self.kind, "version": label}
+        return key | ({"hints": self.hints.describe()} if self.hints else {})
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +228,72 @@ def compare(reference: RecordKey, candidate: RecordKey) -> Match:
         failed=failed,
     )
     return Match(verdict=verdict, artist_score=artist_score, title_score=title_score)
+
+
+def query_hints(query: Query) -> Hints:
+    """Return the details of the release a query states besides its artist and title."""
+    if not isinstance(query, AlbumQuery):
+        return Hints()
+    return Hints(
+        barcodes=_present(query.barcode),
+        catalog_numbers=_present(query.catalog_number),
+        labels=_present(query.label),
+        year=query.year,
+        release_types=_present(query.release_type),
+        countries=_present(query.country),
+        formats=_present(query.format),
+    )
+
+
+def _present[T](value: T | None) -> tuple[T, ...]:
+    return () if value is None else (value,)
+
+
+def _hint_values(hints: Hints) -> tuple[frozenset[object], ...]:
+    """Comparable values of each hint, the most specific hint first; none when it is unknown."""
+    return (
+        frozenset(key for code in hints.barcodes if (key := normalize_barcode(code))),
+        frozenset(key for code in hints.catalog_numbers if (key := normalize_code(code))),
+        frozenset(key for label in hints.labels if (key := normalize_label(label))),
+        frozenset(_present(hints.year)),
+        frozenset(hints.release_types),
+        frozenset(key for country in hints.countries if (key := normalize_country(country))),
+    )
+
+
+def _format_words(hints: Hints) -> frozenset[str]:
+    return frozenset(word for name in hints.formats for word in normalize_text(name).split())
+
+
+def _agreement(wanted: frozenset[object], found: frozenset[object], *, agrees: bool) -> int:
+    if not wanted or not found:
+        return 0
+    return 1 if agrees else -1
+
+
+def hint_rank(reference: Hints, candidate: Hints) -> HintRank:
+    """Rank a matching candidate by the hints of the reference; a greater rank fits better.
+
+    Each hint, the most specific first, gives 1 when the candidate agrees, 0 when either side
+    does not know it, and -1 when they differ. The rank never decides whether records match.
+    """
+    ranks = [
+        _agreement(wanted, found, agrees=bool(wanted & found))
+        for wanted, found in zip(
+            _hint_values(reference),
+            _hint_values(candidate),
+            strict=True,
+        )
+    ]
+
+    # A format names a medium by some of its words: 'Vinyl' is one kind of '12" Vinyl'.
+    wanted, found = _format_words(reference), _format_words(candidate)
+    return (*ranks, _agreement(wanted, found, agrees=wanted <= found))
+
+
+def best_hint_rank(reference: Hints) -> HintRank:
+    """Return the rank of a candidate that agrees with every hint of the reference."""
+    return hint_rank(reference, reference)
 
 
 def name_similarity(left: str, right: str, kind: EntityKind) -> float:

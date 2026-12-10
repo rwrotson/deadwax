@@ -1,6 +1,18 @@
+import httpx
 import pytest
 
-from deadwax.core import ArtworkKind, EntityKind, RecordKey, Scope
+from deadwax.core import (
+    AlbumQuery,
+    ArtworkKind,
+    EntityKind,
+    Hints,
+    LookupContext,
+    RecordKey,
+    Scope,
+)
+from deadwax.sources import LookupConfig
+from deadwax.sources._http import HttpResources
+from deadwax.sources.adapters.itunes import ItunesAdapter
 from deadwax.sources.adapters.itunes.models import Item
 from deadwax.sources.adapters.itunes.parse import clean_url, partial, pick
 
@@ -71,3 +83,36 @@ def test_partial_skips_artwork_of_an_unknown_shape() -> None:
     found = partial(item(trackName="Reckoner", artworkUrl100="https://img/cover.jpg"))
 
     assert found.artwork == []
+
+
+REISSUE = {
+    "wrapperType": "collection",
+    "collectionName": "OK Computer",
+    "artistName": "Radiohead",
+    "releaseDate": "2017-06-23T07:00:00Z",
+    "collectionId": 2,
+}
+ORIGINAL = REISSUE | {"releaseDate": "1997-05-21T07:00:00Z", "collectionId": 1}
+
+
+@pytest.mark.parametrize(("year", "chosen"), [(None, "1"), (2017, "2"), (1980, "1")])
+@pytest.mark.asyncio
+async def test_album_search_prefers_the_hinted_year(year: int | None, chosen: str) -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"results": [REISSUE, ORIGINAL]})
+
+    resources = HttpResources(transport=httpx.MockTransport(handler))
+    adapter = ItunesAdapter(LookupConfig(), resources)
+    query = AlbumQuery(artist="Radiohead", title="OK Computer", year=year)
+
+    found = await adapter.lookup(query, LookupContext(query=query))
+    await adapter.aclose()
+
+    assert found.candidate is not None
+    assert list(found.candidate.ids.values()) == [chosen]
+
+
+def test_hints_do_not_drop_the_only_match() -> None:
+    reference = RecordKey("Radiohead", "OK Computer", EntityKind.ALBUM, hints=Hints(year=1980))
+
+    assert pick(reference, [Item.model_validate(REISSUE)]) is not None

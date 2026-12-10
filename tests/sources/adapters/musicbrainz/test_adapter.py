@@ -1,9 +1,10 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import httpx
 import pytest
 
 from deadwax.core import (
+    AlbumQuery,
     Capability,
     EntityKind,
     Identity,
@@ -16,6 +17,7 @@ from deadwax.core import (
     RecordCandidate,
     RecordIdentity,
     RelationKind,
+    ReleaseType,
     Sourced,
     VersionKind,
 )
@@ -339,3 +341,113 @@ async def test_unmarked_original_does_not_answer_cover_query() -> None:
 
     with pytest.raises(NotFoundError, match="no matching record"):
         await lookup(query, routes)
+
+
+REISSUE_GROUP = GROUP | {"id": MBID.format(7), "first-release-date": "1994"}
+
+
+def edition(group: Mapping[str, object], **fields: object) -> dict[str, object]:
+    return {
+        "id": MBID.format(8),
+        "title": "Amplified Heart",
+        "artist-credit": CREDIT,
+        "release-group": {"id": group["id"], "primary-type": "Album"},
+        **fields,
+    }
+
+
+def hinted(**fields: object) -> AlbumQuery:
+    base = {"artist": "Everything but the Girl", "title": "Amplified Heart"}
+    return AlbumQuery.model_validate(base | fields)
+
+
+async def album_lookup(
+    query: AlbumQuery,
+    *searches: list[dict[str, object]],
+) -> tuple[str, list[str]]:
+    """Return the release group found and the release searches that ran before it."""
+    asked: list[str] = []
+    answers = iter(searches)
+
+    def releases(request: httpx.Request) -> object:
+        asked.append(request.url.params["query"])
+        return {"releases": next(answers)}
+
+    partial = await lookup(
+        query,
+        {
+            "release": releases,
+            "release-group": {"release-groups": [GROUP, REISSUE_GROUP]},
+            f"release-group/{GROUP['id']}": GROUP,
+            f"release-group/{REISSUE_GROUP['id']}": REISSUE_GROUP,
+            **artist_route(),
+        },
+    )
+    assert partial.candidate is not None
+    return partial.candidate.ids[IdKind.MUSICBRAINZ_RELEASE_GROUP], asked
+
+
+@pytest.mark.asyncio
+async def test_hinted_album_search_resolves_the_best_release() -> None:
+    warp = {"label": {"id": "l", "name": "Warp Records"}, "catalog-number": "W 1"}
+    releases = [
+        edition(GROUP, title="Another Record", date="1994", **{"label-info": [warp]}),
+        edition(GROUP, date="1994-05", **{"label-info": [{"label": None}]}),
+        edition(GROUP, **{"release-group": None}),
+        edition(
+            REISSUE_GROUP,
+            date="2013",
+            country="GB",
+            barcode="123",
+            media=[{"format": "CD"}, {}],
+            **{"label-info": [warp]},
+        ),
+        edition(GROUP, date="1994"),
+    ]
+
+    query = hinted(year=1994, label="Warp Records", country="UK", format="CD")
+    found, asked = await album_lookup(query, releases)
+
+    assert found == REISSUE_GROUP["id"]
+    assert asked == [
+        'release:"Amplified Heart" AND artist:"Everything but the Girl"'
+        ' AND (label:"Warp" OR date:1994* OR country:GB OR format:"CD")',
+    ]
+
+
+@pytest.mark.asyncio
+async def test_album_codes_are_searched_first() -> None:
+    query = hinted(barcode="0 12345", catalog_number="W 1", year=1994)
+
+    found, asked = await album_lookup(query, [edition(REISSUE_GROUP, title="Amplified heart")])
+
+    assert found == REISSUE_GROUP["id"]
+    assert asked == [
+        'artist:"Everything but the Girl" AND (barcode:012345 OR barcode:12345 OR catno:"W 1")',
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_code_falls_back_to_the_other_hints_then_to_release_groups() -> None:
+    query = hinted(barcode="99999", year=1994)
+    stranger = edition(REISSUE_GROUP, title="Somebody Else")
+
+    found, asked = await album_lookup(query, [stranger], [])
+    by_year, _ = await album_lookup(query, [], [edition(GROUP, date="1994")])
+
+    # The group search knows the year of a group, so the hint ranks it there too.
+    assert found == REISSUE_GROUP["id"]
+    assert len(asked) == 2
+    assert by_year == GROUP["id"]
+
+
+@pytest.mark.asyncio
+async def test_hints_that_name_no_release_detail_need_no_release_search() -> None:
+    for query in (
+        hinted(),
+        hinted(release_type=ReleaseType.ALBUM),
+        hinted(country="Atlantis", barcode="none"),
+    ):
+        found, asked = await album_lookup(query)
+        assert asked == []
+        assert found == REISSUE_GROUP["id"]

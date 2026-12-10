@@ -21,6 +21,34 @@ _COPYRIGHT_MARK = re.compile(r"^\s*(?:(?P<p>℗|\(p\))|©|\(c\)|copyright\b)\s*"
 # A trailing ellipsis marks a text cut short by its publisher.
 _TRAILING_ELLIPSIS = re.compile(r"\s*(?:\u2026|\.{3})\s*$")
 
+# Generic words that sources add to or leave out of a label's name.
+_LABEL_SUFFIX = re.compile(r"(?<=\S)\s+(?:records?|recordings?)\W*$", re.IGNORECASE)
+
+_YEAR = re.compile(r"[1-9]\d{3}")
+
+# Countries sources name differently, by ISO code: the usual name, then other spellings.
+_COUNTRIES = {
+    "AU": ("Australia",),
+    "BE": ("Belgium",),
+    "BR": ("Brazil",),
+    "CA": ("Canada",),
+    "CH": ("Switzerland",),
+    "DE": ("Germany", "Deutschland"),
+    "ES": ("Spain",),
+    "FR": ("France",),
+    "GB": ("UK", "United Kingdom", "Great Britain", "England"),
+    "IT": ("Italy",),
+    "JP": ("Japan",),
+    "NL": ("Netherlands", "The Netherlands", "Holland"),
+    "PL": ("Poland",),
+    "RU": ("Russia",),
+    "SE": ("Sweden",),
+    "SU": ("USSR", "Soviet Union"),
+    "US": ("US", "USA", "United States", "United States of America"),
+    "XE": ("Europe",),
+    "XW": ("Worldwide",),
+}
+
 _PITCHES = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}
 _ACCIDENTALS = {"": 0, "#": 1, "♯": 1, "b": -1, "♭": -1}
 _MINOR = frozenset({"m", "min", "minor"})
@@ -58,6 +86,46 @@ def normalize_text(text: str) -> str:
     """Build a comparison key: folded words of any script separated by single spaces."""
     folded = fold(text).replace("&", " and ")
     return " ".join("".join(char if char.isalnum() else " " for char in folded).split())
+
+
+def strip_label_suffix(name: str) -> str:
+    """Remove a trailing 'Records' or 'Recordings' from a label name."""
+    return _LABEL_SUFFIX.sub("", name)
+
+
+def normalize_label(name: str) -> str:
+    """Build a label name key that ignores a trailing 'Records' or 'Recordings'."""
+    return normalize_text(strip_label_suffix(name))
+
+
+def year_of(date: str | None) -> int | None:
+    """Return the year a date such as '1994-03' starts with."""
+    match = _YEAR.match(date or "")
+    return int(match[0]) if match is not None else None
+
+
+_COUNTRY_CODES = {
+    normalize_text(name): code for code, names in _COUNTRIES.items() for name in (code, *names)
+}
+
+
+def country_code(country: str) -> str | None:
+    """ISO code of a country given by name or code, when it is known."""
+    code = _COUNTRY_CODES.get(normalize_text(country))
+    if code is None and re.fullmatch(r"[A-Za-z]{2}", country):
+        return country.upper()
+    return code
+
+
+def country_name(country: str) -> str:
+    """Usual short name of a country given by name or code."""
+    names = _COUNTRIES.get(country_code(country) or "")
+    return names[0] if names else country
+
+
+def normalize_country(country: str) -> str:
+    """Build a country key under which its names and ISO code compare equal."""
+    return country_code(country) or normalize_text(country)
 
 
 def strip_ellipsis(text: str) -> str:

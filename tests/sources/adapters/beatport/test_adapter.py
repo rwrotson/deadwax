@@ -10,6 +10,7 @@ from deadwax.core import (
     BlockedError,
     EntityKind,
     EntityType,
+    Hints,
     IdKind,
     Link,
     LinkTarget,
@@ -20,6 +21,7 @@ from deadwax.core import (
     Query,
     RecordCandidate,
     RecordIdentity,
+    RecordKey,
     RelationKind,
     Scope,
     SourceError,
@@ -29,6 +31,7 @@ from deadwax.core import (
 )
 from deadwax.sources import LookupConfig, parse_query
 from deadwax.sources._http import HttpResources
+from deadwax.sources._search import pick_hit
 from deadwax.sources.adapters.beatport import BeatportAdapter, models
 from deadwax.sources.adapters.beatport import parse as p
 
@@ -327,3 +330,31 @@ def test_genres_of_search_results_and_track_pages() -> None:
         ("House", TagKind.GENRE),
         ("Soulful", TagKind.STYLE),
     ]
+
+
+def test_release_results_carry_the_details_hints_rank_by() -> None:
+    artists = [{"artist_name": "Band", "artist_type_name": "Artist"}]
+    base = {"release_name": "Record", "artists": artists}
+    listed = [
+        base | {"release_id": 1},
+        base
+        | {
+            "release_id": 2,
+            "upc": "823375524205",
+            "catalog_number": "C2",
+            "label": {"label_name": "Warp"},
+            "release_date": "2013-01-02T00:00:00",
+        },
+    ]
+    query = {"queryKey": ["search-releases"], "state": {"data": {"data": listed}}}
+    hits = p.release_hits({"dehydratedState": {"queries": [query]}})
+
+    for hints in (
+        Hints(barcodes=("0823375524205",)),
+        Hints(catalog_numbers=("c 2",)),
+        Hints(labels=("Warp Records",)),
+        Hints(year=2013),
+    ):
+        key = RecordKey("Band", "Record", EntityKind.ALBUM, hints=hints)
+        assert pick_hit(key, hits) == hits[1]
+    assert pick_hit(RecordKey("Band", "Record", EntityKind.ALBUM), hits) == hits[0]

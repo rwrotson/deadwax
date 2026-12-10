@@ -15,6 +15,7 @@ from deadwax.core import (
     EntityKind,
     EntityType,
     ErrorKind,
+    Hints,
     IdKind,
     LabelCandidate,
     Link,
@@ -25,6 +26,7 @@ from deadwax.core import (
     Relation,
     RelationKind,
     ReleaseTrack,
+    ReleaseType,
     ReviewLink,
     Scope,
     Tag,
@@ -36,9 +38,14 @@ from deadwax.core import (
     classify_marker,
     compare,
     compare_names,
+    country_code,
     fitting_size,
+    hint_rank,
+    normalize_barcode,
     normalize_text,
     parse_title,
+    strip_label_suffix,
+    year_of,
 )
 from deadwax.sources.adapters.musicbrainz import models
 from deadwax.sources.services import link_target, recognize, service_for_url
@@ -180,30 +187,116 @@ def rank_recordings(
     )
 
 
+def release_types(group: models.ReleaseGroup | models.ReleaseGroupRef) -> tuple[ReleaseType, ...]:
+    """Type of a release group; a compilation is one whatever its primary type."""
+    if "Compilation" in group.secondary_types:
+        return (ReleaseType.COMPILATION,)
+    name = (group.primary_type or "").casefold()
+    return (ReleaseType(name),) if name in ReleaseType else ()
+
+
+def _any_of(terms: Sequence[str]) -> str:
+    return f"({' OR '.join(terms)})"
+
+
+def release_queries(reference: RecordKey) -> list[str]:
+    """Release searches for the hints of an album: by its codes, then by its other details.
+
+    One matching term is enough within a search, as any one of the hints may be wrong.
+    """
+    hints = reference.hints
+    artist = f"artist:{phrase(reference.artist)}"
+    title = f"release:{phrase(reference.title)}"
+
+    codes = []
+    for barcode in hints.barcodes:
+        digits = "".join(char for char in barcode if char.isdecimal())
+        bare = normalize_barcode(barcode)
+
+        # A UPC is stored with or without the zero that makes it an EAN.
+        codes += [f"barcode:{code}" for code in dict.fromkeys([digits, bare, f"0{bare}"]) if bare]
+    codes += [f"catno:{phrase(number)}" for number in hints.catalog_numbers]
+
+    details = [f"label:{phrase(strip_label_suffix(label))}" for label in hints.labels]
+    if hints.year is not None:
+        details.append(f"date:{hints.year}*")
+    details += [f"country:{code}" for name in hints.countries if (code := country_code(name))]
+    details += [f"format:{phrase(name)}" for name in hints.formats]
+
+    queries = []
+    if codes:
+        queries.append(f"{artist} AND {_any_of(codes)}")
+    if details:
+        queries.append(f"{title} AND {artist} AND {_any_of(details)}")
+    return queries
+
+
+def _release_key(release: models.Release, group: models.ReleaseGroupRef) -> RecordKey:
+    labels = [info.label for info in release.label_info if info.label is not None]
+    return RecordKey(
+        artist=credit_name(release.artist_credit),
+        title=release.title,
+        kind=EntityKind.ALBUM,
+        version=parse_title(release.title).version,
+        hints=Hints(
+            barcodes=(release.barcode,) if release.barcode else (),
+            catalog_numbers=tuple(
+                info.catalog_number for info in release.label_info if info.catalog_number
+            ),
+            labels=tuple(label.name for label in labels if label.id != _NO_LABEL),
+            year=year_of(release.date),
+            release_types=release_types(group),
+            countries=(release.country,) if release.country else (),
+            formats=tuple(medium.format for medium in release.media if medium.format),
+        ),
+    )
+
+
+def rank_releases(
+    reference: RecordKey,
+    releases: Iterable[models.Release],
+) -> list[models.ReleaseGroupRef]:
+    """Return the groups of the releases that match the reference, those that fit its hints first.
+
+    Equally fitting ones are ordered as release groups are, plain albums first.
+    """
+    matching = [
+        (release, group, key)
+        for release in releases
+        if (group := release.release_group) is not None
+        and compare(reference, key := _release_key(release, group)).verdict is Verdict.MATCH
+    ]
+    matching.sort(key=lambda m: (bool(m[1].secondary_types), _date_key(m[0].date)))
+    matching.sort(key=lambda m: hint_rank(reference.hints, m[2].hints), reverse=True)
+    groups: dict[str, models.ReleaseGroupRef] = {}
+    for _, group, _ in matching:
+        groups.setdefault(group.id, group)
+    return list(groups.values())
+
+
 def rank_release_groups(
     reference: RecordKey,
     groups: Iterable[models.ReleaseGroup],
 ) -> list[models.ReleaseGroup]:
-    """Return the release groups that match the reference, plain albums first."""
-    matching = [
-        group
-        for group in groups
-        if compare(
-            reference,
-            RecordKey(
-                artist=credit_name(group.artist_credit),
-                title=group.title,
-                kind=EntityKind.ALBUM,
-                version=parse_title(group.title).version,
-            ),
-        ).verdict
-        is Verdict.MATCH
-    ]
+    """Return the release groups that match the reference, plain albums first.
 
-    return sorted(
-        matching,
-        key=lambda g: (bool(g.secondary_types), _date_key(g.first_release_date)),
-    )
+    Groups whose first year and type agree with the hints of the reference go before the rest.
+    """
+    matching = []
+    for group in groups:
+        key = RecordKey(
+            artist=credit_name(group.artist_credit),
+            title=group.title,
+            kind=EntityKind.ALBUM,
+            version=parse_title(group.title).version,
+            hints=Hints(year=year_of(group.first_release_date), release_types=release_types(group)),
+        )
+        if compare(reference, key).verdict is Verdict.MATCH:
+            matching.append((group, hint_rank(reference.hints, key.hints)))
+
+    matching.sort(key=lambda m: (bool(m[0].secondary_types), _date_key(m[0].first_release_date)))
+    matching.sort(key=lambda m: m[1], reverse=True)
+    return [group for group, _ in matching]
 
 
 def first_release(releases: Iterable[models.ReleaseRef]) -> models.ReleaseRef | None:

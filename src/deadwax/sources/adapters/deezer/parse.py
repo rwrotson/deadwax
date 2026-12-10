@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Sequence
 from typing import cast
 
 from deadwax.core import (
@@ -7,6 +8,7 @@ from deadwax.core import (
     ArtworkKind,
     CandidateLabel,
     EntityKind,
+    Hints,
     IdKind,
     Link,
     LinkTarget,
@@ -15,6 +17,7 @@ from deadwax.core import (
     Provenance,
     RecordCandidate,
     RecordKey,
+    ReleaseType,
     Scope,
     SourceError,
     Tag,
@@ -22,6 +25,7 @@ from deadwax.core import (
     Verdict,
     compare,
     fitting_size,
+    hint_rank,
 )
 from deadwax.sources._html import json_ld, parse_html
 from deadwax.sources.adapters.deezer.models import (
@@ -36,6 +40,15 @@ from deadwax.sources.adapters.deezer.models import (
 SITE = "https://www.deezer.com"
 API = "https://api.deezer.com"
 SOURCE = "deezer"
+
+# Release types by the API's record type.
+_RELEASE_TYPES = {
+    "album": (ReleaseType.ALBUM,),
+    "ep": (ReleaseType.EP,),
+    "single": (ReleaseType.SINGLE,),
+    "compile": (ReleaseType.COMPILATION,),
+    "compilation": (ReleaseType.COMPILATION,),
+}
 _STATE = re.compile(r"window\.__DZR_APP_STATE__\s*=\s*")
 PATH = re.compile(r"^/(?:[a-z]{2}/)?(album|track)/(\d+)(?:/|$)")
 MAX_CANDIDATES = 10
@@ -153,6 +166,26 @@ def matches(reference: RecordKey, artist: str | None, title: str, kind: EntityKi
     """Whether a listed record is the one searched for."""
     candidate = RecordKey(artist or "", title, kind)
     return compare(reference, candidate).verdict is Verdict.MATCH
+
+
+def pick(
+    reference: RecordKey,
+    items: Sequence[Track | Album],
+    kind: EntityKind,
+) -> Track | Album | None:
+    """Return the search result of the record that fits the hints best, else the first one."""
+    matching = [
+        (hint_rank(reference.hints, _hints(item)), item)
+        for item in items[:MAX_CANDIDATES]
+        if matches(reference, item.artist.name, item.title, kind)
+    ]
+    return max(matching, key=lambda match: match[0], default=((), None))[1]
+
+
+def _hints(item: Track | Album) -> Hints:
+    if not isinstance(item, Album):
+        return Hints()
+    return Hints(release_types=_RELEASE_TYPES.get(item.record_type or "", ()))
 
 
 def api_error(content: bytes, url: str | None = None) -> None:

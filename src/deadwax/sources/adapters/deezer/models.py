@@ -52,6 +52,7 @@ class Album(Covers):
     link: str | None = None
     label: str | None = None
     release_date: str | None = None
+    record_type: str | None = None
     artist: Named
     genres: Genres = Genres()
 

@@ -1,16 +1,20 @@
 import pytest
 
 from deadwax.core import (
+    country_code,
+    country_name,
     fold,
     normalize_artist,
     normalize_barcode,
     normalize_code,
     normalize_copyright,
     normalize_key,
+    normalize_label,
     normalize_text,
     split_featuring,
+    year_of,
 )
-from deadwax.core.normalize import shingle_overlap, split_artists, strip_ellipsis
+from deadwax.core.normalize import normalize_country, shingle_overlap, split_artists, strip_ellipsis
 
 
 @pytest.mark.parametrize(
@@ -141,3 +145,40 @@ def test_shingle_overlap_counts_the_shorter_text() -> None:
     assert shingle_overlap(shorter, longer) == 1.0
     assert shingle_overlap(longer, "nine ten eleven twelve thirteen") == 0.0
     assert shingle_overlap("too short", longer) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [("Warp Records", "Warp"), ("XL Recordings", "xl"), ("R&S Records", "R & S")],
+)
+def test_label_names_compare_without_a_generic_suffix(left: str, right: str) -> None:
+    assert normalize_label(left) == normalize_label(right)
+
+
+def test_a_label_named_records_keeps_its_name() -> None:
+    assert normalize_label("Records") == "records"
+    assert normalize_label("Warp") != normalize_label("Warped")
+
+
+@pytest.mark.parametrize(
+    ("country", "code", "name", "key"),
+    [
+        ("United Kingdom", "GB", "UK", "GB"),
+        ("gb", "GB", "UK", "GB"),
+        ("UK", "GB", "UK", "GB"),
+        ("fi", "FI", "fi", "FI"),
+        ("UK & Europe", None, "UK & Europe", "uk and europe"),
+    ],
+)
+def test_countries(country: str, code: str | None, name: str, key: str) -> None:
+    assert country_code(country) == code
+    assert country_name(country) == name
+    assert normalize_country(country) == key
+
+
+@pytest.mark.parametrize(
+    ("date", "year"),
+    [("1994-03", 1994), ("2007-11-05T00:00:00Z", 2007), ("0000", None), ("", None), (None, None)],
+)
+def test_year_of(date: str | None, year: int | None) -> None:
+    assert year_of(date) == year

@@ -3,10 +3,12 @@ import pytest
 from deadwax.core import (
     ArtworkKind,
     EntityKind,
+    Hints,
     IdKind,
     LinkTarget,
     RecordKey,
     RelationKind,
+    ReleaseType,
     Scope,
     VersionInfo,
     VersionKind,
@@ -394,3 +396,33 @@ def test_artwork_takes_the_smallest_thumbnail_that_reaches_the_minimum(
 @pytest.mark.parametrize("archive", [{}, {"front": True, "darkened": True}])
 def test_artwork_is_empty_without_served_covers(archive: dict[str, bool]) -> None:
     assert p.artwork(release_with(**archive), None) == []
+
+
+def group(mbid: str, **fields: object) -> models.ReleaseGroup:
+    credit = [{"name": "Band", "artist": {"id": "a", "name": "Band"}}]
+    return models.ReleaseGroup.model_validate(
+        {"id": mbid, "title": "Record", "artist-credit": credit, **fields},
+    )
+
+
+def test_release_groups_rank_by_the_hinted_year_and_type() -> None:
+    album = group("album", **{"primary-type": "Album", "first-release-date": "1990"})
+    single = group("single", **{"primary-type": "Single", "first-release-date": "1994"})
+    best_of = group(
+        "best",
+        **{
+            "primary-type": "Album",
+            "secondary-types": ["Compilation"],
+            "first-release-date": "2000",
+        },
+    )
+    groups = [album, single, best_of]
+
+    def order(hints: Hints) -> list[str]:
+        key = RecordKey("Band", "Record", EntityKind.ALBUM, hints=hints)
+        return [found.id for found in p.rank_release_groups(key, groups)]
+
+    assert order(Hints()) == ["album", "single", "best"]
+    assert order(Hints(year=1994)) == ["single", "album", "best"]
+    assert order(Hints(release_types=(ReleaseType.COMPILATION,)))[0] == "best"
+    assert order(Hints(year=1234)) == ["album", "single", "best"]

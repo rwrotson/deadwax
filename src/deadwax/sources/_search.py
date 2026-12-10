@@ -11,6 +11,7 @@ from deadwax.core import (
     Entity,
     EntityKind,
     EntityType,
+    HintRank,
     IdKind,
     LabelIdentity,
     LabelQuery,
@@ -30,7 +31,10 @@ from deadwax.core import (
     TraceEvent,
     TrackQuery,
     Verdict,
+    best_hint_rank,
     compare,
+    hint_rank,
+    query_hints,
     trace,
 )
 from deadwax.sources._adapter import HttpAdapter
@@ -43,10 +47,18 @@ logger = logging.getLogger(__name__)
 
 
 def search_key(query: Query, context: LookupContext) -> RecordKey | None:
-    """Return what to search for: the query text, or what an earlier pass found for a URL query."""
+    """Return what to search for: the query text, or what an earlier pass found for a URL query.
+
+    The key carries the hints of an album query either way.
+    """
     kind = query.kind or context.identity.kind
     if isinstance(query, TrackQuery | AlbumQuery) and query.artist and query.title:
-        return RecordKey(artist=query.artist, title=query.title, kind=kind)
+        return RecordKey(
+            artist=query.artist,
+            title=query.title,
+            kind=kind,
+            hints=query_hints(query),
+        )
     identity = context.identity
     if (
         not isinstance(identity, RecordIdentity)
@@ -59,6 +71,7 @@ def search_key(query: Query, context: LookupContext) -> RecordKey | None:
         title=identity.title.value,
         kind=kind,
         version=identity.version,
+        hints=query_hints(query),
     )
 
 
@@ -90,23 +103,30 @@ class SearchHit:
 
 
 def pick_hit(reference: RecordKey, hits: Iterable[SearchHit]) -> SearchHit | None:
-    """Return the first hit of the record, else the first of another version of it.
+    """Return the hit of the record, else of another version of it, that fits the hints best.
 
-    The merge turns another version into a relation and a version discrepancy.
+    Among equally fitting hits the first one wins. The merge turns another version
+    into a relation and a version discrepancy.
     """
     seen: list[dict[str, object]] = []
-    picked = other_version = None
+    best: dict[Verdict, tuple[HintRank, SearchHit]] = {}
+    highest = best_hint_rank(reference.hints)
     for hit in hits:
         verdict = compare(reference, hit.key).verdict
-        seen.append(
-            {"url": hit.url, "artist": hit.key.artist, "title": hit.key.title, "verdict": verdict},
-        )
-        if verdict is Verdict.MATCH:
-            picked = hit
+        rank = hint_rank(reference.hints, hit.key.hints)
+        entry: dict[str, object] = {
+            "url": hit.url,
+            "artist": hit.key.artist,
+            "title": hit.key.title,
+            "verdict": verdict,
+        }
+        seen.append(entry | ({"hint_rank": list(rank)} if reference.hints else {}))
+        if verdict not in best or rank > best[verdict][0]:
+            best[verdict] = rank, hit
+        if verdict is Verdict.MATCH and rank == highest:
             break
-        if verdict is Verdict.OTHER_VERSION and other_version is None:
-            other_version = hit
-    picked = picked or other_version
+    found = best.get(Verdict.MATCH) or best.get(Verdict.OTHER_VERSION)
+    picked = None if found is None else found[1]
 
     trace(
         logger,

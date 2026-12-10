@@ -6,6 +6,7 @@ import pytest
 from pydantic import SecretStr
 
 from deadwax.core import (
+    AlbumQuery,
     ArtistCandidate,
     Capability,
     EntityKind,
@@ -21,6 +22,7 @@ from deadwax.core import (
     RecordCandidate,
     RecordIdentity,
     RelationKind,
+    ReleaseType,
     Scope,
     Sourced,
     SourceState,
@@ -518,3 +520,129 @@ def test_user_agent_setting_applies_to_the_api_client() -> None:
     adapter = DiscogsAdapter(config, HttpResources())
 
     assert adapter.client.spec.headers["user-agent"] == "Mine/1.0"
+
+
+PRESSING = {"id": 10, "type": "release", "title": "Band - Record", "master_id": 1}
+
+
+def hinted(**fields: object) -> AlbumQuery:
+    return AlbumQuery.model_validate({"artist": "Band", "title": "Record", **fields})
+
+
+async def hinted_search(
+    query: AlbumQuery,
+    answers: list[list[dict[str, object]]],
+    context: LookupContext | None = None,
+    table: Mapping[str, Route] | None = None,
+) -> tuple[RecordCandidate, list[dict[str, str]]]:
+    """Return the candidate found and the parameters of each search."""
+    asked: list[dict[str, str]] = []
+    left = iter(answers)
+
+    def search(request: httpx.Request) -> Route:
+        asked.append(dict(request.url.params))
+        return 200, {"results": next(left)}
+
+    releases = {f"{API}/releases/20": (200, RELEASE | {"id": 20}), **(table or {})}
+    adapter = make(routes() | releases, token="t", search=search)
+    partial = await adapter.lookup(query, context or LookupContext(query=query))
+    await adapter.aclose()
+    assert isinstance(partial.candidate, RecordCandidate)
+    return partial.candidate, asked
+
+
+@pytest.mark.asyncio
+async def test_hinted_search_reads_the_pressing() -> None:
+    pressings = [PRESSING | {"year": "1994"}, PRESSING | {"id": 20, "year": "2013"}]
+
+    candidate, asked = await hinted_search(
+        hinted(year=2013, label="Label"),
+        [[*pressings, PRESSING | {"id": 30, "year": "2013"}]],
+    )
+
+    assert candidate.ids[IdKind.DISCOGS_RELEASE] == "20"
+    assert candidate.ids[IdKind.DISCOGS_MASTER] == "1"
+    assert asked == [
+        {"artist": "Band", "release_title": "Record", "label": "Label", "year": "2013",
+         "type": "release", "per_page": "25"},
+    ]  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_hinted_search_accepts_a_pressing_without_a_master() -> None:
+    alone = RELEASE | {"id": 20, "master_id": None}
+    masterless = PRESSING | {"id": 20, "master_id": 0}
+    table: dict[str, Route] = {f"{API}/releases/20": (200, alone)}
+
+    candidate, _ = await hinted_search(hinted(year=2013), [[masterless]], table=table)
+
+    assert candidate.ids[IdKind.DISCOGS_RELEASE] == "20"
+
+
+@pytest.mark.asyncio
+async def test_a_barcode_typo_falls_back_to_the_other_hints_then_to_masters() -> None:
+    query = hinted(barcode="123", year=2013)
+    stranger = PRESSING | {"title": "Somebody - Else"}
+    master = {"id": 1, "type": "master", "title": "Band - Record", "year": "1994"}
+
+    by_year, _ = await hinted_search(query, [[stranger], [PRESSING | {"id": 20}]])
+    by_master, asked = await hinted_search(query, [[], [], [master]])
+
+    assert by_year.ids[IdKind.DISCOGS_RELEASE] == "20"
+    assert by_master.ids[IdKind.DISCOGS_RELEASE] == "10"
+    assert [params["type"] for params in asked] == ["release", "release", "master"]
+    assert asked[0] == {"barcode": "123", "type": "release", "per_page": "25"}
+
+
+@pytest.mark.asyncio
+async def test_hinted_search_keeps_to_the_master_of_an_earlier_pass() -> None:
+    query = hinted(year=2013)
+    known = with_ids(query, discogs_master="1")
+    foreign = PRESSING | {"id": 30, "master_id": 2}
+
+    found, _ = await hinted_search(query, [[foreign, PRESSING | {"id": 20}]], known)
+    kept, asked = await hinted_search(query, [[foreign]], known)
+
+    assert found.ids[IdKind.DISCOGS_RELEASE] == "20"
+    assert kept.ids[IdKind.DISCOGS_RELEASE] == "10"
+    assert len(asked) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_release_of_an_earlier_pass_yields_to_the_hints() -> None:
+    query = hinted(year=2013)
+
+    found, _ = await hinted_search(
+        query,
+        [[PRESSING | {"id": 20}]],
+        with_ids(query, discogs_release="10"),
+    )
+
+    assert found.ids[IdKind.DISCOGS_RELEASE] == "20"
+
+
+@pytest.mark.asyncio
+async def test_no_hinted_search_when_the_query_names_the_release_or_gives_no_hints() -> None:
+    named = hinted(year=2013, ids={IdKind.DISCOGS_RELEASE: "10"})
+    plain = hinted()
+    typed = hinted(release_type=ReleaseType.ALBUM)
+
+    for query, context in (
+        (named, LookupContext(query=named)),
+        (plain, with_ids(plain, discogs_master="1")),
+        (typed, with_ids(typed, discogs_master="1")),
+    ):
+        candidate, asked = await hinted_search(query, [], context)
+        assert candidate.ids[IdKind.DISCOGS_RELEASE] == "10"
+        assert asked == []
+
+
+@pytest.mark.asyncio
+async def test_hints_without_a_token_use_the_known_master() -> None:
+    query = hinted(year=2013)
+    seen: list[httpx.Request] = []
+
+    partial = await make(routes(), seen=seen).lookup(query, with_ids(query, discogs_master="1"))
+
+    assert partial.candidate is not None
+    assert all(request.url.path != "/database/search" for request in seen)

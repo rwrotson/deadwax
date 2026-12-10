@@ -7,8 +7,10 @@ import httpx
 import pytest
 
 from deadwax.core import (
+    AlbumQuery,
     ArtworkKind,
     EntityKind,
+    Hints,
     IdKind,
     Link,
     LinkTarget,
@@ -18,7 +20,9 @@ from deadwax.core import (
     Provenance,
     RecordCandidate,
     RecordIdentity,
+    RecordKey,
     RelationKind,
+    ReleaseType,
     Sourced,
     SourceError,
     SourceState,
@@ -26,9 +30,15 @@ from deadwax.core import (
 )
 from deadwax.sources import CacheSettings, LookupConfig, parse_query
 from deadwax.sources._http import HttpResources, open_cache
+from deadwax.sources._search import pick_hit
 from deadwax.sources.adapters.spotify import SpotifyAdapter
 from deadwax.sources.adapters.spotify.models import Copyright, Image, SearchResults
-from deadwax.sources.adapters.spotify.parse import artwork, copyright_line, track_hits
+from deadwax.sources.adapters.spotify.parse import (
+    album_hits,
+    artwork,
+    copyright_line,
+    track_hits,
+)
 
 API = "https://api.spotify.com/v1"
 ARTIST = {
@@ -435,3 +445,45 @@ def test_artwork_without_images_is_empty_and_unsized_images_have_no_thumbnail() 
 
     assert (cover.width, cover.thumbnail_url) == (None, None)
     assert artwork([], [], None) == []
+
+
+def test_album_hits_rank_by_year_and_type() -> None:
+    listed = [
+        ALBUM_REF | {"href": "/reissue", "release_date": "2017"},
+        ALBUM_REF | {"href": "/original"},
+        ALBUM_REF | {"href": "/single", "album_type": "single", "release_date": None},
+    ]
+    hits = album_hits(SearchResults.model_validate({"albums": {"items": listed}}))
+
+    def picked(hints: Hints) -> str | None:
+        hit = pick_hit(RecordKey("Radiohead", "OK Computer", EntityKind.ALBUM, hints=hints), hits)
+        return None if hit is None else hit.url
+
+    assert picked(Hints()) == "/reissue"
+    assert picked(Hints(year=1997)) == "/original"
+    assert picked(Hints(release_types=(ReleaseType.EP,))) == "/single"
+
+
+@pytest.mark.asyncio
+async def test_a_barcode_of_the_query_is_searched_first() -> None:
+    server = Server()
+    adapter = make(server)
+    query = AlbumQuery(artist="Radiohead", title="OK Computer", barcode="6 34904-07816 4")
+    missing = AlbumQuery(artist="Radiohead", title="Missing", barcode="111")
+    upcs = [Sourced(value="222", sources=[])]
+
+    await adapter.lookup(query, LookupContext(query=query))
+    with pytest.raises(NotFoundError):
+        await adapter.lookup(
+            missing,
+            LookupContext(query=missing, identity=RecordIdentity(upcs=upcs)),
+        )
+    await adapter.aclose()
+
+    searches = [r.url.params["q"] for r in server.requests if r.url.path == "/v1/search"]
+    assert searches == [
+        "upc:634904078164",
+        "upc:111",
+        "upc:222",
+        'album:"Missing" artist:"Radiohead"',
+    ]

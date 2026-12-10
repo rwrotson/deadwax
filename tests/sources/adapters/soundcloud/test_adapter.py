@@ -5,6 +5,7 @@ import pytest
 
 from deadwax.core import (
     EntityKind,
+    Hints,
     IdKind,
     Link,
     LinkTarget,
@@ -13,7 +14,9 @@ from deadwax.core import (
     NotFoundError,
     Provenance,
     RecordCandidate,
+    RecordKey,
     RelationKind,
+    ReleaseType,
     SourceError,
     SourceState,
     TagKind,
@@ -22,7 +25,9 @@ from deadwax.core import (
 )
 from deadwax.sources import LookupConfig, parse_query
 from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.soundcloud import SoundCloudAdapter
+from deadwax.sources._search import pick_hit
+from deadwax.sources.adapters.soundcloud import SoundCloudAdapter, models
+from deadwax.sources.adapters.soundcloud.parse import album_hits
 
 API = "https://api-v2.soundcloud.com"
 HYPERDUB = {"id": 7, "username": "Hyperdub", "permalink_url": "https://soundcloud.com/hyperdub"}
@@ -300,3 +305,23 @@ def test_missing_client_id_skips_the_source() -> None:
 
     assert status.state is SourceState.MISSING_CREDENTIAL
     assert status.detail == "needs sources.soundcloud.client_id"
+
+
+def test_album_hits_carry_the_details_hints_rank_by() -> None:
+    other = ALBUM | {
+        "permalink_url": "https://soundcloud.com/burial/sets/untrue-ep",
+        "set_type": "ep",
+        "release_date": "2017-01-01",
+        "publisher_metadata": {"artist": "Burial", "upc_or_ean": "0001"},
+    }
+    results = models.PlaylistSearch.model_validate({"collection": [ALBUM, other]})
+    hits = album_hits(results, "Burial")
+
+    for hints in (
+        Hints(barcodes=("1",)),
+        Hints(year=2017),
+        Hints(release_types=(ReleaseType.EP,)),
+    ):
+        key = RecordKey("Burial", "Untrue", EntityKind.ALBUM, hints=hints)
+        assert pick_hit(key, hits) == hits[1]
+    assert pick_hit(RecordKey("Burial", "Untrue", EntityKind.ALBUM), hits) == hits[0]

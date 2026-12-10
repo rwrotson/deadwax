@@ -4,9 +4,11 @@ import httpx
 import pytest
 
 from deadwax.core import (
+    AlbumQuery,
     ArtistIdentity,
     EntityKind,
     ExternalId,
+    Hints,
     IdKind,
     LabelIdentity,
     Link,
@@ -249,3 +251,42 @@ def test_name_key_ignores_an_identity_of_another_kind() -> None:
 
 def test_name_key_of_a_record_query_is_none() -> None:
     assert name_key(TRACK, LookupContext(query=TRACK)) is None
+
+
+def test_search_key_carries_the_hints_of_an_album_query() -> None:
+    named = AlbumQuery(artist="Band", title="Record", year=1994)
+    by_url = AlbumQuery(url="https://example.org/record", label="Warp")
+    identity = RecordIdentity(
+        kind=EntityKind.ALBUM,
+        artist=Sourced(value="Band", sources=SOURCES),
+        title=Sourced(value="Record", sources=SOURCES),
+    )
+
+    key = search_key(named, LookupContext(query=named))
+    url_key = search_key(by_url, LookupContext(query=by_url, identity=identity))
+
+    assert key == RecordKey("Band", "Record", EntityKind.ALBUM, hints=Hints(year=1994))
+    assert url_key is not None
+    assert url_key.hints == Hints(labels=("Warp",))
+
+
+def album(url: str, title: str = "Record", year: int | None = None) -> SearchHit:
+    return SearchHit(url, RecordKey("Band", title, EntityKind.ALBUM, hints=Hints(year=year)))
+
+
+def test_pick_hit_takes_the_match_that_fits_the_hints_best(
+    traced: Callable[[str], list[dict[str, object]]],
+) -> None:
+    reference = RecordKey("Band", "Record", EntityKind.ALBUM, hints=Hints(year=1994))
+    live = album("/live", "Record (Live)", 1994)
+    later, unknown = album("/later", year=2020), album("/unknown")
+    first, second = album("/first", year=1994), album("/second", year=1994)
+
+    assert pick_hit(reference, [live, later, unknown, first, second]) == first
+    assert pick_hit(reference, [live, later, unknown]) == unknown
+    assert pick_hit(reference, [live, later]) == later
+    assert pick_hit(reference, [album("/a", "Record (Live)"), live]) == live
+
+    event = traced("search.pick")[1]
+    assert [h["hint_rank"][3] for h in event["hits"]] == [1, -1, 0]  # type: ignore[attr-defined]
+    assert event["picked"] == "/unknown"

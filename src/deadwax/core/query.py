@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Discriminator,
     Field,
@@ -26,6 +27,15 @@ class EntityKind(StrEnum):
     ALBUM = "album"
     ARTIST = "artist"
     LABEL = "label"
+
+
+class ReleaseType(StrEnum):
+    """Type of release an album query asks for."""
+
+    ALBUM = "album"
+    EP = "ep"
+    SINGLE = "single"
+    COMPILATION = "compilation"
 
 
 class IdKind(StrEnum):
@@ -64,6 +74,14 @@ UNRESOLVED = "unresolved"
 def _isrc_misfit(kind: EntityKind | None) -> str:
     article = "an" if str(kind)[0] in "aeiou" else "a"
     return f"an ISRC identifies a track, not {article} {kind}"
+
+
+def _strip_or_none(value: object) -> object:
+    return (value.strip() or None) if isinstance(value, str) else value
+
+
+# Text of a hint as given; blank text counts as absent.
+_HintText = Annotated[str | None, BeforeValidator(_strip_or_none)]
 
 
 class _QueryBase(BaseModel):
@@ -106,9 +124,24 @@ class TrackQuery(_RecordQuery):
 
 
 class AlbumQuery(_RecordQuery):
-    """Album named by artist and title, or the URL of its page."""
+    """Album named by artist and title, or the URL of its page.
+
+    The other fields are hints about the release meant. They only rank the records that match
+    the artist and title, from the barcode, the most telling, to the format; a record that
+    contradicts a hint is still found when no better one is.
+    """
 
     kind: Literal[EntityKind.ALBUM] = EntityKind.ALBUM
+    year: int | None = Field(default=None, ge=1000, le=9999, description="Year of release")
+    label: _HintText = Field(default=None, description="Name of the label")
+    catalog_number: _HintText = Field(default=None, description="Catalog number of the release")
+    barcode: _HintText = Field(default=None, description="UPC or EAN of the release")
+    release_type: Annotated[ReleaseType | None, BeforeValidator(_strip_or_none)] = Field(
+        default=None,
+        description="Album, EP, single, or compilation",
+    )
+    country: _HintText = Field(default=None, description="Country of release, a name or ISO code")
+    format: _HintText = Field(default=None, description="Medium of the release, such as 'Vinyl'")
 
     @model_validator(mode="after")
     def _check_ids(self) -> Self:

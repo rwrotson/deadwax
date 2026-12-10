@@ -11,6 +11,7 @@ from deadwax.core import (
     Entity,
     EntityKind,
     EntityType,
+    Hints,
     IdKind,
     Link,
     LinkTarget,
@@ -28,6 +29,7 @@ from deadwax.core import (
     VersionInfo,
     classify_marker,
     trace,
+    year_of,
 )
 from deadwax.sources._html import parse_html
 from deadwax.sources._search import SearchHit
@@ -128,6 +130,10 @@ def _day(*dates: str | None) -> str | None:
     return next((date[:10] for date in dates if date), None)
 
 
+def _release_day(release: models.Release) -> str | None:
+    return _day(release.new_release_date, release.publish_date, release.release_date)
+
+
 def track_hits(props: PageProps) -> list[SearchHit]:
     """Results of a track search page."""
     try:
@@ -148,6 +154,16 @@ def track_hits(props: PageProps) -> list[SearchHit]:
     ]
 
 
+def _release_hints(release: models.Release) -> Hints:
+    label = release.label.name if release.label is not None else None
+    return Hints(
+        barcodes=(release.upc,) if release.upc else (),
+        catalog_numbers=(release.catalog_number,) if release.catalog_number else (),
+        labels=(label,) if label else (),
+        year=year_of(_release_day(release)),
+    )
+
+
 def release_hits(props: PageProps) -> list[SearchHit]:
     """Results of a release search page."""
     try:
@@ -161,6 +177,7 @@ def release_hits(props: PageProps) -> list[SearchHit]:
                 artist=artist_name(release.artists),
                 title=release.name,
                 kind=EntityKind.ALBUM,
+                hints=_release_hints(release),
             ),
         )
         for release in results.data
@@ -253,7 +270,7 @@ def release_partial(release: models.Release, url: str) -> Partial:
         kind=EntityKind.ALBUM,
         artist=artist_name(release.artists),
         title=release.name,
-        date=_day(release.new_release_date, release.publish_date, release.release_date),
+        date=_release_day(release),
         labels=_labels(release.label, release.catalog_number),
         upcs=[release.upc] if release.upc else [],
         ids={IdKind.BEATPORT_RELEASE: str(release.id)},

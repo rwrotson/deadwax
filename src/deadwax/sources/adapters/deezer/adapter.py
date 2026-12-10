@@ -180,7 +180,7 @@ class DeezerAdapter(HttpAdapter):
         return parse.album_partial(await self._get(models.Album, path), size)
 
     async def _api_search(self, key: RecordKey, kind: EntityKind, size: int | None) -> Partial:
-        """Search and read the canonical answer of the first matching result."""
+        """Search and read the canonical answer of the best matching result."""
         name = "album" if kind is EntityKind.ALBUM else "track"
         query = f"{key.artist} {key.title}"
         results: models.TrackSearch | models.AlbumSearch
@@ -188,10 +188,10 @@ class DeezerAdapter(HttpAdapter):
             results = await self._get(models.AlbumSearch, f"/search/{name}", q=query)
         else:
             results = await self._get(models.TrackSearch, f"/search/{name}", q=query)
-        for item in results.data[: parse.MAX_CANDIDATES]:
-            if parse.matches(key, item.artist.name, item.title, kind):
-                return await self._api_object(kind, str(item.id), size)
-        raise NotFoundError(f"no matching Deezer {name}")
+        item = parse.pick(key, results.data, kind)
+        if item is None:
+            raise NotFoundError(f"no matching Deezer {name}")
+        return await self._api_object(kind, str(item.id), size)
 
     async def _get[M: models.ApiModel](self, model: type[M], path: str, **params: str) -> M:
         """Read an API answer as `model`, raising for the error it may report instead."""

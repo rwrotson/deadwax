@@ -6,6 +6,7 @@ import pytest
 from deadwax.core import (
     ArtworkKind,
     EntityKind,
+    Hints,
     Link,
     LinkTarget,
     LookupContext,
@@ -13,6 +14,8 @@ from deadwax.core import (
     Query,
     RecordCandidate,
     RecordIdentity,
+    RecordKey,
+    ReleaseType,
     Sourced,
     SourceError,
 )
@@ -461,3 +464,24 @@ def test_cover_falls_back_to_the_largest_rendition_and_needs_one() -> None:
 
     assert cover.url == COVERS["cover_xl"]
     assert parse.artwork(models.Covers(), [], None) == []
+
+
+def test_album_search_prefers_the_hinted_release_type() -> None:
+    artist = models.Named(name="Radiohead")
+    types = {1: "single", 2: None, 3: "album", 4: "ep"}
+    albums = [
+        models.Album(id=n, title="Airbag", artist=artist, record_type=kind)
+        for n, kind in types.items()
+    ]
+    tracks = [models.Track(id=5, title="Airbag", artist=artist)]
+
+    def picked(*wanted: ReleaseType) -> int:
+        key = RecordKey("Radiohead", "Airbag", hints=Hints(release_types=wanted))
+        found = parse.pick(key, albums, EntityKind.ALBUM)
+        assert found is not None
+        return found.id
+
+    assert picked() == 1
+    assert picked(ReleaseType.ALBUM) == 3
+    assert picked(ReleaseType.COMPILATION) == 2
+    assert parse.pick(RecordKey("Radiohead", "Airbag"), tracks, EntityKind.TRACK) == tracks[0]

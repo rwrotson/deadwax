@@ -19,6 +19,7 @@ from deadwax.core import (
     Requirement,
     SourceError,
     SourceGroup,
+    normalize_code,
 )
 from deadwax.sources._adapter import HttpAdapter
 from deadwax.sources._http import HttpClient, HttpResources
@@ -173,20 +174,28 @@ class SpotifyAdapter(HttpAdapter):
         key: RecordKey | None,
         context: LookupContext,
     ) -> str | None:
-        """API URL of the record found by an ISRC from the query or earlier passes, or a barcode."""
+        """API URL of the record found by an ISRC or barcode from the query or earlier passes."""
         if kind is EntityKind.TRACK:
             codes = context.isrcs()
         else:
             identity = context.identity
             upcs = identity.upcs if isinstance(identity, RecordIdentity) else []
             codes = [upc.value for upc in upcs]
-        if not codes:
-            return None
+
+        # A barcode the query states goes first; it may hold a typo, so the other is tried too.
+        stated = [normalize_code(code) for code in key.hints.barcodes] if key is not None else []
+        for code in dict.fromkeys([*stated, *codes[:1]]):
+            url = await self._find_code(kind, key, code)
+            if url is not None:
+                return url
+        return None
+
+    async def _find_code(self, kind: EntityKind, key: RecordKey | None, code: str) -> str | None:
         field = "isrc" if kind is EntityKind.TRACK else "upc"
         results = await self._get(
             models.SearchResults,
             f"{API}search",
-            q=f"{field}:{codes[0]}",
+            q=f"{field}:{code}",
             type=str(kind),
             limit=SEARCH_LIMIT,
         )
