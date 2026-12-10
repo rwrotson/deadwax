@@ -10,6 +10,7 @@ from deadwax.core import (
     Entity,
     EntityKind,
     EntityType,
+    Hints,
     Link,
     LinkTarget,
     Partial,
@@ -112,7 +113,12 @@ def search_hits(content: bytes, url: str) -> list[SearchHit]:
             SearchHit(url=href, key=RecordKey(artist=artist, title=title, kind=EntityKind.ALBUM)),
         )
         hits.extend(
-            SearchHit(url=href, key=RecordKey(artist=artist, title=name, kind=EntityKind.TRACK))
+            SearchHit(
+                url=href,
+                key=RecordKey(
+                    artist=artist, title=name, kind=EntityKind.TRACK, hints=Hints(albums=(title,))
+                ),
+            )
             for track in product.product_playlist
             if (name := " ".join((track.trackname or "").split()))
         )

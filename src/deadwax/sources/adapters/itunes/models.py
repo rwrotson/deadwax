@@ -22,6 +22,7 @@ class Item(_Api):
     collection_view_url: str | None = Field(default=None, alias="collectionViewUrl")
     artist_view_url: str | None = Field(default=None, alias="artistViewUrl")
     preview_url: str | None = Field(default=None, alias="previewUrl")
+    track_time_millis: int | None = Field(default=None, alias="trackTimeMillis")
     release_date: str | None = Field(default=None, alias="releaseDate")
     primary_genre_name: str | None = Field(default=None, alias="primaryGenreName")
     artwork_url: str | None = Field(default=None, alias="artworkUrl100")

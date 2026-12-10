@@ -1,7 +1,7 @@
 import re
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from deadwax.core import (
     AlbumQuery,
@@ -250,9 +250,32 @@ def test_album_query_rejects_wrong_hints(fields: dict[str, object]) -> None:
         AlbumQuery.model_validate({"artist": "Band", "title": "Record", **fields})
 
 
-def test_only_an_album_query_takes_hints() -> None:
+def test_track_and_artist_queries_take_hints() -> None:
+    track = TrackQuery(
+        artist="Band", title="Song", album=" Record ", label="", year=1994, duration=200.5
+    )
+
+    assert (track.album, track.label, track.year, track.duration) == ("Record", None, 1994, 200.5)
+    assert ArtistQuery(name="Band", release="  ").release is None
+    assert ArtistQuery(name="Band", release=" Record").release == "Record"
+
+
+@pytest.mark.parametrize(
+    ("query", "fields"),
+    [
+        (TrackQuery, {"artist": "Band", "title": "Song", "duration": 0}),
+        (TrackQuery, {"artist": "Band", "title": "Song", "duration": float("inf")}),
+        (TrackQuery, {"artist": "Band", "title": "Song", "barcode": "1"}),
+        (ArtistQuery, {"name": "Band", "year": 1994}),
+        (LabelQuery, {"name": "Warp", "release": "Record"}),
+    ],
+)
+def test_queries_reject_wrong_hints(query: type[BaseModel], fields: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        query.model_validate(fields)
+
+
+def test_a_blank_release_type_is_absent() -> None:
     blank = AlbumQuery.model_validate({"artist": "B", "title": "R", "release_type": " "})
 
     assert blank.release_type is None
-    with pytest.raises(ValidationError):
-        TrackQuery.model_validate({"artist": "Band", "title": "Song", "year": 1994})

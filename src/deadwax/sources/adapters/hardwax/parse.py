@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from deadwax.core import (
     CandidateLabel,
     EntityKind,
+    Hints,
     Link,
     LinkTarget,
     Partial,
@@ -86,7 +87,12 @@ def search_hits(content: bytes, url: str) -> list[SearchHit]:
             SearchHit(url=target, key=RecordKey(artist=artist, title=title, kind=EntityKind.ALBUM)),
         )
         hits.extend(
-            SearchHit(url=target, key=RecordKey(artist=a, title=t, kind=EntityKind.TRACK))
+            SearchHit(
+                url=target,
+                key=RecordKey(
+                    artist=a, title=t, kind=EntityKind.TRACK, hints=Hints(albums=(title,))
+                ),
+            )
             for a, t in feed_tracks(item.content_html, artist)
         )
     return hits

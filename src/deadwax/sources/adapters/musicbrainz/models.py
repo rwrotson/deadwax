@@ -115,6 +115,7 @@ class Recording(ApiModel):
     id: str
     title: str
     disambiguation: str = ""
+    length: int | None = Field(default=None, description="Milliseconds")
     video: bool | None = None
     first_release_date: str | None = Field(default=None, alias="first-release-date")
     artist_credit: list[ArtistCredit] = Field(default=[], alias="artist-credit")

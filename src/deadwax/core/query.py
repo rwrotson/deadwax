@@ -118,9 +118,23 @@ class _RecordQuery(_QueryBase):
 
 
 class TrackQuery(_RecordQuery):
-    """Track named by artist and title, or the URL of its page."""
+    """Track named by artist and title, or the URL of its page.
+
+    The other fields are hints about the recording meant. They only rank the records that
+    match the artist and title, the album first and the duration last. An ISRC in `ids` is
+    stronger than any of them.
+    """
 
     kind: Literal[EntityKind.TRACK] = EntityKind.TRACK
+    album: _HintText = Field(default=None, description="Title of a release with the track")
+    year: int | None = Field(default=None, ge=1000, le=9999, description="Year of release")
+    label: _HintText = Field(default=None, description="Name of the label")
+    duration: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="Length of the track in seconds",
+    )
 
 
 class AlbumQuery(_RecordQuery):
@@ -161,9 +175,13 @@ class _NameQuery(_QueryBase):
 
 
 class ArtistQuery(_NameQuery):
-    """Artist named by name, or the URL of their page."""
+    """Artist named by name, or the URL of their page.
+
+    `release` is a hint: the title of a release of theirs, which tells namesakes apart.
+    """
 
     kind: Literal[EntityKind.ARTIST] = EntityKind.ARTIST
+    release: _HintText = Field(default=None, description="Title of a release by the artist")
 
 
 class LabelQuery(_NameQuery):

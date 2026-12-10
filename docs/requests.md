@@ -45,9 +45,9 @@ After the merge the dossier is trimmed to the request. `identity`, `errors`, and
 
 With `artwork_min_size`, each source that offers several renditions of an image (the Cover Art Archive, iTunes, Deezer, Bandcamp, Spotify) picks the smallest that reaches the minimum. When none reaches it, it gives its original upload when it has one (Cover Art Archive, Bandcamp), whose size is unknown, else its largest rendition. The trimmed dossier then drops every image with a known width or height below the minimum; an image of unknown size is kept, and comes after the sized ones in its group (see [Output](output.md#artwork)).
 
-### Album hints
+### Hints
 
-An `AlbumQuery` may state what is known about the release meant, so a lookup can tell same-named records and reissues apart:
+A query may state what else is known about the record or artist meant, so a lookup can tell same-named ones apart. All hints are optional, and blank text counts as absent. An `AlbumQuery` takes details of the release:
 
 ```python
 from deadwax import AlbumQuery, ReleaseType
@@ -57,11 +57,30 @@ query = AlbumQuery(
 )
 ```
 
-The hints are `barcode`, `catalog_number`, `label`, `year`, `release_type` (`album`, `ep`, `single`, `compilation`), `country` (a name or ISO code), and `format` (such as `Vinyl`). All are optional, and blank text counts as absent.
+The hints are `barcode`, `catalog_number`, `label`, `year`, `release_type` (`album`, `ep`, `single`, `compilation`), `country` (a name or ISO code), and `format` (such as `Vinyl`).
 
-Hints only rank the records that already match the artist and title. The hints are compared in the order above, so a barcode outweighs all the others; for each, a record that agrees goes before one that does not state it, and that one before a record that differs. A record that contradicts every hint is still found when it is the only match. Each source ranks by what its search results list: MusicBrainz, Discogs, and Beatport by most of the hints, SoundCloud by barcode, year, and type, Spotify by year and type, iTunes by year, Deezer by type. Other sources ignore them.
+A `TrackQuery` takes `album` (the title of a release with the track), `label`, `year`, and `duration` in seconds; a difference of up to 3 seconds agrees and one over 10 differs. A known [ISRC](#isrc) is stronger than any of them.
 
-MusicBrainz, Discogs (with a token), and Spotify also search by the hints before their ordinary search, which costs a few more requests: at most two for MusicBrainz, three for Discogs, and one for Spotify. Discogs then reads the release that fits rather than the main release of its master. Without hints, nothing changes.
+Hints only rank the records that already match the artist and title. They are compared in the order above, so a barcode outweighs all the others; for each, a record that agrees goes before one that does not state it, and that one before a record that differs. A record that contradicts every hint is still found when it is the only match. Without hints, nothing changes.
+
+Each source ranks by what its search results list:
+
+| Source | Album | Track |
+|--------|-------|-------|
+| MusicBrainz | all | album, year, duration |
+| Discogs | all | album, label, year |
+| Beatport | barcode, catalog number, label, year | all |
+| SoundCloud | barcode, year, type | all |
+| Spotify | year, type | album, year, duration |
+| iTunes | year | album, year, duration |
+| Deezer | type | album, duration |
+| Juno, Hard Wax, Phonica, Bandcamp | none | album |
+
+Other sources ignore them.
+
+MusicBrainz, Discogs (with a token), and Spotify also search by the hints before their ordinary search, which costs a few more requests. For an album that is at most two for MusicBrainz, three for Discogs, and one for Spotify (a barcode); Discogs then reads the release that fits rather than the main release of its master. For a track it is one for MusicBrainz, and for Discogs one search and one release, which counts only when it lists the track. MusicBrainz describes the track by its release that agrees with the hints, if there is one.
+
+An `ArtistQuery` takes `release`, the title of a release of theirs. MusicBrainz and Discogs then look for that release by that artist first and take the artist it credits, which tells namesakes apart; it costs one request more on MusicBrainz and two on Discogs. Nothing is searched when the artist's identifier is already known, and without such a release the name is searched for as usual.
 
 ### ISRC
 

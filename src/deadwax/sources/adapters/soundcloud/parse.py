@@ -62,15 +62,26 @@ def record_key(item: models.Item, kind: EntityKind) -> RecordKey:
         artist, title = parts
     else:
         artist = item.user.username if item.user is not None else ""
+    return RecordKey(artist=artist, title=title, kind=kind, hints=_hints(item))
+
+
+def _hints(item: models.Item) -> Hints:
+    metadata = item.publisher_metadata
+    if isinstance(item, models.Track):
+        album = metadata.album_title if metadata is not None else None
+        return Hints(
+            albums=(album,) if album else (),
+            labels=(item.label_name,) if item.label_name else (),
+            year=year_of(item.release_date),
+            duration=item.full_duration / 1000 if item.full_duration else None,
+        )
     set_type = item.set_type if isinstance(item, models.Playlist) else None
-    codes = item.publisher_metadata
-    barcode = codes.upc_or_ean if codes is not None else None
-    hints = Hints(
+    barcode = metadata.upc_or_ean if metadata is not None else None
+    return Hints(
         barcodes=(barcode,) if barcode else (),
         year=year_of(item.release_date),
         release_types=(ReleaseType(set_type),) if set_type in ALBUM_SET_TYPES else (),
     )
-    return RecordKey(artist=artist, title=title, kind=kind, hints=hints)
 
 
 def _official_rank(item: models.Item, artist: str) -> int:

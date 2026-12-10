@@ -8,6 +8,7 @@ from deadwax.core import (
     BlockedError,
     EntityKind,
     EntityType,
+    Hints,
     Link,
     LinkTarget,
     LookupContext,
@@ -16,6 +17,7 @@ from deadwax.core import (
     Query,
     RecordCandidate,
     RecordIdentity,
+    RecordKey,
     RelationKind,
     Scope,
     SourceError,
@@ -26,6 +28,7 @@ from deadwax.core import (
 )
 from deadwax.sources import LookupConfig, parse_query
 from deadwax.sources._http import HttpResources
+from deadwax.sources._search import pick_hit
 from deadwax.sources.adapters.juno import JunoAdapter
 from deadwax.sources.adapters.juno import parse as p
 
@@ -280,3 +283,20 @@ async def test_unreadable_page() -> None:
 )
 def test_tracklist_entries(entry: str, expected: tuple[str, str]) -> None:
     assert p.track_entry(entry, "EBTG") == expected
+
+
+def test_track_hits_rank_by_the_hinted_album() -> None:
+    hits = p.search_hits(
+        results(
+            ("Band", "Hits", "/products/1/", ["Song"]), ("Band", "Record", "/products/2/", ["Song"])
+        ).encode()
+    )
+    key = RecordKey("Band", "Song", EntityKind.TRACK, hints=Hints(albums=("Record",)))
+
+    plain = pick_hit(RecordKey("Band", "Song", EntityKind.TRACK), hits)
+    hinted = pick_hit(key, hits)
+
+    assert plain is not None
+    assert hinted is not None
+    assert "1" in plain.url
+    assert "2" in hinted.url

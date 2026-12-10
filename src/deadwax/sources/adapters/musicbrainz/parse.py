@@ -15,6 +15,7 @@ from deadwax.core import (
     EntityKind,
     EntityType,
     ErrorKind,
+    HintRank,
     Hints,
     IdKind,
     LabelCandidate,
@@ -83,6 +84,12 @@ _RECORDING_RELATIONS: dict[str, tuple[RelationKind, RelationKind, str | None]] =
     "edit": (RelationKind.OTHER_VERSION, RelationKind.OTHER_VERSION, "edit"),
     "karaoke": (RelationKind.OTHER_VERSION, RelationKind.OTHER_VERSION, "karaoke"),
 }
+
+# MusicBrainz's artist of compilations; it names nobody.
+_VARIOUS_ARTISTS = "89ad4ac3-39f7-470e-963a-56509c546377"
+
+# Milliseconds around a hinted length in which a recording is searched for.
+_LENGTH_MARGIN = 3000
 
 # MusicBrainz's placeholder for self-released records; it names no label.
 _NO_LABEL = "157afde4-4bf5-4039-8ad2-5a15acc85176"
@@ -159,7 +166,10 @@ def rank_recordings(
     reference: RecordKey,
     recordings: Iterable[models.Recording],
 ) -> list[models.Recording]:
-    """Return the recordings that match the reference, the most likely original first."""
+    """Return the recordings that match the reference, those that fit its hints best first.
+
+    Equally fitting ones are ordered by how likely they are the original.
+    """
     matching = [
         recording
         for recording in recordings
@@ -177,14 +187,51 @@ def rank_recordings(
         is Verdict.MATCH
     ]
 
-    return sorted(
-        matching,
+    matching.sort(
         key=lambda r: (
             not any(_is_main(release) for release in r.releases),
             _year_key(r.first_release_date),
             -len(r.releases),
         ),
     )
+    matching.sort(key=lambda r: _recording_rank(reference.hints, r), reverse=True)
+    return matching
+
+
+def _release_rank(hints: Hints, release: models.ReleaseRef, duration: float | None) -> HintRank:
+    albums = (release.title,) if release.title else ()
+    found = Hints(albums=albums, year=year_of(release.date), duration=duration)
+    return hint_rank(hints, found)
+
+
+def _recording_rank(hints: Hints, recording: models.Recording) -> HintRank:
+    """Rank a recording by the one of its releases that fits the hints best."""
+    duration = recording.length / 1000 if recording.length else None
+    year = year_of(recording.first_release_date)
+    return max(
+        (_release_rank(hints, release, duration) for release in recording.releases),
+        default=hint_rank(hints, Hints(year=year, duration=duration)),
+    )
+
+
+def recording_query(reference: RecordKey) -> str | None:
+    """Recording search for the hints of a track: its album, else its year and length."""
+    hints = reference.hints
+    if hints.albums:
+        wanted = _any_of([f"release:{phrase(album)}" for album in hints.albums])
+    else:
+        terms = []
+        if hints.year is not None:
+            terms.append(f"date:{hints.year}*")
+        if hints.duration is not None:
+            length = round(hints.duration * 1000)
+            shortest = max(length - _LENGTH_MARGIN, 0)
+            terms.append(f"dur:[{shortest} TO {length + _LENGTH_MARGIN}]")
+        if not terms:
+            return None
+        wanted = _any_of(terms)
+    title = phrase(parse_title(reference.title).base)
+    return f"recording:{title} AND artist:{phrase(reference.artist)} AND {wanted}"
 
 
 def release_types(group: models.ReleaseGroup | models.ReleaseGroupRef) -> tuple[ReleaseType, ...]:
@@ -299,12 +346,22 @@ def rank_release_groups(
     return [group for group, _ in matching]
 
 
-def first_release(releases: Iterable[models.ReleaseRef]) -> models.ReleaseRef | None:
-    """Pick the earliest official release, preferring albums, EPs and singles."""
+def first_release(
+    releases: Iterable[models.ReleaseRef],
+    hints: Hints | None = None,
+) -> models.ReleaseRef | None:
+    """Pick the earliest official release, preferring albums, EPs and singles.
+
+    A release that agrees with the hints of a track goes before all others.
+    """
     ordered = sorted(
         releases,
         key=lambda r: (r.status != "Official", not _is_main(r), _date_key(r.date)),
     )
+    if hints:
+        # A release that only does not contradict the hints is no better than any other.
+        neutral = hint_rank(hints, Hints())
+        ordered.sort(key=lambda r: max(_release_rank(hints, r, None), neutral), reverse=True)
     return ordered[0] if ordered else None
 
 
@@ -816,6 +873,29 @@ _SEARCH_HINT = "Search hint"
 
 # Label-to-label relation types whose forward direction points at a label the queried one owns.
 _SUBLABEL_TYPES = frozenset({"imprint", "label ownership"})
+
+
+def artist_of_release(
+    reference: NameKey,
+    title: str,
+    groups: Iterable[models.ReleaseGroup],
+) -> str | None:
+    """Return the ID of the artist of the reference's name credited on the titled release."""
+    wanted = RecordKey(reference.name, title, EntityKind.ALBUM)
+    found: list[tuple[float, float, str]] = []
+    for group in groups:
+        key = RecordKey(credit_name(group.artist_credit), group.title, EntityKind.ALBUM)
+        match = compare(wanted, key)
+        if match.verdict is Verdict.NO_MATCH:
+            continue
+        for credit in group.artist_credit:
+            if credit.artist.id == _VARIOUS_ARTISTS:
+                continue
+            for name in dict.fromkeys([credit.artist.name, credit.name]):
+                named = compare_names(reference, NameKey(name=name, kind=EntityKind.ARTIST))
+                if named.verdict is Verdict.MATCH:
+                    found.append((match.title_score, named.name_score, credit.artist.id))
+    return max(found, key=lambda entry: entry[:2], default=(0.0, 0.0, None))[2]
 
 
 def rank_names(

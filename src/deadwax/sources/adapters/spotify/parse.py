@@ -56,6 +56,15 @@ def copyright_line(copyright_: models.Copyright) -> str:
     return f"{mark} {text}"
 
 
+def _track_hints(track: models.Track) -> Hints:
+    album = track.album
+    return Hints(
+        albums=(album.name,) if album is not None else (),
+        year=year_of(album.release_date) if album is not None else None,
+        duration=track.duration_ms / 1000 if track.duration_ms else None,
+    )
+
+
 def track_hits(results: models.SearchResults) -> list[SearchHit]:
     """Track search results as hits pointing at their API objects."""
     return [
@@ -65,6 +74,7 @@ def track_hits(results: models.SearchResults) -> list[SearchHit]:
                 artist=artist_name(track.artists),
                 title=track.name,
                 kind=EntityKind.TRACK,
+                hints=_track_hints(track),
             ),
         )
         for track in results.tracks.items

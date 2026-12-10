@@ -16,6 +16,7 @@ from deadwax.core import (
     LinkTarget,
     LookupContext,
     Lookups,
+    NameKey,
     NotFoundError,
     Partial,
     Pass,
@@ -140,6 +141,10 @@ class DiscogsAdapter(HttpAdapter):
             raise NotFoundError("neither the query nor earlier sources name the record")
         if self.token is None:
             return None
+        if isinstance(query, ArtistQuery) and query.release is not None:
+            artist_id = await self._artist_by_release(key, query.release)
+            if artist_id is not None:
+                return artist_id
         found = await self._get(
             models.Search,
             "database/search",
@@ -151,6 +156,29 @@ class DiscogsAdapter(HttpAdapter):
         if result is None:
             raise NotFoundError(f"no matching Discogs {query.kind}")
         return str(result.id)
+
+    async def _artist_by_release(self, key: NameKey, title: str) -> str | None:
+        """Find the artist by a release of theirs, which tells namesakes apart."""
+        found = await self._get(
+            models.Search,
+            "database/search",
+            artist=key.name,
+            release_title=title,
+            type="release",
+            per_page=PAGE_SIZE,
+        )
+        result = p.pick_titled(key, title, found.results)
+        release = await self._existing_release(result)
+        return None if release is None else p.credited_artist(key, release.artists)
+
+    async def _existing_release(self, result: models.SearchResult | None) -> models.Release | None:
+        """Read the release of a search result, unless Discogs no longer has it."""
+        if result is None:
+            return None
+        try:
+            return await self._get(models.Release, f"releases/{result.id}")
+        except NotFoundError:
+            return None
 
     def _skipped_search(self) -> Partial:
         error = AdapterError(source=self.name, kind=ErrorKind.SKIPPED, reason=SKIPPED_SEARCH)
@@ -213,6 +241,10 @@ class DiscogsAdapter(HttpAdapter):
         """Read the master and its main release, then versions, artist, label, and reviews."""
         key = search_key(query, context)
         kind = query.kind or (key.kind if key is not None else None) or EntityKind.ALBUM
+        release = await self._hinted_track_release(query, key)
+        if release is not None:
+            return await self._with_master(release, None, kind, key)
+
         target = await self._target(query, context, key)
         if target is None:
             return self._skipped_search()
@@ -225,6 +257,40 @@ class DiscogsAdapter(HttpAdapter):
             raise NotFoundError("the Discogs master names no main release")
 
         release = await self._get(models.Release, f"releases/{release_id}")
+        return await self._with_master(release, master, kind, key)
+
+    async def _hinted_track_release(
+        self,
+        query: Query,
+        key: RecordKey | None,
+    ) -> models.Release | None:
+        """Find a release the hints of a track name; None unless it lists that version."""
+        if (
+            key is None
+            or key.kind is not EntityKind.TRACK
+            or self.token is None
+            or IdKind.DISCOGS_RELEASE in query.ids
+            or (params := p.track_release_params(key)) is None
+        ):
+            return None
+        found = await self._get(
+            models.Search,
+            "database/search",
+            **params,
+            type="release",
+            per_page=PAGE_SIZE,
+        )
+        result = p.pick_release(p.track_release_key(key), found.results)
+        release = await self._existing_release(result)
+        return release if release is not None and p.lists_version(release, key) else None
+
+    async def _with_master(
+        self,
+        release: models.Release,
+        master: models.Master | None,
+        kind: EntityKind,
+        key: RecordKey | None,
+    ) -> Partial:
         if master is None and release.master_id:
             master = await self._get(models.Master, f"masters/{release.master_id}")
 
@@ -249,6 +315,7 @@ class DiscogsAdapter(HttpAdapter):
         # A pressing the hints name beats the release an earlier pass linked to its master.
         if (
             key is not None
+            and key.kind is EntityKind.ALBUM
             and key.hints
             and self.token is not None
             and IdKind.DISCOGS_RELEASE not in query.ids

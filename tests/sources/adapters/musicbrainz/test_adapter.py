@@ -19,6 +19,7 @@ from deadwax.core import (
     RelationKind,
     ReleaseType,
     Sourced,
+    TrackQuery,
     VersionKind,
 )
 from deadwax.sources import (
@@ -451,3 +452,115 @@ async def test_hints_that_name_no_release_detail_need_no_release_search() -> Non
         found, asked = await album_lookup(query)
         assert asked == []
         assert found == REISSUE_GROUP["id"]
+
+
+def take(mbid: str, *releases: dict[str, object], **fields: object) -> dict[str, object]:
+    return RECORDING | {"id": MBID.format(mbid), "releases": list(releases), **fields}
+
+
+def listed_release(mbid: str, title: str, date: str) -> dict[str, object]:
+    return {
+        "id": MBID.format(mbid),
+        "title": title,
+        "date": date,
+        "status": "Official",
+        "release-group": {"id": GROUP["id"], "primary-type": "Album"},
+    }
+
+
+HEART = listed_release("a", "Amplified Heart", "1994")
+BEST = listed_release("b", "The Best Of", "1990")
+
+
+async def track_lookup(
+    query: TrackQuery,
+    *searches: list[dict[str, object]],
+    **extra: object,
+) -> tuple[RecordCandidate, list[str]]:
+    """Return the track found and the recording searches that ran before it."""
+    asked: list[str] = []
+    answers = iter(searches)
+    routes: dict[str, object] = {f"release-group/{GROUP['id']}": GROUP, **artist_route(), **extra}
+    for release in (HEART, BEST):
+        routes[f"release/{release['id']}"] = release
+
+    def recordings(request: httpx.Request) -> object:
+        asked.append(request.url.params["query"])
+        found = next(answers)
+        routes.update({f"recording/{recording['id']}": recording for recording in found})
+        return {"recordings": found}
+
+    routes["recording"] = recordings
+    partial = await lookup(query, routes)
+    assert isinstance(partial.candidate, RecordCandidate)
+    return partial.candidate, asked
+
+
+def hinted_track(**fields: object) -> TrackQuery:
+    base = {"artist": "Everything but the Girl", "title": "Missing"}
+    return TrackQuery.model_validate(base | fields)
+
+
+TAKES = [take("c", BEST, length=240000), take("d", BEST, HEART, length=300000), take("e")]
+
+
+@pytest.mark.parametrize(
+    ("hints", "term", "found"),
+    [
+        ({"album": "Amplified heart"}, '(release:"Amplified heart")', "d"),
+        ({"album": "The Best of", "duration": 299}, '(release:"The Best of")', "d"),
+        ({"year": 1994}, "(date:1994*)", "d"),
+        ({"duration": 241.5}, "(dur:[238500 TO 244500])", "c"),
+        ({"duration": 2, "year": 1990}, "(date:1990* OR dur:[0 TO 5000])", "d"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_hinted_track_search(hints: dict[str, object], term: str, found: str) -> None:
+    candidate, asked = await track_lookup(hinted_track(**hints), TAKES)
+
+    assert candidate.ids[IdKind.MUSICBRAINZ_RECORDING] == MBID.format(found)
+    assert asked == [f'recording:"Missing" AND artist:"Everything but the Girl" AND {term}']
+
+
+@pytest.mark.asyncio
+async def test_hinted_track_search_falls_back_to_the_plain_one() -> None:
+    candidate, asked = await track_lookup(hinted_track(album="Nowhere"), [], TAKES[:1])
+
+    # The only match is kept though its album is another.
+    assert candidate.ids[IdKind.MUSICBRAINZ_RECORDING] == MBID.format("c")
+    assert "release:" in asked[0]
+    assert asked[1].endswith("AND status:official AND primarytype:(album OR single OR ep)")
+
+
+@pytest.mark.asyncio
+async def test_a_label_hint_needs_no_track_search_of_its_own() -> None:
+    for query in (hinted_track(), hinted_track(label="Blanco y Negro")):
+        _, asked = await track_lookup(query, TAKES[:1])
+        assert [term for term in asked if "status:official" not in term] == []
+
+
+@pytest.mark.asyncio
+async def test_a_track_shows_the_release_of_the_hinted_album() -> None:
+    plain, _ = await track_lookup(hinted_track(), TAKES[1:2])
+    hinted_one, _ = await track_lookup(hinted_track(album="Amplified Heart"), TAKES[1:2])
+    unknown, _ = await track_lookup(hinted_track(album="Nowhere"), TAKES[1:2])
+
+    releases = [c.ids[IdKind.MUSICBRAINZ_RELEASE] for c in (plain, hinted_one, unknown)]
+    assert releases == [BEST["id"], HEART["id"], BEST["id"]]
+
+
+@pytest.mark.asyncio
+async def test_recordings_of_an_isrc_rank_by_the_hints() -> None:
+    query = hinted_track(duration=300, ids={IdKind.ISRC: "GBAYE9701376"})
+    recordings = [take("c", length=100000), take("d", length=300000)]
+
+    candidate, asked = await track_lookup(
+        query,
+        **{
+            "isrc/GBAYE9701376": {"recordings": recordings},
+            f"recording/{MBID.format('d')}": recordings[1],
+        },
+    )
+
+    assert candidate.ids[IdKind.MUSICBRAINZ_RECORDING] == MBID.format("d")
+    assert asked == []

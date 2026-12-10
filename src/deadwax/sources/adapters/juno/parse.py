@@ -5,6 +5,7 @@ from urllib.parse import urlsplit, urlunsplit
 from deadwax.core import (
     CandidateLabel,
     EntityKind,
+    Hints,
     Link,
     LinkTarget,
     Partial,
@@ -54,7 +55,12 @@ def search_hits(content: bytes) -> list[SearchHit]:
             SearchHit(url=href, key=RecordKey(artist=artist, title=title, kind=EntityKind.ALBUM)),
         )
         hits.extend(
-            SearchHit(url=href, key=RecordKey(artist=artist, title=track, kind=EntityKind.TRACK))
+            SearchHit(
+                url=href,
+                key=RecordKey(
+                    artist=artist, title=track, kind=EntityKind.TRACK, hints=Hints(albums=(title,))
+                ),
+            )
             for track in (
                 _LENGTH.sub("", text_of(node) or "")
                 for node in item.css(".listing-track > div:last-child")

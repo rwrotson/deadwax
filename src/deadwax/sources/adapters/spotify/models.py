@@ -80,6 +80,7 @@ class Track(ApiModel):
     artists: list[Artist] = []
     album: AlbumRef | None = None
     popularity: int | None = None
+    duration_ms: int | None = None
     preview_url: str | None = None
     external_ids: ExternalIds = ExternalIds()
     external_urls: ExternalUrls = ExternalUrls()

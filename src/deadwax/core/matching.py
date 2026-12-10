@@ -15,12 +15,24 @@ from deadwax.core.normalize import (
     normalize_text,
     split_artists,
 )
-from deadwax.core.query import AlbumQuery, EntityKind, IdKind, Query, ReleaseType, normalize_code
+from deadwax.core.query import (
+    AlbumQuery,
+    EntityKind,
+    IdKind,
+    Query,
+    ReleaseType,
+    TrackQuery,
+    normalize_code,
+)
 from deadwax.core.versions import parse_title
 
 ARTIST_THRESHOLD = 0.85
 TITLE_THRESHOLD = 0.85
 NAME_THRESHOLD = 0.85
+
+# Seconds by which two lengths of one recording may differ, and from which they surely do.
+_SAME_DURATION = 3
+_OTHER_DURATION = 10
 
 # Score for an artist found as one name of a collaboration rather than the whole credit.
 COLLABORATION_SCORE = 0.9
@@ -57,7 +69,7 @@ class Verdict(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Hints:
-    """Release details that rank records which match by artist and title.
+    """Details that rank records which match by artist and title.
 
     A reference states what the query asks for, a candidate what its source lists; a
     candidate may list several values. An empty field is unknown.
@@ -67,6 +79,8 @@ class Hints:
     catalog_numbers: tuple[str, ...] = ()
     labels: tuple[str, ...] = ()
     year: int | None = None
+    albums: tuple[str, ...] = ()
+    duration: float | None = None
     release_types: tuple[ReleaseType, ...] = ()
     countries: tuple[str, ...] = ()
     formats: tuple[str, ...] = ()
@@ -231,7 +245,14 @@ def compare(reference: RecordKey, candidate: RecordKey) -> Match:
 
 
 def query_hints(query: Query) -> Hints:
-    """Return the details of the release a query states besides its artist and title."""
+    """Return the details a record query states besides its artist and title."""
+    if isinstance(query, TrackQuery):
+        return Hints(
+            albums=_present(query.album),
+            labels=_present(query.label),
+            year=query.year,
+            duration=query.duration,
+        )
     if not isinstance(query, AlbumQuery):
         return Hints()
     return Hints(
@@ -249,8 +270,8 @@ def _present[T](value: T | None) -> tuple[T, ...]:
     return () if value is None else (value,)
 
 
-def _hint_values(hints: Hints) -> tuple[frozenset[object], ...]:
-    """Comparable values of each hint, the most specific hint first; none when it is unknown."""
+def _exact_values(hints: Hints) -> tuple[frozenset[object], ...]:
+    """Values of the hints that agree by being equal, in rank order; none when one is unknown."""
     return (
         frozenset(key for code in hints.barcodes if (key := normalize_barcode(code))),
         frozenset(key for code in hints.catalog_numbers if (key := normalize_code(code))),
@@ -271,24 +292,50 @@ def _agreement(wanted: frozenset[object], found: frozenset[object], *, agrees: b
     return 1 if agrees else -1
 
 
+def _album_agreement(wanted: tuple[str, ...], found: tuple[str, ...]) -> int:
+    scores = [
+        title_similarity(left, right)
+        for left in wanted
+        for right in found
+        if any(_title_keys(left)) and any(_title_keys(right))
+    ]
+    if not scores:
+        return 0
+    return 1 if max(scores) >= TITLE_THRESHOLD else -1
+
+
+def _duration_agreement(wanted: float | None, found: float | None) -> int:
+    if wanted is None or found is None:
+        return 0
+    difference = abs(wanted - found)
+    if difference <= _SAME_DURATION:
+        return 1
+    return -1 if difference > _OTHER_DURATION else 0
+
+
 def hint_rank(reference: Hints, candidate: Hints) -> HintRank:
     """Rank a matching candidate by the hints of the reference; a greater rank fits better.
 
-    Each hint, the most specific first, gives 1 when the candidate agrees, 0 when either side
-    does not know it, and -1 when they differ. The rank never decides whether records match.
+    An album's hints rank from barcode, catalog number, label, year, type, and country to
+    format; a track's from album, label, and year to duration. Each gives 1 when the candidate
+    agrees, 0 when either side does not know it, and -1 when they differ. The rank never
+    decides whether records match.
     """
     ranks = [
         _agreement(wanted, found, agrees=bool(wanted & found))
         for wanted, found in zip(
-            _hint_values(reference),
-            _hint_values(candidate),
+            _exact_values(reference),
+            _exact_values(candidate),
             strict=True,
         )
     ]
 
     # A format names a medium by some of its words: 'Vinyl' is one kind of '12" Vinyl'.
     wanted, found = _format_words(reference), _format_words(candidate)
-    return (*ranks, _agreement(wanted, found, agrees=wanted <= found))
+    ranks.append(_agreement(wanted, found, agrees=wanted <= found))
+
+    album = _album_agreement(reference.albums, candidate.albums)
+    return (album, *ranks, _duration_agreement(reference.duration, candidate.duration))
 
 
 def best_hint_rank(reference: Hints) -> HintRank:

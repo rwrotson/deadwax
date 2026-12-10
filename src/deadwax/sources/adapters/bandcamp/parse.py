@@ -18,6 +18,7 @@ from deadwax.core import (
     Entity,
     EntityKind,
     EntityType,
+    Hints,
     IdKind,
     LabelCandidate,
     Link,
@@ -40,6 +41,7 @@ from deadwax.core import (
     compare,
     compare_names,
     fitting_size,
+    hint_rank,
     normalize_artist,
 )
 from deadwax.sources._html import (
@@ -553,23 +555,25 @@ def matches(reference: RecordKey, artist: str | None, title: str, kind: EntityKi
     return compare(reference, RecordKey(artist or "", title, kind)).verdict is Verdict.MATCH
 
 
+def _result_hints(result: models.SearchResult) -> Hints:
+    return Hints(albums=(result.album_name,) if result.album_name else ())
+
+
 def pick_result(
     reference: RecordKey,
     results: Iterable[models.SearchResult],
 ) -> models.SearchResult | None:
-    """Return the first search result of the right type that matches the query."""
+    """Return the search result of the right type that fits the query's hints best."""
     wanted = "t" if reference.kind is EntityKind.TRACK else "a"
     kind = reference.kind or EntityKind.ALBUM
-    return next(
-        (
-            result
-            for result in results
-            if result.type == wanted
-            and result.item_url_path
-            and matches(reference, result.band_name, result.name, kind)
-        ),
-        None,
-    )
+    matching = [
+        (hint_rank(reference.hints, _result_hints(result)), result)
+        for result in results
+        if result.type == wanted
+        and result.item_url_path
+        and matches(reference, result.band_name, result.name, kind)
+    ]
+    return max(matching, key=lambda match: match[0], default=((), None))[1]
 
 
 def track_url(record: Record, reference: RecordKey) -> str | None:

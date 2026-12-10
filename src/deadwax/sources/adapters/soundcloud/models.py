@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ApiModel(BaseModel):
@@ -21,6 +21,7 @@ class PublisherMetadata(ApiModel):
     """Release details a distributor or label attached to an upload."""
 
     artist: str | None = None
+    album_title: str | None = None
     isrc: str | None = None
     upc_or_ean: str | None = None
     p_line: str | None = None
@@ -48,6 +49,11 @@ class Track(Item):
     """Uploaded track."""
 
     playback_count: int | None = None
+    label_name: str | None = None
+    full_duration: int | None = Field(
+        default=None,
+        description="Milliseconds, also when only a preview can be played",
+    )
 
 
 class Playlist(Item):

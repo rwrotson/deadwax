@@ -63,6 +63,9 @@ COMPILATIONS_LIMIT = 12
 # Placeholder artists Discogs uses for unknown credits.
 _PLACEHOLDERS = frozenset({"unknown", "unknown artist", "no artist"})
 
+# Placeholders and the artists of compilations: credits that name nobody.
+_NOBODY = _PLACEHOLDERS | {"various", "various artists"}
+
 # Placeholder label of self-released records, and its catalog number.
 _NO_LABEL = "not on label"
 _NO_CATNO = frozenset({"", "none"})
@@ -368,6 +371,16 @@ def find_track(release: models.Release, reference: RecordKey) -> models.Track | 
         if compare(reference, candidate).verdict is not Verdict.NO_MATCH:
             return track
     return None
+
+
+def lists_version(release: models.Release, reference: RecordKey) -> bool:
+    """Whether the tracklist entry of the queried track is the queried version of it."""
+    track = find_track(release, reference)
+    if track is None:
+        return False
+    artist = credit_name(track.artists or release.artists)
+    listed = RecordKey(artist=artist, title=track.title, kind=EntityKind.TRACK)
+    return compare(reference, listed).verdict is Verdict.MATCH
 
 
 def track_candidate(
@@ -689,6 +702,31 @@ def release_params(reference: RecordKey) -> list[dict[str, str]]:
     return [*searches, record | stated] if stated else searches
 
 
+def track_release_key(reference: RecordKey) -> RecordKey:
+    """Record a hinted track's release is searched for: its album when hinted, else the track."""
+    hints = reference.hints
+    if not hints.albums:
+        return reference
+    wanted = Hints(labels=hints.labels, year=hints.year)
+    return RecordKey(reference.artist, hints.albums[0], EntityKind.ALBUM, hints=wanted)
+
+
+def track_release_params(reference: RecordKey) -> dict[str, str] | None:
+    """Release search for the hints of a track, if any of them tells releases apart.
+
+    An album is searched for alone, as other hints rank what it finds.
+    """
+    hints = reference.hints
+    if hints.albums:
+        return {"artist": reference.artist, "release_title": hints.albums[0]}
+    stated = {}
+    if hints.labels:
+        stated["label"] = strip_label_suffix(hints.labels[0])
+    if hints.year is not None:
+        stated["year"] = str(hints.year)
+    return {"artist": reference.artist, "track": reference.title, **stated} if stated else None
+
+
 def _digits(code: str) -> str:
     return "".join(char for char in code if char.isdecimal())
 
@@ -818,6 +856,35 @@ def links(release: models.Release, master: models.Master | None) -> list[Link]:
     ]
 
     return result
+
+
+def pick_titled(
+    reference: NameKey,
+    title: str,
+    results: Iterable[models.SearchResult],
+) -> models.SearchResult | None:
+    """Pick the release of that title by the artist, in search order for equal titles."""
+    wanted = RecordKey(reference.name, title, EntityKind.ALBUM)
+    found = []
+    for item in results:
+        match = compare(wanted, RecordKey(*split_title(item.title), EntityKind.ALBUM))
+        if match.verdict is not Verdict.NO_MATCH:
+            found.append((match.title_score, item))
+    return max(found, key=lambda entry: entry[0], default=(0.0, None))[1]
+
+
+def credited_artist(reference: NameKey, artists: Iterable[models.ArtistCredit]) -> str | None:
+    """Return the ID of the credited artist whose name fits the reference best."""
+    found = []
+    for artist in artists:
+        if artist.id is None or normalize_text(clean_name(artist.name)) in _NOBODY:
+            continue
+        for name in dict.fromkeys([artist.name, artist.anv or artist.name]):
+            key = NameKey(name=clean_name(name), kind=EntityKind.ARTIST)
+            match = compare_names(reference, key)
+            if match.verdict is Verdict.MATCH:
+                found.append((match.name_score, str(artist.id)))
+    return max(found, key=lambda entry: entry[0], default=(0.0, None))[1]
 
 
 def pick_name(

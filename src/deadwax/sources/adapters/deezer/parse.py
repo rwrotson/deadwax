@@ -26,6 +26,7 @@ from deadwax.core import (
     compare,
     fitting_size,
     hint_rank,
+    year_of,
 )
 from deadwax.sources._html import json_ld, parse_html
 from deadwax.sources.adapters.deezer.models import (
@@ -184,7 +185,12 @@ def pick(
 
 def _hints(item: Track | Album) -> Hints:
     if not isinstance(item, Album):
-        return Hints()
+        title = item.album.title if item.album is not None else None
+        return Hints(
+            albums=(title,) if title else (),
+            year=year_of(item.release_date),
+            duration=item.duration or None,
+        )
     return Hints(release_types=_RELEASE_TYPES.get(item.record_type or "", ()))
 
 

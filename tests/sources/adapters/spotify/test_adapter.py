@@ -487,3 +487,24 @@ async def test_a_barcode_of_the_query_is_searched_first() -> None:
         "upc:222",
         'album:"Missing" artist:"Radiohead"',
     ]
+
+
+def test_track_hits_rank_by_album_year_and_length() -> None:
+    single = ALBUM_REF | {"name": "Paranoid Android", "release_date": "1998"}
+    listed = [
+        track("a", "Paranoid Android", album=None),
+        track("b", "Paranoid Android", album=single, duration_ms=100000),
+        track("c", "Paranoid Android", duration_ms=387000),
+    ]
+    hits = track_hits(SearchResults.model_validate({"tracks": {"items": listed}}))
+
+    def picked(hints: Hints) -> int:
+        key = RecordKey("Radiohead", "Paranoid Android", EntityKind.TRACK, hints=hints)
+        hit = pick_hit(key, hits)
+        assert hit is not None
+        return hits.index(hit)
+
+    assert picked(Hints()) == 0
+    assert picked(Hints(albums=("OK Computer",))) == 2
+    assert picked(Hints(year=1998)) == 1
+    assert picked(Hints(duration=386)) == 2

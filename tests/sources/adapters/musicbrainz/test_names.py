@@ -6,6 +6,7 @@ import pytest
 from deadwax.core import (
     ArtistCandidate,
     ArtistIdentity,
+    ArtistQuery,
     ArtistType,
     Capability,
     EntityKind,
@@ -15,6 +16,7 @@ from deadwax.core import (
     IdKind,
     LabelCandidate,
     LookupContext,
+    NameKey,
     NotFoundError,
     Partial,
     Provenance,
@@ -348,3 +350,76 @@ def test_musicbrainz_resolves_its_artist_and_label_pages() -> None:
     assert adapter.resolves(parse_query(f"https://musicbrainz.org/artist/{ARTIST_ID}"))
     assert adapter.resolves(parse_query(f"https://musicbrainz.org/label/{LABEL_ID}"))
     assert adapter.lookups.kinds == frozenset(EntityKind)
+
+
+NAMESAKE_ID = MBID.format(9)
+
+
+def by(*artists: tuple[str, str], title: str = "Untrue") -> dict[str, object]:
+    credit = [
+        {"name": name, "joinphrase": " & ", "artist": {"id": mbid, "name": name}}
+        for mbid, name in artists
+    ]
+    return {"id": MBID.format(6), "title": title, "artist-credit": credit}
+
+
+async def artist_id(
+    query: ArtistQuery,
+    groups: list[dict[str, object]],
+    identity: Identity | None = None,
+) -> tuple[str, list[str]]:
+    seen: list[str] = []
+    routes = {
+        **artist_routes(),
+        "release-group": {"release-groups": groups},
+        f"artist/{NAMESAKE_ID}": ARTIST | {"id": NAMESAKE_ID},
+    }
+    facets = frozenset({Capability.TAGS})
+    partial = await lookup(query, routes, identity, facets=facets, seen=seen)
+    assert partial.candidate is not None
+    return partial.candidate.ids[IdKind.MUSICBRAINZ_ARTIST], seen
+
+
+HINTED = ArtistQuery(name="Burial", release="Untrue")
+
+
+@pytest.mark.asyncio
+async def test_a_release_tells_namesakes_apart() -> None:
+    found, seen = await artist_id(
+        HINTED,
+        [
+            by((ARTIST_ID, "Burial"), title="Untrue Love"),
+            by((LABEL_ID, "Four Tet"), title="Untrue"),
+            by((LABEL_ID, "Four Tet"), (NAMESAKE_ID, "Burial"), title="Untrue"),
+        ],
+    )
+
+    assert found == NAMESAKE_ID
+    assert seen == ["release-group", f"artist/{NAMESAKE_ID}"]
+
+
+@pytest.mark.asyncio
+async def test_a_release_that_names_no_such_artist_leaves_the_name_search() -> None:
+    various = ("89ad4ac3-39f7-470e-963a-56509c546377", "Various Artists")
+
+    for groups in ([], [by((NAMESAKE_ID, "Burial"), title="Other")]):
+        found, seen = await artist_id(HINTED, groups)
+        assert found == ARTIST_ID
+        assert seen == ["release-group", "artist", f"artist/{ARTIST_ID}"]
+
+    group = models.ReleaseGroup.model_validate(by(various))
+    key = NameKey(name="Various Artists", kind=EntityKind.ARTIST)
+    assert p.artist_of_release(key, "Untrue", [group]) is None
+
+
+@pytest.mark.asyncio
+async def test_a_known_artist_id_needs_no_release_search() -> None:
+    external = ExternalId(kind=IdKind.MUSICBRAINZ_ARTIST, value=ARTIST_ID, sources=SOURCES)
+    identity = ArtistIdentity(external_ids=[external])
+
+    for query, known in (
+        (HINTED, identity),
+        (HINTED.model_copy(update={"ids": {IdKind.MUSICBRAINZ_ARTIST: ARTIST_ID}}), None),
+    ):
+        found, seen = await artist_id(query, [by((NAMESAKE_ID, "Burial"))], known)
+        assert (found, seen) == (ARTIST_ID, [f"artist/{ARTIST_ID}"])

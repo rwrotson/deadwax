@@ -358,3 +358,30 @@ def test_release_results_carry_the_details_hints_rank_by() -> None:
         key = RecordKey("Band", "Record", EntityKind.ALBUM, hints=hints)
         assert pick_hit(key, hits) == hits[1]
     assert pick_hit(RecordKey("Band", "Record", EntityKind.ALBUM), hits) == hits[0]
+
+
+def test_track_results_carry_the_details_hints_rank_by() -> None:
+    artists = [{"artist_name": "Band", "artist_type_name": "Artist"}]
+    base = {"track_name": "Song", "artists": artists}
+    listed = [
+        base | {"track_id": 1},
+        base
+        | {
+            "track_id": 2,
+            "release": {"release_name": "Record"},
+            "label": {"label_name": "Warp"},
+            "publish_date": "2013-01-02T00:00:00",
+            "length": 376920,
+        },
+    ]
+    query = {"queryKey": ["search-tracks"], "state": {"data": {"data": listed}}}
+    hits = p.track_hits({"dehydratedState": {"queries": [query]}})
+
+    for hints in (
+        Hints(albums=("Record",)),
+        Hints(labels=("Warp Records",)),
+        Hints(year=2013),
+        Hints(duration=377),
+    ):
+        assert pick_hit(RecordKey("Band", "Song", EntityKind.TRACK, hints=hints), hits) == hits[1]
+    assert pick_hit(RecordKey("Band", "Song", EntityKind.TRACK), hits) == hits[0]

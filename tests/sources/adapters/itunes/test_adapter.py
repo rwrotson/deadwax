@@ -116,3 +116,19 @@ def test_hints_do_not_drop_the_only_match() -> None:
     reference = RecordKey("Radiohead", "OK Computer", EntityKind.ALBUM, hints=Hints(year=1980))
 
     assert pick(reference, [Item.model_validate(REISSUE)]) is not None
+
+
+def test_track_pick_ranks_by_album_and_length() -> None:
+    items = [
+        item(trackName="Reckoner", collectionName="Hits", trackTimeMillis=100000, trackId=1),
+        item(trackName="Reckoner", collectionName="In Rainbows", trackId=2),
+        item(trackName="Reckoner", trackTimeMillis=290000, trackId=3),
+    ]
+
+    def picked(hints: Hints) -> int | None:
+        found = pick(RecordKey("Radiohead", "Reckoner", EntityKind.TRACK, hints=hints), items)
+        return None if found is None else found.track_id
+
+    assert picked(Hints()) == 1
+    assert picked(Hints(albums=("In Rainbows",))) == 2
+    assert picked(Hints(duration=290)) == 3

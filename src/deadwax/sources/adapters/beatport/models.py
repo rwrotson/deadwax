@@ -1,6 +1,6 @@
 from typing import Any, ClassVar
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Model(BaseModel):
@@ -64,6 +64,7 @@ class Track(_Model):
     bpm: float | None = None
     key: str | None = None
     isrc: str | None = None
+    length: int | None = Field(default=None, description="Milliseconds")
     artists: list[Artist] = []
 
     # A track page gives one genre object, search results a list.

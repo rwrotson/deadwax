@@ -36,6 +36,7 @@ from deadwax.core import (
     VersionKind,
     WorkPerformance,
     parse_title,
+    query_hints,
     trace,
 )
 from deadwax.sources._adapter import HttpAdapter
@@ -219,7 +220,11 @@ class MusicBrainzAdapter(HttpAdapter):
         key = name_key(query, context)
         if key is None:
             raise NotFoundError("neither the query nor earlier sources name the record")
-        mbid = await self._search_name(key)
+        mbid = None
+        if isinstance(query, ArtistQuery) and query.release is not None:
+            mbid = await self._artist_by_release(key, query.release)
+        if mbid is None:
+            mbid = await self._search_name(key)
         if mbid is None:
             raise NotFoundError(f"no matching {query.kind} in MusicBrainz")
         return mbid
@@ -240,6 +245,17 @@ class MusicBrainzAdapter(HttpAdapter):
             if query.kind is EntityKind.LABEL and relation.label is not None:
                 return relation.label.id
         return None
+
+    async def _artist_by_release(self, key: NameKey, title: str) -> str | None:
+        """Find the artist by a release of theirs, which tells namesakes apart."""
+        query = f"releasegroup:{p.phrase(title)} AND artist:{p.phrase(key.name)}"
+        found = await self._get(
+            models.ReleaseGroupSearch,
+            "release-group",
+            query=query,
+            limit=_NAME_SEARCH_LIMIT,
+        )
+        return p.artist_of_release(key, title, found.release_groups)
 
     async def _search_name(self, key: NameKey) -> str | None:
         entity = "artist" if key.kind is EntityKind.ARTIST else "label"
@@ -361,6 +377,14 @@ class MusicBrainzAdapter(HttpAdapter):
         )
 
     async def _search_track(self, reference: RecordKey) -> Target | None:
+        hinted = p.recording_query(reference)
+        if hinted is not None:
+            found = await self._search_recordings(hinted)
+            ranked = p.rank_recordings(reference, found.recordings)
+            _trace_ranked(hinted, len(found.recordings), ranked)
+            if ranked:
+                return EntityKind.TRACK, ranked[0].id
+
         artist = p.phrase(reference.artist)
         titles = dict.fromkeys([reference.title, parse_title(reference.title).base])
         for title in titles:
@@ -436,7 +460,7 @@ class MusicBrainzAdapter(HttpAdapter):
         recording: models.Recording,
         context: LookupContext,
     ) -> _TrackSources:
-        main = p.first_release(recording.releases)
+        main = p.first_release(recording.releases, query_hints(context.query))
         release = group = work = None
         if main is not None:
             release = await self._get(models.Release, f"release/{main.id}", inc=_RELEASE_INC)

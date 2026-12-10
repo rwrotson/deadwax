@@ -485,3 +485,21 @@ def test_album_search_prefers_the_hinted_release_type() -> None:
     assert picked(ReleaseType.ALBUM) == 3
     assert picked(ReleaseType.COMPILATION) == 2
     assert parse.pick(RecordKey("Radiohead", "Airbag"), tracks, EntityKind.TRACK) == tracks[0]
+
+
+def test_track_search_prefers_the_hinted_album_and_length() -> None:
+    artist = models.Named(name="Radiohead")
+    tracks = [
+        models.Track(id=1, title="Airbag", artist=artist, duration=100),
+        models.Track(id=2, title="Airbag", artist=artist, album=models.Named(title="OK Computer")),
+        models.Track(id=3, title="Airbag", artist=artist, duration=284),
+    ]
+
+    def picked(hints: Hints) -> int:
+        found = parse.pick(RecordKey("Radiohead", "Airbag", hints=hints), tracks, EntityKind.TRACK)
+        assert found is not None
+        return found.id
+
+    assert picked(Hints()) == 1
+    assert picked(Hints(albums=("OK computer",))) == 2
+    assert picked(Hints(duration=283)) == 3

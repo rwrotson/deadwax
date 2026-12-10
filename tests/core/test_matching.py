@@ -291,3 +291,44 @@ def test_query_hints() -> None:
     }
     assert "hints" not in RecordKey("B", "R").describe()
     assert not query_hints(TrackQuery(artist="B", title="R"))
+
+
+@pytest.mark.parametrize(
+    ("wanted", "found", "rank"),
+    [
+        (Hints(albums=("Untrue",)), Hints(albums=("Hits", "Untrue (Remastered)")), 1),
+        (Hints(albums=("Untrue",)), Hints(albums=("Hits",)), -1),
+        (Hints(albums=("Untrue",)), Hints(), 0),
+        (Hints(albums=("!!!",)), Hints(albums=("!!!",)), 0),
+        (Hints(duration=200), Hints(duration=203), 1),
+        (Hints(duration=200), Hints(duration=196.5), 0),
+        (Hints(duration=200), Hints(duration=210), 0),
+        (Hints(duration=200), Hints(duration=210.5), -1),
+        (Hints(duration=200), Hints(), 0),
+    ],
+)
+def test_hint_rank_of_album_and_duration(wanted: Hints, found: Hints, rank: int) -> None:
+    assert sum(hint_rank(wanted, found)) == rank
+
+
+def test_hint_rank_of_a_track_goes_from_album_to_duration() -> None:
+    wanted = Hints(albums=("Record",), labels=("L",), year=1994, duration=200)
+    ordered = [
+        Hints(albums=("Record",), labels=("X",), year=1, duration=1),
+        Hints(labels=("L",), year=1, duration=1),
+        Hints(year=1994, duration=1),
+        Hints(duration=200),
+        Hints(),
+        Hints(duration=1),
+    ]
+
+    ranks = [hint_rank(wanted, hints) for hints in ordered]
+    assert all(better > worse for better, worse in pairwise(ranks))
+
+
+def test_track_query_hints() -> None:
+    query = TrackQuery(artist="B", title="S", album="Record", label="Warp", year=1994, duration=200)
+
+    assert query_hints(query) == Hints(
+        albums=("Record",), labels=("Warp",), year=1994, duration=200
+    )

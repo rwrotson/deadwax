@@ -24,6 +24,7 @@ from deadwax.core import (
     RecordKey,
     Sourced,
     SourceGroup,
+    TrackQuery,
     VersionInfo,
     VersionKind,
 )
@@ -288,5 +289,14 @@ def test_pick_hit_takes_the_match_that_fits_the_hints_best(
     assert pick_hit(reference, [album("/a", "Record (Live)"), live]) == live
 
     event = traced("search.pick")[1]
-    assert [h["hint_rank"][3] for h in event["hits"]] == [1, -1, 0]  # type: ignore[attr-defined]
+    assert [h["hint_rank"][4] for h in event["hits"]] == [1, -1, 0]  # type: ignore[attr-defined]
     assert event["picked"] == "/unknown"
+
+
+def test_search_key_carries_the_hints_of_a_track_query() -> None:
+    query = TrackQuery(artist="Band", title="Song", album="Record", duration=200)
+
+    key = search_key(query, LookupContext(query=query))
+
+    assert key is not None
+    assert key.hints == Hints(albums=("Record",), duration=200)

@@ -134,6 +134,17 @@ def _release_day(release: models.Release) -> str | None:
     return _day(release.new_release_date, release.publish_date, release.release_date)
 
 
+def _track_hints(track: models.Track) -> Hints:
+    album = track.release.name if track.release is not None else None
+    label = track.label.name if track.label is not None else None
+    return Hints(
+        albums=(album,) if album else (),
+        labels=(label,) if label else (),
+        year=year_of(track.publish_date or track.release_date),
+        duration=track.length / 1000 if track.length else None,
+    )
+
+
 def track_hits(props: PageProps) -> list[SearchHit]:
     """Results of a track search page."""
     try:
@@ -147,6 +158,7 @@ def track_hits(props: PageProps) -> list[SearchHit]:
                 artist=artist_name(track.artists),
                 title=track_title(track),
                 kind=EntityKind.TRACK,
+                hints=_track_hints(track),
             ),
         )
         for track in results.data

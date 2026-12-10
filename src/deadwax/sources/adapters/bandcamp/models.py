@@ -64,6 +64,7 @@ class SearchResult(ApiModel):
     name: str
     band_id: int | None = None
     band_name: str | None = None
+    album_name: str | None = None
     item_url_path: str | None = None
     item_url_root: str | None = None
     is_label: StrictBool | None = None

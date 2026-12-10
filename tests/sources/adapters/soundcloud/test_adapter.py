@@ -27,7 +27,7 @@ from deadwax.sources import LookupConfig, parse_query
 from deadwax.sources._http import HttpResources
 from deadwax.sources._search import pick_hit
 from deadwax.sources.adapters.soundcloud import SoundCloudAdapter, models
-from deadwax.sources.adapters.soundcloud.parse import album_hits
+from deadwax.sources.adapters.soundcloud.parse import album_hits, track_hits
 
 API = "https://api-v2.soundcloud.com"
 HYPERDUB = {"id": 7, "username": "Hyperdub", "permalink_url": "https://soundcloud.com/hyperdub"}
@@ -325,3 +325,25 @@ def test_album_hits_carry_the_details_hints_rank_by() -> None:
         key = RecordKey("Burial", "Untrue", EntityKind.ALBUM, hints=hints)
         assert pick_hit(key, hits) == hits[1]
     assert pick_hit(RecordKey("Burial", "Untrue", EntityKind.ALBUM), hits) == hits[0]
+
+
+def test_track_hits_carry_the_details_hints_rank_by() -> None:
+    bare = TRACK | {"publisher_metadata": {"artist": "Burial"}, "release_date": None}
+    other = bare | {
+        "publisher_metadata": {"artist": "Burial", "album_title": "Untrue"},
+        "label_name": "Hyperdub",
+        "full_duration": 238000,
+        "release_date": "2007-11-05",
+    }
+    results = models.TrackSearch.model_validate({"collection": [bare, other]})
+    hits = track_hits(results, "Burial")
+
+    for hints in (
+        Hints(albums=("Untrue",)),
+        Hints(labels=("Hyperdub",)),
+        Hints(year=2007),
+        Hints(duration=240),
+    ):
+        key = RecordKey("Burial", "Archangel", EntityKind.TRACK, hints=hints)
+        assert pick_hit(key, hits) == hits[1]
+    assert pick_hit(RecordKey("Burial", "Archangel", EntityKind.TRACK), hits) == hits[0]

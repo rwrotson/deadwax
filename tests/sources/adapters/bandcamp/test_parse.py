@@ -8,6 +8,7 @@ from deadwax.core import (
     Entity,
     EntityKind,
     EntityType,
+    Hints,
     IdKind,
     Provenance,
     RecordCandidate,
@@ -383,3 +384,20 @@ def test_cover_id_is_padded_to_ten_digits(album: p.Record) -> None:
     [cover] = p.partial(p._replace(album, art_id=95042811)).artwork
 
     assert cover.url == "https://f4.bcbits.com/img/a0095042811_0.jpg"
+
+
+def test_track_results_prefer_the_hinted_album() -> None:
+    results = [
+        models.SearchResult(type="t", id=n, name="Song", band_name="Band", album_name=album,
+                            item_url_path=f"https://x/track/{n}")
+        for n, album in ((1, None), (2, "Other"), (3, "Record"))
+    ]  # fmt: skip
+
+    def picked(hints: Hints) -> int:
+        found = p.pick_result(RecordKey("Band", "Song", EntityKind.TRACK, hints=hints), results)
+        assert found is not None
+        return found.id
+
+    assert picked(Hints()) == 1
+    assert picked(Hints(albums=("Record",))) == 3
+    assert p.pick_result(RecordKey("Band", "Missing", EntityKind.TRACK), results) is None

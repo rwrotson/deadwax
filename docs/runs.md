@@ -56,7 +56,7 @@ Each event line holds `event`, `level`, `logger`, `timestamp`, `run_id`, and the
 | `http.retry`, `http.challenge`, `http.step_dropped`, `http.step_failed`, `http.step_skipped` | retries with their cause and delay; bot challenges with the transport and route; unavailable transports; transports that failed to start; browser transports not tried because less adapter time was left than one page load (`http.timeout`) |
 | `http.headed_fallback`, `http.page_incomplete` | a challenge retried in a visible browser; a page without its required state |
 | `http.solve` | a click on the checkbox of a Cloudflare challenge (`browser_auto_solve`): page, transport, attempt |
-| `match.compare` | reference and candidate (artist, title, kind, version, known release details as `hints`; for an artist or label: name, kind, ids), scores (`artist_score` and `title_score`, or `name_score`), verdict, failed checks (`artist`, `title`, `kind`; `name`, `ids`) |
+| `match.compare` | reference and candidate (artist, title, kind, version, known details as `hints`; for an artist or label: name, kind, ids), scores (`artist_score` and `title_score`, or `name_score`), verdict, failed checks (`artist`, `title`, `kind`; `name`, `ids`) |
 | `search.pick`, `search.ranked` | search hits with their verdicts (and `hint_rank` for a query with hints) and the one picked |
 | `parse.unrecognized`, `wfmu.truncated` | URL, title, and a snippet of a page the parser does not recognize; WFMU playlists left unread when time runs out |
 | `adapter.end` | outcome, errors, candidate, fact counts, duration, time waited for a slot |

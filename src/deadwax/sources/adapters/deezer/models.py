@@ -39,6 +39,7 @@ class Track(ApiModel):
     link: str | None = None
     preview: str | None = None
     release_date: str | None = None
+    duration: float | None = None
     artist: Named
     album: Named | None = None
 

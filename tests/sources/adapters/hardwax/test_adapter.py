@@ -9,6 +9,7 @@ from deadwax.core import (
     BlockedError,
     EntityKind,
     EntityType,
+    Hints,
     Link,
     LinkTarget,
     LookupContext,
@@ -16,6 +17,7 @@ from deadwax.core import (
     Partial,
     Query,
     RecordCandidate,
+    RecordKey,
     RelationKind,
     Scope,
     SourceError,
@@ -25,7 +27,9 @@ from deadwax.core import (
 )
 from deadwax.sources import LookupConfig, parse_query
 from deadwax.sources._http import HttpResources
+from deadwax.sources._search import pick_hit
 from deadwax.sources.adapters.hardwax import HardWaxAdapter
+from deadwax.sources.adapters.hardwax import parse as p
 
 # Search feeds and product pages fetched on 2026-11-13; pages keep their meta tags and article.
 PAGES = Path(__file__).resolve().parents[3] / "fixtures" / "hardwax" / "pages"
@@ -284,3 +288,30 @@ async def test_unreadable_responses(pages: dict[str, str], message: str) -> None
 
     with pytest.raises(SourceError, match=message):
         await looked_up(adapter, query)
+
+
+def test_track_hits_rank_by_the_hinted_album() -> None:
+    hits = p.search_hits(
+        feed(
+            {
+                "title": "Band: Hits",
+                "url": f"{SITE}/1/a/",
+                "content_html": "<ol><li>Song</li></ol>",
+            },
+            {
+                "title": "Band: Record",
+                "url": f"{SITE}/2/b/",
+                "content_html": "<ol><li>Song</li></ol>",
+            },
+        ).encode(),
+        FEED,
+    )
+    key = RecordKey("Band", "Song", EntityKind.TRACK, hints=Hints(albums=("Record",)))
+
+    plain = pick_hit(RecordKey("Band", "Song", EntityKind.TRACK), hits)
+    hinted = pick_hit(key, hits)
+
+    assert plain is not None
+    assert hinted is not None
+    assert "1" in plain.url
+    assert "2" in hinted.url

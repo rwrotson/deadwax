@@ -43,7 +43,7 @@ dossier = asyncio.run(
 print(dossier.model_dump_json(indent=2))
 ```
 
-An application that looks up many records keeps one `Deadwax` client, which shares the cache, rate limits, and browsers across concurrent lookups, and asks for facets with a `Request`. An `AlbumQuery` can also state the year, label, barcode, and other details that tell reissues and same-named records apart. See [Requests](https://rwrotson.github.io/deadwax/requests/).
+An application that looks up many records keeps one `Deadwax` client, which shares the cache, rate limits, and browsers across concurrent lookups, and asks for facets with a `Request`. A query can also carry hints, such as the year, label, or album, that tell same-named records and artists apart. See [Requests](https://rwrotson.github.io/deadwax/requests/).
 
 Use `Deadwax.release_tracklist()` to list tracks on a specific MusicBrainz or
 Discogs release, and `Deadwax.work_performances()` to list performances by

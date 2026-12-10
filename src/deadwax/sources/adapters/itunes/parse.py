@@ -47,12 +47,22 @@ def clean_url(url: str, *, album: bool = False) -> str:
     return urlunsplit(parts._replace(query=urlencode(query)))
 
 
+def _hints(item: Item) -> Hints:
+    year = year_of(item.release_date)
+    if item.kind is not EntityKind.TRACK:
+        return Hints(year=year)
+    return Hints(
+        albums=(item.collection_name,) if item.collection_name else (),
+        year=year,
+        duration=item.track_time_millis / 1000 if item.track_time_millis else None,
+    )
+
+
 def pick(reference: RecordKey, items: list[Item]) -> Item | None:
     """Return the matching item that fits the hints best, the earliest of equal ones."""
     matching = []
     for item in items:
-        hints = Hints(year=year_of(item.release_date))
-        key = RecordKey(item.artist_name, item.title, item.kind, hints=hints)
+        key = RecordKey(item.artist_name, item.title, item.kind, hints=_hints(item))
         if item.kind is reference.kind and compare(reference, key).verdict is Verdict.MATCH:
             matching.append((hint_rank(reference.hints, key.hints), item))
 

@@ -8,6 +8,8 @@ from pydantic import SecretStr
 from deadwax.core import (
     AlbumQuery,
     ArtistCandidate,
+    ArtistIdentity,
+    ArtistQuery,
     Capability,
     EntityKind,
     ErrorKind,
@@ -27,6 +29,7 @@ from deadwax.core import (
     Sourced,
     SourceState,
     TextKind,
+    TrackQuery,
     UnresolvedQuery,
 )
 from deadwax.sources import LookupConfig, parse_query
@@ -646,3 +649,176 @@ async def test_hints_without_a_token_use_the_known_master() -> None:
 
     assert partial.candidate is not None
     assert all(request.url.path != "/database/search" for request in seen)
+
+
+LIVE_RELEASE = RELEASE | {"id": 20, "tracklist": [{"title": "Song (Live)"}]}
+
+
+def hinted_track(**fields: object) -> TrackQuery:
+    return TrackQuery.model_validate({"artist": "Band", "title": "Song", **fields})
+
+
+async def track_search(
+    query: TrackQuery,
+    answers: list[list[dict[str, object]]],
+    context: LookupContext | None = None,
+    table: Mapping[str, Route] | None = None,
+) -> tuple[RecordCandidate, list[dict[str, str]]]:
+    """Return the candidate and the searches for a release, the compilation search aside."""
+    asked: list[dict[str, str]] = []
+    left = iter(answers)
+
+    def search(request: httpx.Request) -> Route:
+        params = dict(request.url.params)
+        if params.get("format") == "Compilation":
+            return 200, {"results": []}
+        asked.append(params)
+        return 200, {"results": next(left)}
+
+    adapter = make(
+        {**routes(), f"{API}/releases/20": (200, RELEASE | {"id": 20}), **(table or {})},
+        token="t",
+        search=search,
+    )
+    partial = await adapter.lookup(query, context or LookupContext(query=query))
+    await adapter.aclose()
+    assert isinstance(partial.candidate, RecordCandidate)
+    return partial.candidate, asked
+
+
+@pytest.mark.asyncio
+async def test_a_track_is_read_from_the_hinted_album() -> None:
+    query = hinted_track(album="Record", year=2013)
+    pressings = [PRESSING, PRESSING | {"id": 20, "year": "2013"}]
+
+    for context in (LookupContext(query=query), with_ids(query, discogs_master="7")):
+        candidate, asked = await track_search(query, [pressings], context)
+
+        assert candidate.title == "Song"
+        assert candidate.ids[IdKind.DISCOGS_RELEASE] == "20"
+        assert candidate.ids[IdKind.DISCOGS_MASTER] == "1"
+        assert asked == [
+            {"artist": "Band", "release_title": "Record", "type": "release", "per_page": "25"},
+        ]
+
+
+@pytest.mark.asyncio
+async def test_a_track_is_searched_for_by_label_and_year_without_an_album() -> None:
+    query = hinted_track(label="Warp Records", year=2013)
+
+    candidate, asked = await track_search(query, [[PRESSING | {"id": 20}]])
+
+    assert candidate.ids[IdKind.DISCOGS_RELEASE] == "20"
+    assert asked == [
+        {"artist": "Band", "track": "Song", "label": "Warp", "year": "2013", "type": "release",
+         "per_page": "25"},
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("results", "table"),
+    [
+        ([], {}),
+        ([PRESSING | {"title": "Band - Other"}], {}),
+        ([PRESSING | {"id": 404}], {}),
+        ([PRESSING | {"id": 20}], {f"{API}/releases/20": (200, RELEASE | {"tracklist": []})}),
+        ([PRESSING | {"id": 20}], {f"{API}/releases/20": (200, LIVE_RELEASE)}),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_hinted_album_without_the_track_falls_back(
+    results: list[dict[str, object]],
+    table: dict[str, Route],
+) -> None:
+    query = hinted_track(album="Record")
+
+    searched, asked = await track_search(query, [results, [PRESSING]], table=table)
+    known, _ = await track_search(query, [results], with_ids(query, discogs_master="1"), table)
+
+    assert searched.ids[IdKind.DISCOGS_RELEASE] == "10"
+    assert known.ids[IdKind.DISCOGS_RELEASE] == "10"
+    assert asked[1] == {"artist": "Band", "track": "Song", "type": "release", "per_page": "25"}
+
+
+@pytest.mark.asyncio
+async def test_no_hinted_track_search_for_a_known_release_or_a_mere_length() -> None:
+    named = hinted_track(album="Record", ids={IdKind.DISCOGS_RELEASE: "10"})
+    timed = hinted_track(duration=200)
+
+    _, by_release = await track_search(named, [])
+    _, by_length = await track_search(timed, [[PRESSING]])
+
+    assert by_release == []
+    assert [params.get("track") for params in by_length] == ["Song"]
+
+
+async def artist_lookup(
+    query: ArtistQuery,
+    results: list[dict[str, object]],
+    credited: list[dict[str, object]],
+    identity: ArtistIdentity | None = None,
+) -> tuple[str, list[str]]:
+    """Return the Discogs artist found and what each search was for."""
+    asked: list[str] = []
+
+    def search(request: httpx.Request) -> Route:
+        asked.append(request.url.params["type"])
+        if asked[-1] == "release":
+            assert request.url.params["release_title"] == query.release
+            return 200, {"results": results}
+        return 200, {"results": [{"id": 4, "type": "artist", "title": "Band"}]}
+
+    artists = {f"{API}/artists/{n}": (200, {"id": n, "name": f"Band ({n})"}) for n in (3, 4)}
+    release = {f"{API}/releases/10": (200, RELEASE | {"artists": credited})}
+    adapter = make({**artists, **release}, token="t", search=search)
+    context = LookupContext(
+        query=query,
+        identity=identity or RecordIdentity(),
+        facets=frozenset({Capability.IDENTITY}),
+    )
+    partial = await adapter.lookup(query, context)
+    await adapter.aclose()
+    assert partial.candidate is not None
+    return partial.candidate.ids[IdKind.DISCOGS_ARTIST], asked
+
+
+HINTED_ARTIST = ArtistQuery(name="Band", release="Record")
+CREDITS: list[dict[str, object]] = [
+    {"id": 5, "name": "Someone"},
+    {"name": "Band"},
+    {"id": 3, "name": "Band (2)", "anv": "The Band"},
+]
+
+
+@pytest.mark.asyncio
+async def test_a_release_tells_namesakes_apart() -> None:
+    results = [PRESSING | {"title": "Band - Other"}, PRESSING | {"title": "Band (2) - Record"}]
+
+    assert await artist_lookup(HINTED_ARTIST, results, CREDITS) == ("3", ["release"])
+
+
+@pytest.mark.parametrize(
+    ("results", "credited"),
+    [
+        ([], CREDITS),
+        ([PRESSING | {"title": "Various - Record"}], CREDITS),
+        ([PRESSING | {"id": 404}], CREDITS),
+        ([PRESSING], [{"id": 194, "name": "Various"}]),
+    ],
+)
+@pytest.mark.asyncio
+async def test_an_unhelpful_release_leaves_the_name_search(
+    results: list[dict[str, object]],
+    credited: list[dict[str, object]],
+) -> None:
+    found = await artist_lookup(HINTED_ARTIST, results, credited)
+
+    assert found == ("4", ["release", "artist"])
+
+
+@pytest.mark.asyncio
+async def test_a_known_artist_id_needs_no_release_search() -> None:
+    external = ExternalId(kind=IdKind.DISCOGS_ARTIST, value="4", sources=[])
+    identity = ArtistIdentity(external_ids=[external])
+
+    assert await artist_lookup(HINTED_ARTIST, [PRESSING], CREDITS, identity) == ("4", [])

@@ -10,6 +10,7 @@ from deadwax.core import (
     BlockedError,
     EntityKind,
     EntityType,
+    Hints,
     Link,
     LinkTarget,
     LookupContext,
@@ -17,6 +18,7 @@ from deadwax.core import (
     Partial,
     Query,
     RecordCandidate,
+    RecordKey,
     RelationKind,
     Scope,
     SourceError,
@@ -26,6 +28,7 @@ from deadwax.core import (
 )
 from deadwax.sources import LookupConfig, parse_query
 from deadwax.sources._http import HttpResources
+from deadwax.sources._search import pick_hit
 from deadwax.sources.adapters.phonica import PhonicaAdapter
 from deadwax.sources.adapters.phonica import parse as p
 
@@ -385,3 +388,21 @@ def test_release_title(printed: str, expected: str) -> None:
 )
 def test_search_term(title: str, term: str) -> None:
     assert p.search_term(title) == term
+
+
+def test_track_hits_rank_by_the_hinted_album() -> None:
+    hits = p.search_hits(
+        api(
+            ("Band", "Hits", "product/1", ["Song"]), ("Band", "Record", "product/2", ["Song"])
+        ).encode(),
+        SEARCH,
+    )
+    key = RecordKey("Band", "Song", EntityKind.TRACK, hints=Hints(albums=("Record",)))
+
+    plain = pick_hit(RecordKey("Band", "Song", EntityKind.TRACK), hits)
+    hinted = pick_hit(key, hits)
+
+    assert plain is not None
+    assert hinted is not None
+    assert "1" in plain.url
+    assert "2" in hinted.url
