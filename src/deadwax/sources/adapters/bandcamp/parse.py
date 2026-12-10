@@ -1,9 +1,8 @@
 import logging
 import re
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from pydantic import ValidationError
@@ -399,17 +398,12 @@ def details_record(details: models.MobileDetails) -> Record:
 def with_details(record: Record, details: models.MobileDetails) -> Record:
     """Add the label, and tags without locations, that only the mobile API gives."""
     tags = tuple(tag.name for tag in details.tags if not tag.isloc) or record.tags
-    return _replace(
+    return replace(
         record,
         label=details.label or record.label,
         tags=tags,
         art_id=record.art_id or details.art_id,
     )
-
-
-def _replace(record: Record, **changes: Any) -> Record:  # noqa: ANN401 -- dataclass fields
-    fields = {name: getattr(record, name) for name in Record.__slots__}
-    return Record(**(fields | changes))
 
 
 def credit_lines(text: str | None, scope: Scope, sources: list[Provenance]) -> list[Credit]:
@@ -453,7 +447,7 @@ def own_facts(record: Record) -> Record:
     """
     if not on_compilation(record):
         return record
-    return _replace(
+    return replace(
         record,
         tags=(),
         comments=(),

@@ -68,10 +68,13 @@ Inside `deadwax.sources._http` (contract "R4: HTTP stack modules"), from top to 
 
 ```
 client
+ladder
 sessions
 impersonate | browser | nodriver | plain | cache
 challenge | launch | profiles | ratelimit | retry | messages | solve | identity
 ```
+
+`client` builds requests and owns the cache, tracing, status checks, and the per-transport retries and rate limit; `ladder` owns the transports and the climb to the next one when a page is refused.
 
 ### R5. Inside `core` (contract)
 
@@ -105,7 +108,7 @@ Document changes to this order here and record the rationale in the handoff for 
 | structlog | `deadwax.logs` |
 | pydantic_settings, platformdirs | `deadwax.cli.settings` |
 | typer | `deadwax.cli` |
-| rich | `deadwax.cli.render` |
+| rich | `deadwax.cli.render`, `deadwax.cli.render_runs` |
 
 Transitive dependencies (anyio, h2, httpcore, click, and others) are never imported directly; add a package as a direct dependency before importing it.
 

@@ -5,46 +5,44 @@ import logging
 import random
 import re
 import time
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
 from typing import Self
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 import httpx
 
 from deadwax.core import (
     BlockedError,
-    ConfigurationError,
     NotFoundError,
     RateLimitedError,
     SourceError,
     TraceEvent,
-    adapter_time_left,
-    pause_adapter_timeout,
     trace,
 )
 from deadwax.sources._http.browser import BrowserFetcher
 from deadwax.sources._http.cache import ResponseCache, cache_key
-from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, detect_challenge
+from deadwax.sources._http.challenge import detect_challenge
 from deadwax.sources._http.impersonate import ImpersonateFetcher
-from deadwax.sources._http.launch import bypassed
+from deadwax.sources._http.ladder import ENVIRONMENT_ROUTE, Exchange, Ladder, OpenBlockError
 from deadwax.sources._http.messages import (
     BrowserMode,
     Fetcher,
     Request,
     Response,
     TransportError,
+    redact,
 )
 from deadwax.sources._http.nodriver import NodriverFetcher
 from deadwax.sources._http.plain import HttpxFetcher
 from deadwax.sources._http.profiles import CHROME, Profile, api_headers, browser_headers
 from deadwax.sources._http.ratelimit import HostLimiters, Sleep
 from deadwax.sources._http.retry import RETRY_STATUSES, RetryPolicy
-from deadwax.sources._http.sessions import BROWSER_STEPS, BrowserSessions, FetcherFactory
-from deadwax.sources._http.solve import challenge_budget, renew_budget
+from deadwax.sources._http.sessions import BrowserSessions, FetcherFactory
+from deadwax.sources._http.solve import challenge_budget
 from deadwax.sources.config import DIRECT, ClientSettings, Escalation, HttpSettings
 
 logger = logging.getLogger(__name__)
@@ -57,7 +55,6 @@ _BLOCKED_HEADER = "x-deadwax-blocked"
 # Header of that entry naming the route the page was refused on; a block on another
 # route, such as before switching a source to 'direct', does not apply.
 _ROUTE_HEADER = "x-deadwax-route"
-_ENVIRONMENT_ROUTE = "environment"
 _TOO_MANY_REQUESTS = 429
 
 # Length of the body excerpt traced for a refusal that names no known protection.
@@ -146,7 +143,7 @@ def escalation_steps(
 def route(proxy: str | None) -> str:
     """Name the way requests leave for a proxy setting, without credentials."""
     if proxy is None:
-        return _ENVIRONMENT_ROUTE
+        return ENVIRONMENT_ROUTE
     if proxy == DIRECT:
         return DIRECT
     parts = urlsplit(proxy)
@@ -155,22 +152,10 @@ def route(proxy: str | None) -> str:
 
 def route_profile(directory: Path | None, route_name: str) -> Path | None:
     """Return the persistent profile of a route; Chrome cannot open one profile twice."""
-    if directory is None or route_name == _ENVIRONMENT_ROUTE:
+    if directory is None or route_name == ENVIRONMENT_ROUTE:
         return directory
     suffix = re.sub(r"[^A-Za-z0-9.]+", "-", urlsplit(route_name).netloc or route_name)
     return directory.with_name(f"{directory.name}-{suffix.strip('-')}")
-
-
-def redact(url: str, secret_params: Collection[str]) -> str:
-    """Remove secret query parameters from a URL."""
-    if not secret_params:
-        return url
-    parts = urlsplit(url)
-    query = parse_qsl(parts.query, keep_blank_values=True)
-    kept = [(k, v) for k, v in query if k not in secret_params]
-    if len(kept) == len(query):
-        return url
-    return urlunsplit(parts._replace(query=urlencode(kept)))
 
 
 def _refusal_snippet(response: Response) -> str | None:
@@ -204,16 +189,6 @@ class HttpResources:
     sessions: BrowserSessions = field(default_factory=BrowserSessions)
 
 
-@dataclass(slots=True)
-class _Exchange:
-    """What happened to one request, for its `http.request` event."""
-
-    cache: str
-    fetchers: list[str] = field(default_factory=list)
-    attempts: int = 0
-    route: str | None = None
-
-
 @dataclass(frozen=True, slots=True)
 class ClientSpec:
     """How one adapter talks to its source.
@@ -229,17 +204,6 @@ class ClientSpec:
     secret_params: frozenset[str] = frozenset()
     required_marker: bytes | None = None
     refusal_markers: tuple[tuple[str, str], ...] = ()
-
-
-class _OpenBlockError(BlockedError):
-    """A block that not every transport of the ladder met, so it is never cached."""
-
-
-def _failure_type(challenged: bool, incomplete: bool) -> type[SourceError]:
-    """Pick the error that ends a ladder: only a block every transport met is cached."""
-    if not challenged:
-        return SourceError
-    return _OpenBlockError if incomplete else BlockedError
 
 
 class HttpClient:
@@ -286,7 +250,7 @@ class HttpClient:
             if spec.profile is Profile.API
             else browser_headers(CHROME)
         )
-        self._plain = HttpxFetcher(
+        plain = HttpxFetcher(
             headers={**profile_headers, **spec.headers},
             timeout=self._settings.timeout,
             max_bytes=self._settings.max_response_bytes,
@@ -295,7 +259,7 @@ class HttpClient:
             bypass=self._settings.proxy_bypass,
         )
 
-        self._steps = (
+        steps = (
             escalation_steps(settings.html_transports, resources.installed)
             if spec.profile is Profile.BROWSER
             else [Escalation.HTTPX]
@@ -309,20 +273,31 @@ class HttpClient:
             f"{self._settings.browser_mask_headless}"
         )
         self._policy_signature = (
-            f"{','.join(self._steps)}:{hashlib.sha256(profile_policy.encode()).hexdigest()}"
+            f"{','.join(steps)}:{hashlib.sha256(profile_policy.encode()).hexdigest()}"
         )
-        self._escalated: dict[Escalation, Fetcher] = {}
-        self._level = 0
-        self._configured_mode = BrowserMode.of(self._settings)
-        self._mode = self._configured_mode
-        self._unavailable = (
+        unavailable = (
             [
                 f"{step} unavailable: install {_EXTRA_PACKAGES[step]}"
                 for step in settings.html_transports
-                if step not in self._steps and step is not Escalation.HTTPX
+                if step not in steps and step is not Escalation.HTTPX
             ]
             if spec.profile is Profile.BROWSER
             else []
+        )
+        self._ladder = Ladder(
+            settings=self._settings,
+            browser_settings=self._browser_settings,
+            steps=steps,
+            unavailable=unavailable,
+            plain=plain,
+            escalations=resources.escalations,
+            sessions=resources.sessions,
+            proxy=self._proxy,
+            route=self._route,
+            headers=spec.headers,
+            secret_params=spec.secret_params,
+            refusal_markers=spec.refusal_markers,
+            attempt=self._attempt,
         )
 
     async def __aenter__(self) -> Self:
@@ -338,10 +313,7 @@ class HttpClient:
 
     async def aclose(self) -> None:
         """Close every transport the client opened."""
-        await self._plain.aclose()
-        for fetcher in self._escalated.values():
-            await fetcher.aclose()
-        self._escalated.clear()
+        await self._ladder.aclose()
 
     async def get(
         self,
@@ -387,7 +359,7 @@ class HttpClient:
             if required_marker is not None
             else self.spec.required_marker,
         )
-        exchange = _Exchange(cache="off" if self._resources.cache is None else "miss")
+        exchange = Exchange(cache="off" if self._resources.cache is None else "miss")
         started = time.monotonic()
         try:
             response = await self._request(request, exchange)
@@ -400,7 +372,7 @@ class HttpClient:
     def _trace(
         self,
         request: Request,
-        exchange: _Exchange,
+        exchange: Exchange,
         started: float,
         response: Response | None,
         error: SourceError | None,
@@ -434,7 +406,7 @@ class HttpClient:
         self,
         cache: ResponseCache,
         request: Request,
-        exchange: _Exchange,
+        exchange: Exchange,
     ) -> Response | None:
         """Return a cached response this request can use, or None to fetch it instead."""
         cached = await cache.get(cache_key(self.spec.source, request, self.spec.secret_params))
@@ -453,7 +425,7 @@ class HttpClient:
             else:
                 return cached
         elif (
-            cached.headers.get(_ROUTE_HEADER, _ENVIRONMENT_ROUTE) == self._route
+            cached.headers.get(_ROUTE_HEADER, ENVIRONMENT_ROUTE) == self._route
             and cached.headers.get("x-deadwax-transports") == self._policy_signature
         ):
             exchange.cache = "blocked"
@@ -462,7 +434,7 @@ class HttpClient:
             exchange.cache = "miss"
         return None
 
-    async def _request(self, request: Request, exchange: _Exchange) -> Response:
+    async def _request(self, request: Request, exchange: Exchange) -> Response:
         """Return the response from the cache or the source, without checking its status."""
         cache = self._resources.cache
         if (
@@ -474,12 +446,12 @@ class HttpClient:
 
         try:
             with challenge_budget(challenge_seconds(self._settings)):
-                response = await self._fetch(request, exchange)
+                response = await self._ladder.fetch(request, exchange)
         except BlockedError as error:
             if (
                 cache is not None
                 and error.url is not None
-                and not isinstance(error, _OpenBlockError)
+                and not isinstance(error, OpenBlockError)
             ):
                 marker = Response(
                     url=error.url,
@@ -514,210 +486,17 @@ class HttpClient:
             raise RateLimitedError("too many requests", url=response.url)
         raise SourceError(f"HTTP {response.status}", url=response.url, status=response.status)
 
-    def _route_of(self, request: Request) -> str:
-        """Name the route of one request: a host on the bypass list skips the proxy."""
-        if self._route not in {DIRECT, _ENVIRONMENT_ROUTE} and bypassed(
-            urlsplit(request.url).hostname or "",
-            self._settings.proxy_bypass,
-        ):
-            return DIRECT
-        return self._route
-
-    def _fetcher(self, step: Escalation) -> Fetcher:
-        if step is Escalation.HTTPX:
-            return self._plain
-        if step not in self._escalated:
-            self._escalated[step] = self._resources.escalations[step](self._settings, self._proxy)
-        return self._escalated[step]
-
-    def _label(self, step: Escalation) -> str:
-        if step is Escalation.HTTPX:
-            return self._plain.name
-        if step in BROWSER_STEPS and self._mode is not self._configured_mode:
-            return f"{step}[{self._mode}]"
-        return str(step)
-
-    def _next_step(self, level: int, first: int, notes: list[str]) -> Escalation | None:
-        """Return the transport at `level`, or None when the ladder ends there.
-
-        A browser after the request's first transport is not started when less adapter time
-        is left than one page load: it would turn a blocked source into a timeout, so the
-        request ends with what it has. Plain clients answer in seconds and always run.
-        """
-        if level >= len(self._steps):
-            return None
-        step = self._steps[level]
-        if level == first or step not in BROWSER_STEPS:
-            return step
-        left = adapter_time_left()
-        if left is None or left >= self._settings.timeout:
-            return step
-        notes.append(
-            f"{self._label(step)} skipped: {left:.0f} s left of the adapter timeout",
-        )
-        trace(logger, TraceEvent.HTTP_STEP_SKIPPED, step=step, left_s=round(left, 1))
-        return None
-
-    def _falls_back(self, step: Escalation, challenge: str) -> bool:
-        """Whether a challenge in this headless browser step is retried headed.
-
-        A refusal of the address, such as an Akamai block, is the same with a window.
-        """
-        return (
-            step in BROWSER_STEPS
-            and challenge in SOLVABLE_CHALLENGES
-            and self._mode is BrowserMode.HEADLESS
-            and self._settings.headed_fallback
-        )
-
-    async def _fetch(self, request: Request, exchange: _Exchange) -> Response:
-        safe_url = redact(request.full_url, self.spec.secret_params)
-        reason = ""
-        tried: list[str] = []
-        challenge_reason: str | None = None
-        notes: list[str] = []
-        incomplete = False
-        level = first = self._level
-        while (step := self._next_step(level, first, notes)) is not None:
-            try:
-                response = await self._attempt(step, request, safe_url, exchange)
-            except TransportError as error:
-                error.url = error.url or safe_url
-                if level == len(self._steps) - 1 and challenge_reason is None:
-                    raise
-                notes.append(f"{self._label(step)} failed: {error}")
-                incomplete = True
-                trace(logger, TraceEvent.HTTP_STEP_FAILED, step=step, reason=str(error))
-                level += 1
-                continue
-            except SourceError as error:
-                error.url = error.url or safe_url
-                raise
-            except ConfigurationError as error:
-                await self._drop_step(level, error)
-                continue
-            label = self._label(step)
-            tried.append(label)
-            problem = self._problem(
-                response, safe_url, label, self._route_of(request), request.required_marker
-            )
-            if problem is None:
-                self._level = level
-                return response
-            reason, challenge = problem
-            challenge_reason = reason if challenge else challenge_reason
-            if challenge and self._falls_back(step, reason):
-                self._mode = BrowserMode.HEADED
-                renew_budget()
-                trace(logger, TraceEvent.HTTP_HEADED_FALLBACK, url=safe_url, fetcher=label)
-                continue
-            level += 1
-        incomplete |= level < len(self._steps)  # a step was skipped for time
-        kind = _failure_type(challenge_reason is not None, incomplete)
-        raise self._failure(kind, challenge_reason or reason, tried, notes, safe_url)
-
-    def _failure(
-        self,
-        kind: type[SourceError],
-        detail: str,
-        tried: list[str],
-        notes: list[str],
-        url: str,
-    ) -> SourceError:
-        """Build the error that ends a ladder; a block some transport did not meet is not cached."""
-        messages = [*self._unavailable, *notes]
-        unavailable = f"; {'; '.join(messages)}" if messages else ""
-        return kind(f"{detail} (tried {', '.join(tried)}{unavailable})", url=url)
-
-    def _problem(
-        self,
-        response: Response,
-        safe_url: str,
-        label: str,
-        route_name: str,
-        marker: bytes | None,
-    ) -> tuple[str, bool] | None:
-        """Return why a page is unusable and whether it is a challenge, or None when usable."""
-        challenge = detect_challenge(
-            response.status,
-            response.headers,
-            response.content,
-            refusal_markers=self.spec.refusal_markers,
-        )
-        if challenge:
-            trace(
-                logger,
-                TraceEvent.HTTP_CHALLENGE,
-                url=safe_url,
-                challenge=challenge,
-                fetcher=label,
-                route=route_name,
-            )
-            return challenge, True
-        # An error status is classified by its status; only a 2xx page must show the marker.
-        if marker is not None and response.ok and marker not in response.content:
-            trace(logger, TraceEvent.HTTP_PAGE_INCOMPLETE, url=safe_url, fetcher=label)
-            return "required page state missing", False
-        return None
-
-    async def _drop_step(self, level: int, error: ConfigurationError) -> None:
-        """Skip one unavailable transport and continue with the next."""
-        step = self._steps[level]
-        trace(logger, TraceEvent.HTTP_STEP_DROPPED, step=step, reason=str(error))
-        self._unavailable.append(f"{step} unavailable: {error}")
-        del self._steps[level]
-        self._level = min(self._level, max(len(self._steps) - 1, 0))
-        if (fetcher := self._escalated.pop(step, None)) is not None:
-            await fetcher.aclose()
-
     def _should_retry(self, response: Response) -> bool:
         if response.status not in RETRY_STATUSES:
             return False
         return detect_challenge(response.status, response.headers, response.content) is None
-
-    async def _fetch_once(self, step: Escalation, request: Request) -> Response:
-        if step is Escalation.IMPERSONATE:
-            # curl_cffi brings the browser headers of its TLS profile; only the adapter's
-            # own, such as a source's User-Agent setting, are added to the caller's.
-            headers = (*self.spec.headers.items(), *request.headers)
-            return await self._fetcher(step).fetch(replace(request, headers=headers))
-        if step not in BROWSER_STEPS:
-            return await self._fetcher(step).fetch(request)
-        sessions = self._resources.sessions
-        factory = self._resources.escalations[step]
-        async with sessions.use(
-            step,
-            factory,
-            self._browser_settings,
-            self._proxy,
-            self._mode,
-        ) as lease:
-            if lease.mode is not BrowserMode.HEADED:
-                return await lease.fetcher.fetch(request)
-
-            # A visible browser may wait for a visitor; its requests are not adapter time.
-            self._mode = BrowserMode.HEADED
-            async with pause_adapter_timeout():
-                return await lease.fetcher.fetch(request)
-
-    async def _fetch_recorded(
-        self,
-        step: Escalation,
-        request: Request,
-        exchange: _Exchange,
-    ) -> Response:
-        try:
-            return await self._fetch_once(step, request)
-        finally:
-            exchange.fetchers.append(self._label(step))
-            exchange.route = self._route_of(request)
 
     async def _attempt(
         self,
         step: Escalation,
         request: Request,
         safe_url: str,
-        exchange: _Exchange,
+        exchange: Exchange,
     ) -> Response:
         """Send one request through a transport, retrying on 429, 5xx, and network errors."""
         host = urlsplit(request.url).hostname or ""
@@ -729,7 +508,7 @@ class HttpClient:
             await limiter.acquire()
             exchange.attempts += 1
             try:
-                response = await self._fetch_recorded(step, request, exchange)
+                response = await self._ladder.send(step, request, exchange)
             except TransportError as error:
                 if attempt >= self._policy.retries:
                     raise

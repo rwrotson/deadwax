@@ -23,11 +23,11 @@ from deadwax.cli.text import (
     image_size,
     name_fields,
     number,
-    query_text,
     rating,
     relation_details,
     version_text,
 )
+from deadwax.logs import describe_query
 
 
 def _sources(sources: Iterable[Provenance]) -> str:
@@ -174,7 +174,7 @@ def _errors(errors: list[AdapterError]) -> list[str]:
 def to_markdown(dossier: Dossier) -> str:
     """Render a dossier as Markdown with the source of every fact."""
     lines = [
-        f"# {identity_title(dossier.identity) or query_text(dossier.query)}",
+        f"# {identity_title(dossier.identity) or describe_query(dossier.query, url_first=True)}",
         "",
         *_identity(dossier.identity),
         *_section("Tags", dossier.tags, _tag),

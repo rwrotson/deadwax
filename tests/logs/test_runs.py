@@ -21,6 +21,7 @@ from deadwax.core import (
     RecordIdentity,
     Sourced,
     TraceEvent,
+    TrackQuery,
     UnresolvedQuery,
     text_query,
     trace,
@@ -31,6 +32,7 @@ from deadwax.logs import (
     RunLogSettings,
     RunNotFoundError,
     RunOutcome,
+    describe_query,
     find_run,
     prune_runs,
     read_events,
@@ -332,6 +334,24 @@ def test_find_run_by_id_prefix_or_suffix(tmp_path: Path) -> None:
         find_run(tmp_path, "zzz")
     with pytest.raises(RunNotFoundError, match="no run"):
         find_run(tmp_path, "")
+
+
+@pytest.mark.parametrize(
+    ("query", "url_first", "described"),
+    [
+        (text_query("A - B", EntityKind.TRACK), False, "A - B"),
+        (text_query("Aphex Twin", EntityKind.ARTIST), True, "Aphex Twin"),
+        (UnresolvedQuery(url="https://x.example/"), False, "https://x.example/"),
+        (TrackQuery(artist="A", title="B", url="https://x.example/"), False, "A - B"),
+        (TrackQuery(artist="A", title="B", url="https://x.example/"), True, "https://x.example/"),
+    ],
+)
+def test_describe_query_prefers_names_unless_the_url_goes_first(
+    query: Query,
+    url_first: bool,
+    described: str,
+) -> None:
+    assert describe_query(query, url_first=url_first) == described
 
 
 @pytest.mark.parametrize(

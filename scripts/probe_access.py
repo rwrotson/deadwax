@@ -30,6 +30,7 @@ from deadwax.sources._http import (
     BrowserFetcher,
     BrowserMode,
     ClientSpec,
+    Exchange,
     HttpClient,
     HttpResources,
     NodriverFetcher,
@@ -275,8 +276,14 @@ class RecordingClient(HttpClient):
 
     last: Response | None = None
 
-    async def _fetch_once(self, step: Escalation, request: Request) -> Response:
-        response = await super()._fetch_once(step, request)
+    async def _attempt(
+        self,
+        step: Escalation,
+        request: Request,
+        safe_url: str,
+        exchange: Exchange,
+    ) -> Response:
+        response = await super()._attempt(step, request, safe_url, exchange)
         self.last = response
         return response
 

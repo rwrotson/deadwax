@@ -2,7 +2,7 @@ import importlib.metadata
 
 import pytest
 
-from deadwax.sources._http import BROWSERS, CHROME, api_headers, browser_headers, profiles
+from deadwax.sources._http import CHROME, api_headers, browser_headers, profiles
 
 
 def test_api_headers_identify_deadwax_honestly() -> None:
@@ -23,12 +23,11 @@ def test_unbuilt_tree_reports_version_zero(monkeypatch: pytest.MonkeyPatch) -> N
     assert profiles.package_version() == "0"
 
 
-@pytest.mark.parametrize("identity", BROWSERS)
-def test_browser_headers_match_their_browser(identity: profiles.BrowserIdentity) -> None:
-    headers = browser_headers(identity)
+def test_browser_headers_match_their_browser() -> None:
+    headers = browser_headers(CHROME)
 
-    assert headers["user-agent"] == identity.user_agent
-    assert identity.name.capitalize() in identity.user_agent
-    assert "deadwax" not in identity.user_agent
-    assert ("sec-ch-ua" in headers) is (identity is CHROME)
+    assert headers["user-agent"] == CHROME.user_agent
+    assert CHROME.name.capitalize() in CHROME.user_agent
+    assert "deadwax" not in CHROME.user_agent
+    assert "sec-ch-ua" in headers
     assert all(name == name.lower() for name in headers)

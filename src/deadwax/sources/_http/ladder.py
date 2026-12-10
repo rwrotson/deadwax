@@ -1,0 +1,302 @@
+import logging
+from collections.abc import Awaitable, Callable, Collection, Mapping
+from dataclasses import dataclass, field, replace
+from urllib.parse import urlsplit
+
+from deadwax.core import (
+    BlockedError,
+    ConfigurationError,
+    SourceError,
+    TraceEvent,
+    adapter_time_left,
+    pause_adapter_timeout,
+    trace,
+)
+from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, detect_challenge
+from deadwax.sources._http.launch import bypassed
+from deadwax.sources._http.messages import (
+    BrowserMode,
+    Fetcher,
+    Request,
+    Response,
+    TransportError,
+    redact,
+)
+from deadwax.sources._http.sessions import BROWSER_STEPS, BrowserSessions, FetcherFactory
+from deadwax.sources._http.solve import renew_budget
+from deadwax.sources.config import DIRECT, Escalation, HttpSettings
+
+logger = logging.getLogger(__name__)
+
+# Route name of requests that leave through the process environment, as in `HttpClient`.
+ENVIRONMENT_ROUTE = "environment"
+
+
+@dataclass(slots=True)
+class Exchange:
+    """What happened to one request, for its `http.request` event."""
+
+    cache: str
+    fetchers: list[str] = field(default_factory=list)
+    attempts: int = 0
+    route: str | None = None
+
+
+class OpenBlockError(BlockedError):
+    """A block that not every transport of the ladder met, so it is never cached."""
+
+
+def _failure_type(challenged: bool, incomplete: bool) -> type[SourceError]:
+    """Pick the error that ends a ladder: only a block every transport met is cached."""
+    if not challenged:
+        return SourceError
+    return OpenBlockError if incomplete else BlockedError
+
+
+# Sends one request through one transport with the client's rate limit and retries.
+type Attempt = Callable[[Escalation, Request, str, Exchange], Awaitable[Response]]
+
+
+class Ladder:
+    """The transports of one client and the climb through them when a page is refused.
+
+    A request starts at the transport that last worked and moves to the next one when it
+    meets a challenge, a missing page state, or a network failure. A headless browser that
+    meets a challenge retries headed, and the source stays headed; a hidden browser does
+    not, because it must not show a window.
+    """
+
+    def __init__(  # noqa: PLR0913 -- the collaborators of one client, each a keyword
+        self,
+        *,
+        settings: HttpSettings,
+        browser_settings: HttpSettings,
+        steps: list[Escalation],
+        unavailable: list[str],
+        plain: Fetcher,
+        escalations: Mapping[Escalation, FetcherFactory],
+        sessions: BrowserSessions,
+        proxy: str | None,
+        route: str,
+        headers: Mapping[str, str],
+        secret_params: Collection[str],
+        refusal_markers: tuple[tuple[str, str], ...],
+        attempt: Attempt,
+    ) -> None:
+        self._settings = settings
+        self._browser_settings = browser_settings
+        self._steps = steps
+        self._unavailable = unavailable
+        self._plain = plain
+        self._escalations = escalations
+        self._sessions = sessions
+        self._proxy = proxy
+        self._route = route
+        self._headers = headers
+        self._secret_params = secret_params
+        self._refusal_markers = refusal_markers
+        self._attempt = attempt
+        self._escalated: dict[Escalation, Fetcher] = {}
+        self._level = 0
+        self._configured_mode = BrowserMode.of(settings)
+        self._mode = self._configured_mode
+
+    async def aclose(self) -> None:
+        """Close every transport the ladder opened."""
+        await self._plain.aclose()
+        for fetcher in self._escalated.values():
+            await fetcher.aclose()
+        self._escalated.clear()
+
+    def _route_of(self, request: Request) -> str:
+        """Name the route of one request: a host on the bypass list skips the proxy."""
+        if self._route not in {DIRECT, ENVIRONMENT_ROUTE} and bypassed(
+            urlsplit(request.url).hostname or "",
+            self._settings.proxy_bypass,
+        ):
+            return DIRECT
+        return self._route
+
+    def _fetcher(self, step: Escalation) -> Fetcher:
+        if step is Escalation.HTTPX:
+            return self._plain
+        if step not in self._escalated:
+            self._escalated[step] = self._escalations[step](self._settings, self._proxy)
+        return self._escalated[step]
+
+    def _label(self, step: Escalation) -> str:
+        if step is Escalation.HTTPX:
+            return self._plain.name
+        if step in BROWSER_STEPS and self._mode is not self._configured_mode:
+            return f"{step}[{self._mode}]"
+        return str(step)
+
+    def _next_step(self, level: int, first: int, notes: list[str]) -> Escalation | None:
+        """Return the transport at `level`, or None when the ladder ends there.
+
+        A browser after the request's first transport is not started when less adapter time
+        is left than one page load: it would turn a blocked source into a timeout, so the
+        request ends with what it has. Plain clients answer in seconds and always run.
+        """
+        if level >= len(self._steps):
+            return None
+        step = self._steps[level]
+        if level == first or step not in BROWSER_STEPS:
+            return step
+        left = adapter_time_left()
+        if left is None or left >= self._settings.timeout:
+            return step
+        notes.append(
+            f"{self._label(step)} skipped: {left:.0f} s left of the adapter timeout",
+        )
+        trace(logger, TraceEvent.HTTP_STEP_SKIPPED, step=step, left_s=round(left, 1))
+        return None
+
+    def _falls_back(self, step: Escalation, challenge: str) -> bool:
+        """Whether a challenge in this headless browser step is retried headed.
+
+        A refusal of the address, such as an Akamai block, is the same with a window.
+        """
+        return (
+            step in BROWSER_STEPS
+            and challenge in SOLVABLE_CHALLENGES
+            and self._mode is BrowserMode.HEADLESS
+            and self._settings.headed_fallback
+        )
+
+    async def fetch(self, request: Request, exchange: Exchange) -> Response:
+        """Return the first usable response, trying the transports in order.
+
+        Raises `BlockedError` (`OpenBlockError` when some transport did not meet the
+        challenge) or `SourceError` when none gives a usable page.
+        """
+        safe_url = redact(request.full_url, self._secret_params)
+        reason = ""
+        tried: list[str] = []
+        challenge_reason: str | None = None
+        notes: list[str] = []
+        incomplete = False
+        level = first = self._level
+        while (step := self._next_step(level, first, notes)) is not None:
+            try:
+                response = await self._attempt(step, request, safe_url, exchange)
+            except TransportError as error:
+                error.url = error.url or safe_url
+                if level == len(self._steps) - 1 and challenge_reason is None:
+                    raise
+                notes.append(f"{self._label(step)} failed: {error}")
+                incomplete = True
+                trace(logger, TraceEvent.HTTP_STEP_FAILED, step=step, reason=str(error))
+                level += 1
+                continue
+            except SourceError as error:
+                error.url = error.url or safe_url
+                raise
+            except ConfigurationError as error:
+                await self._drop_step(level, error)
+                continue
+            label = self._label(step)
+            tried.append(label)
+            problem = self._problem(
+                response, safe_url, label, self._route_of(request), request.required_marker
+            )
+            if problem is None:
+                self._level = level
+                return response
+            reason, challenge = problem
+            challenge_reason = reason if challenge else challenge_reason
+            if challenge and self._falls_back(step, reason):
+                self._mode = BrowserMode.HEADED
+                renew_budget()
+                trace(logger, TraceEvent.HTTP_HEADED_FALLBACK, url=safe_url, fetcher=label)
+                continue
+            level += 1
+        incomplete |= level < len(self._steps)  # a step was skipped for time
+        kind = _failure_type(challenge_reason is not None, incomplete)
+        raise self._failure(kind, challenge_reason or reason, tried, notes, safe_url)
+
+    def _failure(
+        self,
+        kind: type[SourceError],
+        detail: str,
+        tried: list[str],
+        notes: list[str],
+        url: str,
+    ) -> SourceError:
+        """Build the error that ends a ladder; a block some transport did not meet is not cached."""
+        messages = [*self._unavailable, *notes]
+        unavailable = f"; {'; '.join(messages)}" if messages else ""
+        return kind(f"{detail} (tried {', '.join(tried)}{unavailable})", url=url)
+
+    def _problem(
+        self,
+        response: Response,
+        safe_url: str,
+        label: str,
+        route_name: str,
+        marker: bytes | None,
+    ) -> tuple[str, bool] | None:
+        """Return why a page is unusable and whether it is a challenge, or None when usable."""
+        challenge = detect_challenge(
+            response.status,
+            response.headers,
+            response.content,
+            refusal_markers=self._refusal_markers,
+        )
+        if challenge:
+            trace(
+                logger,
+                TraceEvent.HTTP_CHALLENGE,
+                url=safe_url,
+                challenge=challenge,
+                fetcher=label,
+                route=route_name,
+            )
+            return challenge, True
+        # An error status is classified by its status; only a 2xx page must show the marker.
+        if marker is not None and response.ok and marker not in response.content:
+            trace(logger, TraceEvent.HTTP_PAGE_INCOMPLETE, url=safe_url, fetcher=label)
+            return "required page state missing", False
+        return None
+
+    async def _drop_step(self, level: int, error: ConfigurationError) -> None:
+        """Skip one unavailable transport and continue with the next."""
+        step = self._steps[level]
+        trace(logger, TraceEvent.HTTP_STEP_DROPPED, step=step, reason=str(error))
+        self._unavailable.append(f"{step} unavailable: {error}")
+        del self._steps[level]
+        self._level = min(self._level, max(len(self._steps) - 1, 0))
+        if (fetcher := self._escalated.pop(step, None)) is not None:
+            await fetcher.aclose()
+
+    async def _fetch_once(self, step: Escalation, request: Request) -> Response:
+        if step is Escalation.IMPERSONATE:
+            # curl_cffi brings the browser headers of its TLS profile; only the adapter's
+            # own, such as a source's User-Agent setting, are added to the caller's.
+            headers = (*self._headers.items(), *request.headers)
+            return await self._fetcher(step).fetch(replace(request, headers=headers))
+        if step not in BROWSER_STEPS:
+            return await self._fetcher(step).fetch(request)
+        factory = self._escalations[step]
+        async with self._sessions.use(
+            step,
+            factory,
+            self._browser_settings,
+            self._proxy,
+            self._mode,
+        ) as lease:
+            if lease.mode is not BrowserMode.HEADED:
+                return await lease.fetcher.fetch(request)
+
+            # A visible browser may wait for a visitor; its requests are not adapter time.
+            self._mode = BrowserMode.HEADED
+            async with pause_adapter_timeout():
+                return await lease.fetcher.fetch(request)
+
+    async def send(self, step: Escalation, request: Request, exchange: Exchange) -> Response:
+        """Send one request through one transport, recording it on the exchange."""
+        try:
+            return await self._fetch_once(step, request)
+        finally:
+            exchange.fetchers.append(self._label(step))
+            exchange.route = self._route_of(request)

@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 
@@ -148,7 +149,7 @@ def test_mobile_details(recorded: Recorded, album: p.Record) -> None:
     assert enriched.label == "West Mineral Ltd."
     assert "Philadelphia" not in enriched.tags
     assert record.art_id == album.art_id == 1852659986
-    assert p.with_details(p._replace(album, art_id=None), details).art_id == 1852659986
+    assert p.with_details(replace(album, art_id=None), details).art_id == 1852659986
 
 
 def test_details_of_a_track_without_url() -> None:
@@ -165,7 +166,7 @@ def test_partial_of_an_album(album: p.Record) -> None:
         models.MobileDetails(id=1, type="a", title="x", label="Label", about="Notes"),
     )
 
-    partial = p.partial(p._replace(record, about="About text"), [])
+    partial = p.partial(replace(record, about="About text"), [])
 
     assert partial.candidate is not None
     assert partial.candidate.ids == {IdKind.BANDCAMP_ALBUM: "3201218634"}
@@ -381,7 +382,7 @@ def test_album_cover_takes_the_smallest_rendition_that_reaches_the_minimum(
 
 
 def test_cover_id_is_padded_to_ten_digits(album: p.Record) -> None:
-    [cover] = p.partial(p._replace(album, art_id=95042811)).artwork
+    [cover] = p.partial(replace(album, art_id=95042811)).artwork
 
     assert cover.url == "https://f4.bcbits.com/img/a0095042811_0.jpg"
 

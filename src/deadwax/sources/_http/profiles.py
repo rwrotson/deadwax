@@ -44,23 +44,6 @@ CHROME = BrowserIdentity(
     ),
     impersonate="chrome",
 )
-FIREFOX = BrowserIdentity(
-    name="firefox",
-    user_agent=(
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:144.0) Gecko/20100101 Firefox/144.0"
-    ),
-    headers=(
-        ("accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"),
-        ("accept-language", "en-US,en;q=0.5"),
-        ("upgrade-insecure-requests", "1"),
-        ("sec-fetch-dest", "document"),
-        ("sec-fetch-mode", "navigate"),
-        ("sec-fetch-site", "none"),
-        ("sec-fetch-user", "?1"),
-    ),
-    impersonate="firefox",
-)
-BROWSERS = (CHROME, FIREFOX)
 
 
 def package_version() -> str:

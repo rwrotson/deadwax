@@ -1,9 +1,9 @@
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from deadwax.core import SourceError
 from deadwax.sources.config import HttpSettings
@@ -124,3 +124,15 @@ class Fetcher(Protocol):
 def lower_headers(headers: Mapping[str, str]) -> dict[str, str]:
     """Return headers with lowercase names."""
     return {name.lower(): value for name, value in headers.items()}
+
+
+def redact(url: str, secret_params: Collection[str]) -> str:
+    """Remove secret query parameters from a URL."""
+    if not secret_params:
+        return url
+    parts = urlsplit(url)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    kept = [(k, v) for k, v in query if k not in secret_params]
+    if len(kept) == len(query):
+        return url
+    return urlunsplit(parts._replace(query=urlencode(kept)))

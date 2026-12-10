@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated
 
 from platformdirs import user_cache_path, user_config_path, user_data_path, user_log_path
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
@@ -28,6 +28,10 @@ from deadwax.logs import LogSettings, RunLogSettings
 APP_NAME = "deadwax"
 CONFIG_FILE_VARIABLE = "DEADWAX_CONFIG_FILE"
 
+# The library's defaults for the timeout and concurrency, shown when their variables are unset.
+_ADAPTER_TIMEOUT: float = LookupConfig.model_fields["adapter_timeout"].default
+_CONCURRENCY: int = LookupConfig.model_fields["concurrency"].default
+
 # The library's default source set, shown and used when DEADWAX_DEFAULT_SOURCES is unset.
 _DEFAULT_SOURCES: tuple[str, ...] = LookupConfig.model_fields["default_sources"].default
 
@@ -36,12 +40,6 @@ _PROFILE_FIELDS = {"patchright_profile_dir": "patchright", "nodriver_profile_dir
 
 # TOML file that load_settings() adds below the environment and .env for one load.
 _toml_file: ContextVar[Path | None] = ContextVar("deadwax_toml_file", default=None)
-
-
-def _split_names(value: object) -> object:
-    if isinstance(value, str):
-        return tuple(name.strip() for name in value.split(",") if name.strip())
-    return value
 
 
 class Settings(BaseSettings):
@@ -62,20 +60,32 @@ class Settings(BaseSettings):
         description="TOML file with settings; read from the process environment or --config "
         "only. Default: config.toml in the user configuration directory",
     )
-    adapter_timeout: float = Field(default=30.0, gt=0, description="Seconds per source lookup")
+    adapter_timeout: float = Field(
+        default=_ADAPTER_TIMEOUT, gt=0, description="Seconds per source lookup"
+    )
 
     # NoDecode: the environment gives a comma-separated string, not JSON.
-    default_sources: Annotated[tuple[str, ...], NoDecode, BeforeValidator(_split_names)] = Field(
+    default_sources: Annotated[tuple[str, ...], NoDecode] = Field(
         default=_DEFAULT_SOURCES,
         description="Source and group names a lookup runs when --sources is not given",
     )
 
-    concurrency: int = Field(default=8, ge=1, description="Sources queried at once in a lookup")
+    concurrency: int = Field(
+        default=_CONCURRENCY, ge=1, description="Sources queried at once in a lookup"
+    )
     log: LogSettings = Field(default_factory=LogSettings)
     runs: RunLogSettings = Field(default_factory=RunLogSettings)
     http: HttpSettings = Field(default_factory=HttpSettings)
     cache: CacheSettings = Field(default_factory=CacheSettings)
     sources: PerSourceSettings = Field(default_factory=PerSourceSettings)
+
+    @field_validator("default_sources", mode="before")
+    @classmethod
+    def _split_sources(cls, value: object) -> object:
+        """Split a comma-separated list as the library does, so it is read in one place."""
+        if isinstance(value, str):
+            return LookupConfig.model_validate({"default_sources": value}).default_sources
+        return value
 
     @classmethod
     def settings_customise_sources(

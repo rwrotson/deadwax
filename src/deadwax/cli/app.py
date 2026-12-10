@@ -25,7 +25,8 @@ from deadwax import (
     lookup,
     parse_query,
 )
-from deadwax.cli.render import OutputFormat, print_dossier, print_run, print_runs, print_sources
+from deadwax.cli.render import OutputFormat, print_dossier, print_sources
+from deadwax.cli.render_runs import print_run, print_runs
 from deadwax.cli.settings import Settings, load_settings
 from deadwax.logs import (
     RunJournal,

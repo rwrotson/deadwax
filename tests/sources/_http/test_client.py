@@ -49,6 +49,7 @@ from deadwax.sources._http import (
     solve,
 )
 from deadwax.sources._http import client as client_module
+from deadwax.sources._http import ladder as ladder_module
 
 NOW = datetime(2026, 11, 12, tzinfo=UTC)
 URL = "https://api.example.org/record"
@@ -352,7 +353,7 @@ async def test_a_hidden_browser_neither_falls_back_nor_pauses_the_timeout(
         pauses.append("paused")
         yield
 
-    monkeypatch.setattr(client_module, "pause_adapter_timeout", pause)
+    monkeypatch.setattr(ladder_module, "pause_adapter_timeout", pause)
     setup = Setup(
         Server([httpx.Response(403, content=CHALLENGE)]),
         headed_fallback=True,
@@ -379,7 +380,7 @@ async def test_a_headless_source_served_headed_neither_falls_back_nor_counts_tim
         pauses.append("paused")
         yield
 
-    monkeypatch.setattr(client_module, "pause_adapter_timeout", pause)
+    monkeypatch.setattr(ladder_module, "pause_adapter_timeout", pause)
     setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]), headed_fallback=True)
     browser = FakeFetcher("browser", [page(200, CHALLENGE)])
     setup.fetchers = {Escalation.BROWSER: browser}

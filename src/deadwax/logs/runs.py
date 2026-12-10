@@ -233,7 +233,14 @@ def _new_run_id(now: datetime) -> str:
     return f"{now:%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
 
 
-def _describe_query(query: Query) -> str:
+def describe_query(query: Query, *, url_first: bool = False) -> str:
+    """Write what a query asks for: 'Artist - Title', a name, or its URL.
+
+    A query may carry both names and a URL. The names win by default; `url_first` lets the
+    URL win, so the text says where the record was read from.
+    """
+    if url_first and query.url is not None:
+        return query.url
     match query:
         case (
             TrackQuery(artist=str(artist), title=str(title))
@@ -425,7 +432,7 @@ class RunJournal:
             RunError(source=error.source, kind=error.kind, reason=error.reason)
             for error in dossier.errors
         ]
-        record.query = _describe_query(dossier.query)
+        record.query = describe_query(dossier.query)
         kind = identity.kind or dossier.query.kind
         record.kind = None if kind is None else str(kind)
         record.found = dossier.found

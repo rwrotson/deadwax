@@ -1,17 +1,12 @@
 from deadwax import (
-    AlbumQuery,
     ArtistIdentity,
-    ArtistQuery,
     Identity,
     LabelIdentity,
-    LabelQuery,
-    Query,
     Rating,
     RecordIdentity,
     Relation,
     SourceAccess,
     Sourced,
-    TrackQuery,
     VersionInfo,
 )
 
@@ -73,23 +68,6 @@ def identity_title(identity: Identity) -> str | None:
         artist = f"{identity.artist.value} — " if identity.artist is not None else ""
         return f"{artist}{identity.title.value}"
     return None if identity.name is None else identity.name.value
-
-
-def query_text(query: Query) -> str:
-    """Write what a query asks for: its URL, 'Artist - Title', or a name."""
-    match query:
-        case (
-            TrackQuery(url=None, artist=str(artist), title=str(title))
-            | AlbumQuery(
-                url=None,
-                artist=str(artist),
-                title=str(title),
-            )
-        ):
-            return f"{artist} - {title}"
-        case ArtistQuery(url=None, name=str(name)) | LabelQuery(url=None, name=str(name)):
-            return name
-    return query.url or ""
 
 
 def name_fields(identity: ArtistIdentity | LabelIdentity) -> list[tuple[str, Sourced[str]]]:
