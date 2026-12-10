@@ -376,3 +376,15 @@ def test_track_hits_carry_the_details_hints_rank_by() -> None:
         key = RecordKey("Burial", "Archangel", EntityKind.TRACK, hints=hints)
         assert pick_hit(key, hits) == hits[1]
     assert pick_hit(RecordKey("Burial", "Archangel", EntityKind.TRACK), hits) == hits[0]
+
+
+@pytest.mark.asyncio
+async def test_a_server_error_does_not_blame_the_client_id() -> None:
+    adapter, _ = make(status=500)
+    query = parse_query("Burial - Archangel", EntityKind.TRACK)
+
+    with pytest.raises(SourceError, match="HTTP 500") as raised:
+        await adapter.lookup(query, LookupContext(query=query))
+    await adapter.aclose()
+
+    assert "stale" not in str(raised.value)

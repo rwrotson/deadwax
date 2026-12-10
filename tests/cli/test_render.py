@@ -453,3 +453,37 @@ def test_pretty_artist_and_label_dossiers() -> None:
         assert row in artist_text
     assert label_text.startswith("Nothing matched the query")
     assert "deadwax  unsupported  no selected source looks up a record of kind label" in label_text
+
+
+def test_run_timeline_names_artist_and_label_runs() -> None:
+    name = {"kind": "artist", "name": "Autechre", "ids": {}}
+    events: list[dict[str, object]] = [
+        {"event": "query.parsed", "query": {"kind": "artist", "name": "Autechre"}},
+        {
+            "event": "pass.start",
+            "pass": "identity",
+            "sources": ["discogs"],
+            "identity": {"kind": "artist", "name": "Autechre", "external_ids": 0},
+            "links": 1,
+        },
+        {
+            "event": "match.compare",
+            "source": "discogs",
+            "reference": name,
+            "candidate": name,
+            "name_score": 0.9,
+            "verdict": "match",
+        },
+        {"event": "merge.judge", "source": "discogs", "verdict": "match", "name_score": 0.9},
+    ]
+    console = Console(record=True, width=300)
+
+    print_run(events, OutputFormat.PRETTY, console, full=True)
+
+    text = console.export_text()
+    assert "query: Autechre (artist)" in text
+    assert "context: Autechre, 1 links" in text
+    assert "compare Autechre → match (name 0.90)" in text
+    assert "merge: match (name 0.90)" in text
+    assert "None" not in text
+    assert "?" not in text

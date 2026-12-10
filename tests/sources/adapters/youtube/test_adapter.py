@@ -168,3 +168,15 @@ def test_missing_key_skips_the_source() -> None:
 
     assert status.state is SourceState.MISSING_CREDENTIAL
     assert status.detail == "needs sources.youtube.api_key"
+
+
+@pytest.mark.asyncio
+async def test_a_server_error_does_not_blame_the_quota_or_key() -> None:
+    adapter, _ = make(status=500)
+    query = parse_query("Radiohead - Paranoid Android", EntityKind.TRACK)
+
+    with pytest.raises(SourceError, match="HTTP 500") as raised:
+        await adapter.lookup(query, LookupContext(query=query))
+    await adapter.aclose()
+
+    assert "quota" not in str(raised.value)

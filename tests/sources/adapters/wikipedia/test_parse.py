@@ -192,6 +192,9 @@ def test_labels_of_unknown_items() -> None:
         ("''B+''<!-- note -->", Rating(text="B+")),
         ("(положительная){{sfn|Житинский|p=288|2015}}", Rating(text="(положительная)")),
         ("<ref name=x/>", None),
+        ("3/0", Rating(text="3/0")),
+        ("{{Rating|1.2.3|5}}", None),
+        ("{{Rating|3|0}}", None),
     ],
 )
 def test_scores(value: str, rating: Rating | None) -> None:

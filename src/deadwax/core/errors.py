@@ -22,12 +22,24 @@ class ConfigurationError(DeadwaxError):
     """A setting, credential or optional dependency required for an operation is missing."""
 
 
-class SourceError(DeadwaxError):
-    """A source could not answer a request."""
+_CLIENT_ERRORS = range(400, 500)
 
-    def __init__(self, message: str, *, url: str | None = None) -> None:
+
+class SourceError(DeadwaxError):
+    """A source could not answer a request.
+
+    `status` is the HTTP status of the refusal, when the source answered with one.
+    """
+
+    def __init__(self, message: str, *, url: str | None = None, status: int | None = None) -> None:
         super().__init__(message)
         self.url = url
+        self.status = status
+
+    @property
+    def refused(self) -> bool:
+        """Whether the source answered with an HTTP client error (4xx)."""
+        return self.status is not None and _CLIENT_ERRORS.start <= self.status < _CLIENT_ERRORS.stop
 
 
 class BlockedError(SourceError):

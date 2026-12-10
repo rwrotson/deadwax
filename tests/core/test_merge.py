@@ -1095,3 +1095,24 @@ def test_artwork_is_ordered_by_kind_scope_and_known_size() -> None:
         "back",
         "artist",
     ]
+
+
+def test_a_zero_rating_scale_does_not_break_the_merge() -> None:
+    query = text_query("Radiohead - OK Computer", EntityKind.ALBUM)
+    candidate = RecordCandidate(kind=EntityKind.ALBUM, artist="Radiohead", title="OK Computer")
+    source = Provenance(source="allmusic", url="https://www.allmusic.com/album/ok-computer")
+    review = Text(
+        kind=TextKind.REVIEW,
+        body="A textured guitar record.",
+        publication="AllMusic",
+        rating=Rating(value=3, scale=0),
+        scope=Scope.RELEASE_GROUP,
+        sources=[source],
+    )
+    score = review.model_copy(update={"body": ""})
+    dossier = merge(
+        query,
+        [Partial(source="allmusic", candidate=candidate, texts=[review, score])],
+        generated_at=datetime(2026, 11, 14, tzinfo=UTC),
+    )
+    assert len(dossier.texts) == 2

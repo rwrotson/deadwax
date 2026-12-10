@@ -119,6 +119,8 @@ class SpotifyAdapter(HttpAdapter):
             except BlockedError, NotFoundError, RateLimitedError:
                 raise
             except SourceError as error:
+                if not error.refused:
+                    raise
                 message = f"Spotify refused the client credentials ({error})"
                 raise SourceError(message, url=error.url) from None
             self._token = models.Token.model_validate_json(response.content).access_token

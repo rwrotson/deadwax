@@ -192,3 +192,18 @@ def test_a_given_transport_is_kept_with_a_bypass_list() -> None:
     transport = httpx.MockTransport(handler)
 
     assert plain._transport("http://proxy.example:8080", ("a",), transport) is transport
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [httpx.TooManyRedirects("loop"), httpx.DecodingError("bad gzip"), httpx.InvalidURL("bad url")],
+)
+async def test_httpx_fetcher_wraps_every_request_error(error: Exception) -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    fetcher = HttpxFetcher(headers={}, timeout=1, max_bytes=3, transport=httpx.MockTransport(fail))
+    with pytest.raises(TransportError, match=type(error).__name__):
+        await fetcher.fetch(Request("GET", "https://x/a"))
+    await fetcher.aclose()

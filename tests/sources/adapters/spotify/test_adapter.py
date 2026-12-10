@@ -527,3 +527,15 @@ async def test_a_failed_album_keeps_the_track() -> None:
     assert isinstance(partial.candidate, RecordCandidate)
     assert partial.candidate.title == "Paranoid Android"
     assert len(partial.errors) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_server_error_does_not_blame_the_credentials() -> None:
+    adapter = make(Server(token_status=500))
+    found = context("Radiohead - Paranoid Android", EntityKind.TRACK)
+
+    with pytest.raises(SourceError, match="HTTP 500") as raised:
+        await adapter.lookup(found.query, found)
+    await adapter.aclose()
+
+    assert "credentials" not in str(raised.value)

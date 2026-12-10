@@ -104,6 +104,13 @@ def test_named_config_file_must_exist(tmp_path: Path) -> None:
         load_settings(tmp_path / "missing.toml")
 
 
+def test_malformed_config_file_is_a_configuration_error(tmp_path: Path) -> None:
+    config = tmp_path / "broken.toml"
+    config.write_text("level = [unclosed\n")
+    with pytest.raises(ConfigurationError, match=r"broken\.toml"):
+        load_settings(config)
+
+
 def test_settings_cover_the_library_configuration(tmp_path: Path) -> None:
     settings = load_settings(
         cache={"path": str(tmp_path / "own.sqlite")},

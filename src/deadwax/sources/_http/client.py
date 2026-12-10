@@ -512,7 +512,7 @@ class HttpClient:
             raise NotFoundError("not found", url=response.url)
         if response.status == _TOO_MANY_REQUESTS:
             raise RateLimitedError("too many requests", url=response.url)
-        raise SourceError(f"HTTP {response.status}", url=response.url)
+        raise SourceError(f"HTTP {response.status}", url=response.url, status=response.status)
 
     def _route_of(self, request: Request) -> str:
         """Name the route of one request: a host on the bypass list skips the proxy."""

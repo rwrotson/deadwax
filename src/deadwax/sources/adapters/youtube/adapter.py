@@ -66,6 +66,8 @@ class YouTubeAdapter(HttpAdapter):
         except BlockedError, NotFoundError, RateLimitedError:
             raise
         except SourceError as error:
+            if not error.refused:
+                raise
             message = f"YouTube refused the search ({error}): a spent daily quota or a bad key"
             raise SourceError(message, url=error.url) from None
 

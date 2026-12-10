@@ -458,6 +458,8 @@ def _items(value: object) -> list[object]:
 
 def _key(value: object) -> str:
     """Describe a record key or candidate of a trace event."""
+    if _field(value, "title") is None and (name := _field(value, "name")) is not None:
+        return str(name)
     artist, title = _field(value, "artist"), _field(value, "title")
     version = _field(value, "version")
     described = f"{artist} - {title}"
@@ -468,6 +470,13 @@ def _key(value: object) -> str:
 
 def _score(value: object) -> str:
     return f"{value:.2f}" if isinstance(value, float | int) else "?"
+
+
+def _scores(event: Mapping[str, object]) -> str:
+    """Name the scores of a comparison: one for a name, two for a record."""
+    if "name_score" in event:
+        return f"name {_score(event['name_score'])}"
+    return f"artist {_score(event.get('artist_score'))}, title {_score(event.get('title_score'))}"
 
 
 def _seconds(milliseconds: object) -> str:
@@ -485,7 +494,7 @@ def _run_start(event: Mapping[str, object]) -> Text:
 
 def _query(event: Mapping[str, object]) -> Text:
     query = event.get("query")
-    target = _field(query, "url") or f"{_field(query, 'artist')} - {_field(query, 'title')}"
+    target = _field(query, "url") or _key(query)
     return Text(f"query: {target} ({_field(query, 'kind') or 'kind unknown'})")
 
 
@@ -503,7 +512,7 @@ def _pass(event: Mapping[str, object]) -> Text:
     sources = ", ".join(str(name) for name in _items(event.get("sources")))
     text = Text(f"\npass {event.get('pass')}: {sources}", style="bold underline")
     identity = event.get("identity")
-    if _field(identity, "title") is not None:
+    if _field(identity, "title") is not None or _field(identity, "name") is not None:
         text.append(f"\n  context: {_key(identity)}, {event.get('links')} links", style="dim")
     return text
 
@@ -537,10 +546,7 @@ def _compare(event: Mapping[str, object]) -> Text:
         f"compare {_key(event.get('candidate'))} ",
         (f"→ {verdict}", style),
         (
-            f" (artist {_score(event.get('artist_score'))}, "
-            f"title {_score(event.get('title_score'))}"
-            + (f"; failed {failed}" if failed else "")
-            + ")",
+            f" ({_scores(event)}" + (f"; failed {failed}" if failed else "") + ")",
             "dim",
         ),
     )
@@ -609,8 +615,7 @@ def _judge(event: Mapping[str, object]) -> Text:
         "merge: ",
         (verdict, style),
         (
-            f" (artist {_score(event.get('artist_score'))}, "
-            f"title {_score(event.get('title_score'))})",
+            f" ({_scores(event)})",
             "dim",
         ),
     )

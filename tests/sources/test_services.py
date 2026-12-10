@@ -380,3 +380,14 @@ def test_wrong_hints(
 
     assert error.value.hint == hint
     assert error.value.reason.startswith(reason)
+
+
+def test_a_malformed_url_is_an_invalid_query() -> None:
+    with pytest.raises(InvalidQueryError, match="not a valid URL"):
+        parse_query("https://[bad")
+
+
+def test_a_malformed_page_url_is_owned_by_no_service() -> None:
+    assert service_of("https://[bad") is None
+    assert recognize("https://[bad") == (None, {})
+    assert link_target("https://[bad", LinkTarget.OTHER) is LinkTarget.OTHER

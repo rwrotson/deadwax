@@ -799,8 +799,8 @@ def _merge_review_scores(texts: Iterable[Text]) -> list[Text]:
                 and known.rating is not None
                 and text.rating.value is not None
                 and known.rating.value is not None
-                and text.rating.scale is not None
-                and known.rating.scale is not None
+                and text.rating.scale
+                and known.rating.scale
                 and abs(
                     text.rating.value / text.rating.scale - known.rating.value / known.rating.scale,
                 )

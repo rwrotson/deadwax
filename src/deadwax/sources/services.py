@@ -34,7 +34,10 @@ class Service:
 
     def owns(self, url: str) -> bool:
         """Whether the URL's host belongs to the service."""
-        host = (urlsplit(url).hostname or "").lower()
+        try:
+            host = (urlsplit(url).hostname or "").lower()
+        except ValueError:  # a malformed URL on a page belongs to no service
+            return False
         return any(host == suffix or host.endswith(f".{suffix}") for suffix in self.hosts)
 
 
@@ -343,13 +346,20 @@ def link_target(url: str, default: LinkTarget) -> LinkTarget:
         return LinkTarget.ALBUM
     if kind is EntityKind.LABEL:
         return LinkTarget.LABEL
-    if kind is EntityKind.ARTIST or re.search(r"/(?:artist|channel|user)/", urlsplit(url).path):
+    if kind is EntityKind.ARTIST:
         return LinkTarget.ARTIST
-    return default
+    try:
+        path = urlsplit(url).path
+    except ValueError:  # a malformed URL on a page keeps the default
+        return default
+    return LinkTarget.ARTIST if re.search(r"/(?:artist|channel|user)/", path) else default
 
 
 def _url_query(url: str, kind: EntityKind | None, isrc: str | None) -> Query:
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError as error:
+        raise InvalidQueryError(f"not a valid URL: {url}") from error
     if parts.scheme not in {"http", "https"} or not parts.netloc:
         raise InvalidQueryError(f"not an HTTP(S) URL: {url}")
     url_kind, ids = recognize(url)

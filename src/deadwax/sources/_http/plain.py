@@ -109,7 +109,7 @@ class HttpxFetcher:
                     content=b"".join(chunks),
                     headers=lower_headers(response.headers),
                 )
-        except httpx.TransportError as error:
+        except (httpx.RequestError, httpx.InvalidURL) as error:
             raise TransportError(f"{type(error).__name__}: {error}") from error
 
     async def aclose(self) -> None:

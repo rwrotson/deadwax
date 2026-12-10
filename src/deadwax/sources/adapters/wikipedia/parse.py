@@ -497,14 +497,23 @@ def score(value: str) -> Rating | None:
     value = _REF.sub("", _COMMENT.sub("", value))
     stars = _RATING.search(value)
     if stars is not None:
-        return Rating(value=float(stars[1]), scale=float(stars[2]))
+        return _numeric(stars[1], stars[2])
     text = clean(value)
     if not text:
         return None
     fraction = _FRACTION.match(text)
     if fraction is not None:
-        return Rating(value=float(fraction[1]), scale=float(fraction[2]))
+        return _numeric(fraction[1], fraction[2]) or Rating(text=text)
     return Rating(text=text)
+
+
+def _numeric(value: str, scale: str) -> Rating | None:
+    """A numeric score, or None when a part is not a number or the scale is zero."""
+    try:
+        number, top = float(value), float(scale)
+    except ValueError:
+        return None
+    return Rating(value=number, scale=top) if top else None
 
 
 def claim_ratings(item: models.Item, labels: Labels, scope: Scope, known: set[str]) -> list[Text]:

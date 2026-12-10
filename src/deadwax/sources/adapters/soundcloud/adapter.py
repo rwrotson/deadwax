@@ -64,6 +64,8 @@ class SoundCloudAdapter(HttpAdapter):
         except BlockedError, NotFoundError, RateLimitedError:
             raise
         except SourceError as error:
+            if not error.refused:
+                raise
             message = (
                 f"SoundCloud refused the request ({error}); is sources.soundcloud.client_id stale?"
             )

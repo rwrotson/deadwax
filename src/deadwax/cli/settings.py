@@ -1,4 +1,5 @@
 import os
+import tomllib
 from collections.abc import Iterator
 from contextvars import ContextVar
 from pathlib import Path
@@ -167,5 +168,7 @@ def load_settings(config_file: Path | None = None, **overrides: object) -> Setti
     token = _toml_file.set(path)
     try:
         return Settings(**overrides)  # type: ignore[arg-type]  # overrides are field values
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigurationError(f"configuration file {path} is not valid TOML: {error}") from error
     finally:
         _toml_file.reset(token)
