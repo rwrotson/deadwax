@@ -2,7 +2,8 @@ import asyncio
 import contextlib
 import logging
 import re
-from collections.abc import Awaitable, Callable, Collection, Mapping
+import shutil
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -15,7 +16,7 @@ from deadwax.core import (
 )
 from deadwax.sources._http import identity, solve
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
-from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, window_args
+from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, stop_process, window_args
 from deadwax.sources._http.messages import (
     BrowserMode,
     Request,
@@ -79,10 +80,22 @@ class _Tab(Protocol):
     def add_handler(self, event: object, callback: Callable[[object], None]) -> None: ...
 
 
+class _Socket(Protocol):
+    close_code: int | None
+
+
+class _Config(Protocol):
+    uses_custom_data_dir: bool
+    user_data_dir: str
+
+
 class _Browser(Protocol):
     _process: asyncio.subprocess.Process | None
+    config: _Config
+    socket: _Socket | None
     targets: list[_Tab]
 
+    async def start(self) -> object: ...
     async def get(self, url: str, *, new_tab: bool) -> _Tab: ...
     async def send(self, command: object) -> object: ...
     async def update_targets(self) -> None: ...
@@ -94,6 +107,23 @@ def _module() -> object:
     import nodriver  # type: ignore[import-untyped]  # noqa: PLC0415 -- optional package lacks py.typed
 
     return nodriver
+
+
+def _errors(module: object) -> tuple[type[Exception], ...]:
+    """Return what Nodriver raises when a command fails or its browser is gone.
+
+    The websocket errors are reached through Nodriver, whose dependency they come from (R6).
+    """
+    websockets = vars(vars(module)["core"])["connection"].websockets
+    protocol_error = vars(module)["ProtocolException"]
+    return OSError, RuntimeError, protocol_error, websockets.exceptions.WebSocketException
+
+
+def _alive(browser: _Browser) -> bool:
+    """Whether the browser's process runs and its connection is open."""
+    process, socket = browser._process, browser.socket
+    exited = process is not None and process.returncode is not None
+    return not exited and socket is not None and socket.close_code is None
 
 
 MISSING_EXTRA = (
@@ -181,6 +211,7 @@ class _TabView:
         self._tab = tab
         self._cdp = vars(vars(module)["cdp"])
         self._protocol_error = cast(type[Exception], vars(module)["ProtocolException"])
+        self._errors = _errors(module)
         self._responses = responses
         self._timeout = timeout
         self._frame: _Frame | None = None
@@ -233,7 +264,7 @@ class _TabView:
             value = await self._tab.evaluate(
                 identity.READ, await_promise=True, return_by_value=True
             )
-        except OSError, RuntimeError, self._protocol_error:
+        except self._errors:
             return None
         return identity.decode(value)
 
@@ -299,7 +330,7 @@ class _TabView:
         """Close the connection to the widget's frame."""
         if self._frame is not None:
             frame, self._frame = self._frame, None
-            with contextlib.suppress(OSError, RuntimeError, self._protocol_error):
+            with contextlib.suppress(*self._errors):
                 await frame.aclose()
 
 
@@ -379,11 +410,12 @@ class NodriverFetcher:
 
     async def _open(self) -> _Browser:
         async with self._opening:
-            if self._browser is not None:
+            if self._browser is not None and _alive(self._browser):
                 return self._browser
 
             # Launching is a cost shared by every source of the lookup, not adapter time.
             async with pause_adapter_timeout():
+                await self.aclose()
                 return await self._launch()
 
     async def _launch(self) -> _Browser:
@@ -398,17 +430,28 @@ class NodriverFetcher:
                 *self._args,
             ]
             try:
-                start = cast(Callable[..., Awaitable[_Browser]], vars(module)["start"])
-                self._browser = await start(**self._start_options(module, args))
+                browser = await self._start(module, args)
                 if self._mode is BrowserMode.HIDDEN:
-                    await self._keep_profile(self._browser, module)
-            except FileNotFoundError as error:
-                raise ConfigurationError(MISSING_BROWSER) from error
-            except (OSError, RuntimeError) as error:
-                raise TransportError(f"browser launch failed: {error}") from error
+                    await self._keep_profile(browser, module)
+            except BaseException:
+                await self.aclose()
+                raise
+            return browser
         return self._browser
 
-    def _start_options(self, module: object, args: list[str]) -> dict[str, object]:
+    async def _start(self, module: object, args: list[str]) -> _Browser:
+        """Start Chrome, held from before its process runs so that a failure can stop it."""
+        try:
+            create = cast(Callable[[object], _Browser], vars(module)["Browser"])
+            self._browser = browser = create(self._config(module, args))
+            await browser.start()
+        except FileNotFoundError as error:
+            raise ConfigurationError(MISSING_BROWSER) from error
+        except Exception as error:  # Browser.start raises a bare Exception
+            raise TransportError(f"browser launch failed: {error}") from error
+        return browser
+
+    def _config(self, module: object, args: list[str]) -> object:
         options: dict[str, object] = {
             "headless": self._mode is BrowserMode.HEADLESS,
             "browser_args": args,
@@ -425,8 +468,8 @@ class NodriverFetcher:
         if not self._sandbox:
             options["sandbox"] = False
         if self._mode is BrowserMode.HIDDEN:
-            return {"config": _hidden_config(module, options)}
-        return options
+            return _hidden_config(module, options)
+        return vars(module)["Config"](**options)
 
     async def fetch(self, request: Request) -> Response:
         """Load a document and return its rendered HTML and final navigation status."""
@@ -435,10 +478,10 @@ class NodriverFetcher:
         if request.method != "GET":
             raise SourceError(f"the Nodriver transport cannot send {request.method} requests")
         browser = await self._open()
-        protocol_error = cast(type[Exception], vars(module)["ProtocolException"])
+        errors = _errors(module)
         try:
             tab = await self._new_tab(browser, module)
-        except protocol_error as error:
+        except errors as error:
             raise TransportError(f"Nodriver could not open a tab: {error}") from error
         responses: list[_NavigationResponse] = []
 
@@ -458,11 +501,12 @@ class NodriverFetcher:
             response = await self._ready_response(tab, view, request.required_marker)
         except _ErrorStatus as error:
             return error.response
-        except (TimeoutError, OSError, RuntimeError, protocol_error) as error:
+        except errors as error:
             raise TransportError(f"{type(error).__name__}: {error}") from error
         finally:
             await view.aclose()
-            await tab.close()
+            with contextlib.suppress(*errors):
+                await tab.close()
         if len(response.content) > self._max_bytes:
             raise ResponseTooLargeError(f"response is larger than {self._max_bytes} bytes")
         return response
@@ -474,13 +518,13 @@ class NodriverFetcher:
         refuses to create hidden targets.
         """
         target = vars(vars(vars(module)["cdp"])["target"])
-        protocol_error = cast(type[Exception], vars(module)["ProtocolException"])
+        errors = _errors(module)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._timeout
         while True:
             try:
                 await browser.send(target["create_target"]("about:blank", hidden=True))
-            except protocol_error as error:
+            except errors as error:
                 if _REFUSED_TARGET not in str(error) or loop.time() >= deadline:
                     raise TransportError(
                         f"Nodriver could not open a hidden tab: {error}"
@@ -504,7 +548,9 @@ class NodriverFetcher:
             vars(cdp["target"])["create_target"]("about:blank", hidden=True),
         )
         await browser.update_targets()
-        tab = next(tab for tab in browser.targets if tab.target.target_id == target_id)
+        tab = next((tab for tab in browser.targets if tab.target.target_id == target_id), None)
+        if tab is None:
+            raise TransportError("Chrome closed its hidden tab")
 
         # Without a window the page measures 0x0 and has no focus; it gets the size the
         # window would have, on the real screen at its real scale.
@@ -537,22 +583,22 @@ class NodriverFetcher:
 
     async def _read_mask(self, browser: _Browser, module: object) -> identity.PageIdentity | None:
         """Read once what this headless browser presents: its profile's identity, or its own."""
-        protocol_error = cast(type[Exception], vars(module)["ProtocolException"])
+        errors = _errors(module)
         navigate = vars(vars(vars(module)["cdp"])["page"])["navigate"]
         kept = identity.load(self._profile_dir) if self._profile_dir is not None else None
+        tab = await browser.get("about:blank", new_tab=True)
         try:
-            tab = await browser.get("about:blank", new_tab=True)
             own: object = await tab.evaluate(identity.USER_AGENT, return_by_value=True)
             if kept is not None and isinstance(own, str) and identity.belongs_to(kept, own):
                 logger.info("headless Nodriver presents the identity its profile kept")
                 return kept
             await tab.send(navigate(identity.OWN_PAGE))
             seen = await self._own_identity(tab)
-        except (OSError, RuntimeError, protocol_error) as error:
+        except errors as error:
             logger.warning("headless Nodriver is not masked: %s", error)
             return None
         finally:
-            with contextlib.suppress(OSError, RuntimeError, protocol_error):
+            with contextlib.suppress(*errors):
                 await tab.close()
         if self._profile_dir is not None:
             identity.discard(self._profile_dir)
@@ -605,9 +651,13 @@ class NodriverFetcher:
         if self._browser is not None:
             browser = self._browser
             process = browser._process
-            await browser.aclose()
+            with contextlib.suppress(*_errors(_module())):
+                await browser.aclose()
             browser.stop()
             if process is not None:
-                await process.wait()
+                await stop_process(process)
             await asyncio.sleep(0)
+            if not browser.config.uses_custom_data_dir:
+                profile = browser.config.user_data_dir
+                await asyncio.to_thread(shutil.rmtree, profile, ignore_errors=True)
             self._browser = None

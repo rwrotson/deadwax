@@ -1,10 +1,12 @@
 import asyncio
 import json
 import logging
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -19,6 +21,7 @@ from deadwax.sources._http import (
     solve,
 )
 from deadwax.sources._http import client as client_module
+from deadwax.sources._http import launch as launch_module
 from deadwax.sources._http import nodriver as nodriver_module
 
 
@@ -33,6 +36,7 @@ class FakeTab:
     navigation_status: int = 200
     callback: Callable[[object], None] | None = None
     closed: bool = False
+    close_error: Exception | None = None
     fronts: int = 0
     ready_states: list[str] = field(default_factory=list)
     target: SimpleNamespace = field(default_factory=lambda: SimpleNamespace(target_id="target-1"))
@@ -105,6 +109,8 @@ class FakeTab:
 
     async def close(self) -> None:
         self.closed = True
+        if self.close_error is not None:
+            raise self.close_error
 
 
 @dataclass
@@ -155,10 +161,28 @@ class FakeProcess:
     """Record whether shutdown waited for the subprocess."""
 
     waited: bool = False
+    returncode: int | None = None
+    ignores_stop: bool = False
+    killed: bool = False
 
     async def wait(self) -> int:
         self.waited = True
+        if self.ignores_stop and not self.killed:
+            await asyncio.sleep(10)
         return 0
+
+    def kill(self) -> None:
+        self.killed = True
+
+
+class FakeConfig:
+    """Nodriver's configuration: the options and the default switches."""
+
+    def __init__(self, **options: object) -> None:
+        self.options = options
+        self._default_browser_args = ["--remote-allow-origins=*", "--no-first-run"]
+        self.uses_custom_data_dir = True
+        self.user_data_dir = ""
 
 
 @dataclass
@@ -169,6 +193,12 @@ class FakeBrowser:
     stopped: bool = False
     closed: bool = False
     _process: FakeProcess = field(default_factory=FakeProcess)
+    socket: SimpleNamespace = field(default_factory=lambda: SimpleNamespace(close_code=None))
+    config: FakeConfig = field(default_factory=FakeConfig)
+    scenario: Scenario | None = None
+    get_error: Exception | None = None
+    keeper_error: Exception | None = None
+    close_error: Exception | None = None
     targets: list[FakeTab] = field(default_factory=list)
     commands: list[object] = field(default_factory=list)
     refuses_targets: bool = False
@@ -178,12 +208,25 @@ class FakeBrowser:
     # The second tab opened, when the test gives one: the browser's own page is read there.
     scratch: FakeTab | None = None
 
+    async def start(self) -> FakeBrowser:
+        """Launch, or fail once the process runs, as Nodriver does."""
+        assert self.scenario is not None
+        await asyncio.sleep(10 if self.scenario.launch_hangs else 0)
+        if self.scenario.launch_error is not None:
+            raise self.scenario.launch_error
+        self.scenario.launched.append(self.config.options)
+        return self
+
     async def get(self, url: str, *, new_tab: bool) -> FakeTab:
         self.opens += 1
+        if self.get_error is not None:
+            raise self.get_error
         return self.scratch if self.opens == 2 and self.scratch is not None else self.tab
 
     async def send(self, command: object) -> str:
         self.commands.append(command)
+        if self.keeper_error is not None:
+            raise self.keeper_error
         if self.refuses_targets or self.refusals:
             self.refusals = max(self.refusals - 1, 0)
             raise FakeProtocolError("Hidden target can be created only when remote debugging ...")
@@ -197,18 +240,16 @@ class FakeBrowser:
 
     async def aclose(self) -> None:
         self.closed = True
+        if self.close_error is not None:
+            raise self.close_error
 
 
 class FakeProtocolError(Exception):
     pass
 
 
-class FakeConfig:
-    """Nodriver's configuration: the options and the default switches."""
-
-    def __init__(self, **options: object) -> None:
-        self.options = options
-        self._default_browser_args = ["--remote-allow-origins=*", "--no-first-run"]
+class FakeWebSocketError(Exception):
+    """The base of the errors a closed websocket raises."""
 
 
 @dataclass
@@ -220,18 +261,24 @@ class Scenario:
     browser: FakeBrowser | None = None
     launch_error: Exception | None = None
     scratch: FakeTab | None = None
+    browsers: list[FakeBrowser] = field(default_factory=list)
+    keeper_error: Exception | None = None
+    launch_hangs: bool = False
+
+    # How the browser answers the hidden targets it refuses, as `FakeBrowser` takes it.
+    refusal: dict[str, Any] = field(default_factory=dict)
 
 
 @pytest.fixture
 def scenario(monkeypatch: pytest.MonkeyPatch) -> Scenario:
     state = Scenario()
 
-    async def start(**kwargs: object) -> FakeBrowser:
-        await asyncio.sleep(0)
-        if state.launch_error is not None:
-            raise state.launch_error
-        state.launched.append(kwargs)
-        state.browser = FakeBrowser(state.tab, scratch=state.scratch)
+    def browser(config: FakeConfig) -> FakeBrowser:
+        options: dict[str, Any] = {"scratch": state.scratch, "keeper_error": state.keeper_error}
+        state.browser = FakeBrowser(
+            state.tab, scenario=state, config=config, **options | state.refusal
+        )
+        state.browsers.append(state.browser)
         return state.browser
 
     def set_user_agent_override(
@@ -286,10 +333,17 @@ def scenario(monkeypatch: pytest.MonkeyPatch) -> Scenario:
         input_=input_,
     )
     module = SimpleNamespace(
-        start=start,
+        Browser=browser,
         cdp=cdp,
         Config=FakeConfig,
         ProtocolException=FakeProtocolError,
+        core=SimpleNamespace(
+            connection=SimpleNamespace(
+                websockets=SimpleNamespace(
+                    exceptions=SimpleNamespace(WebSocketException=FakeWebSocketError),
+                ),
+            ),
+        ),
     )
     monkeypatch.setattr(nodriver_module, "_module", lambda: module)
     return state
@@ -439,9 +493,7 @@ async def test_a_hidden_browser_ignores_the_kept_profile(
     await fetcher.fetch(Request("GET", "https://example.test/page"))
     await fetcher.aclose()
 
-    config = scenario.launched[0]["config"]
-    assert isinstance(config, FakeConfig)
-    assert "user_data_dir" not in config.options
+    assert "user_data_dir" not in scenario.launched[0]
 
 
 @pytest.mark.asyncio
@@ -508,6 +560,8 @@ async def test_concurrent_first_fetches_launch_one_browser(scenario: Scenario) -
     [
         (FileNotFoundError("could not determine browser executable"), ConfigurationError),
         (RuntimeError("profile is already in use"), TransportError),
+        (Exception("Failed to connect to browser"), TransportError),
+        (FakeWebSocketError("rejected"), TransportError),
     ],
 )
 @pytest.mark.asyncio
@@ -606,15 +660,14 @@ async def test_a_hidden_browser_opens_hidden_targets_without_a_window(
         await fetcher.fetch(Request("GET", "https://example.test/page"))
     await fetcher.aclose()
 
-    [launch] = scenario.launched
-    config = launch["config"]
-    assert isinstance(config, FakeConfig)
-    assert config.options == {
-        "headless": False,
-        "browser_args": ["--window-size=1440,900", "--no-startup-window"],
-    }
-    assert config._default_browser_args == ["--no-first-run"]
+    assert scenario.launched == [
+        {
+            "headless": False,
+            "browser_args": ["--window-size=1440,900", "--no-startup-window"],
+        },
+    ]
     assert scenario.browser is not None
+    assert scenario.browser.config._default_browser_args == ["--no-first-run"]
     assert scenario.browser.commands == [("create_target", "about:blank", {"hidden": True})] * 2
     assert scenario.tab.commands[:2] == [
         ("focus", {"enabled": True}),
@@ -709,13 +762,8 @@ async def test_a_hidden_browser_retries_its_first_target_while_chrome_starts(
     scenario: Scenario,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def start(**kwargs: object) -> FakeBrowser:
-        scenario.launched.append(kwargs)
-        scenario.browser = FakeBrowser(scenario.tab, refusals=2)
-        return scenario.browser
-
+    scenario.refusal = {"refusals": 2}
     monkeypatch.setattr(nodriver_module, "_KEEPER_RETRY_SECONDS", 0.0)
-    vars(nodriver_module._module())["start"] = start
     fetcher = NodriverFetcher(timeout=5, max_bytes=1000, mode=BrowserMode.HIDDEN)
 
     await fetcher.fetch(Request("GET", "https://example.test/page"))
@@ -730,11 +778,7 @@ async def test_a_hidden_browser_that_keeps_refusing_targets_fails_to_launch(
     scenario: Scenario,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def start(**kwargs: object) -> FakeBrowser:
-        scenario.browser = FakeBrowser(scenario.tab, refuses_targets=True)
-        return scenario.browser
-
-    vars(nodriver_module._module())["start"] = start
+    scenario.refusal = {"refuses_targets": True}
     fetcher = NodriverFetcher(timeout=0.05, max_bytes=1000, mode=BrowserMode.HIDDEN)
 
     with pytest.raises(TransportError, match="could not open a hidden tab"):
@@ -939,3 +983,229 @@ async def test_a_temporary_profile_keeps_no_identity(scenario: Scenario) -> None
     await fetcher.fetch(PAGE)
 
     assert scenario.tab.identity_reads == 0
+
+
+def test_nodriver_names_the_errors_of_its_websocket() -> None:
+    closed = nodriver_module._errors(nodriver_module._module())[-1]
+
+    assert closed.__name__ == "WebSocketException"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sign", ["process", "connection"])
+async def test_a_dead_browser_is_relaunched_once(
+    scenario: Scenario,
+    tmp_path: Path,
+    sign: str,
+) -> None:
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100)
+    await fetcher.fetch(PAGE)
+    [dead] = scenario.browsers
+    profile = tmp_path / "uc_profile"
+    profile.mkdir()
+    dead.config.uses_custom_data_dir = False
+    dead.config.user_data_dir = str(profile)
+    dead.get_error = FakeWebSocketError("no close frame")
+    dead.close_error = FakeWebSocketError("no close frame")
+    if sign == "process":
+        dead._process.returncode = -9
+    else:
+        dead.socket.close_code = 1006
+
+    await asyncio.gather(fetcher.fetch(PAGE), fetcher.fetch(PAGE))
+
+    assert len(scenario.browsers) == 2
+    assert dead.stopped
+    assert dead._process.waited
+    assert not profile.exists()
+
+
+@pytest.mark.asyncio
+async def test_a_tab_error_keeps_the_browser(scenario: Scenario) -> None:
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100)
+    await fetcher.fetch(PAGE)
+    [browser] = scenario.browsers
+    browser.get_error = FakeProtocolError("refused")
+    with pytest.raises(TransportError, match="could not open a tab"):
+        await fetcher.fetch(PAGE)
+
+    browser.get_error = None
+    await fetcher.fetch(PAGE)
+
+    assert scenario.browsers == [browser]
+    assert not browser.stopped
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error", [FakeWebSocketError("closed"), RuntimeError("no socket"), ConnectionError("closed")]
+)
+async def test_a_tab_that_cannot_be_opened_is_a_transport_error(
+    scenario: Scenario,
+    error: Exception,
+) -> None:
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100)
+    await fetcher.fetch(PAGE)
+    scenario.browsers[0].get_error = error
+
+    with pytest.raises(TransportError, match="could not open a tab"):
+        await fetcher.fetch(PAGE)
+
+
+@pytest.mark.asyncio
+async def test_a_connection_lost_while_loading_is_a_transport_error(scenario: Scenario) -> None:
+    scenario.scratch = BrokenTab(close_error=FakeWebSocketError("closed"))
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100)
+    await fetcher.fetch(PAGE)
+
+    with pytest.raises(TransportError, match="connection lost"):
+        await fetcher.fetch(PAGE)
+
+
+class BrokenTab(FakeTab):
+    """A tab whose browser has died."""
+
+    async def send(self, command: object) -> object:
+        raise FakeWebSocketError("connection lost")
+
+
+@pytest.mark.asyncio
+async def test_a_tab_that_cannot_be_closed_keeps_its_response(scenario: Scenario) -> None:
+    scenario.tab.close_error = FakeWebSocketError("closed")
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100)
+
+    response = await fetcher.fetch(PAGE)
+
+    assert response.status == 200
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_tab_that_vanished_is_a_transport_error(scenario: Scenario) -> None:
+    scenario.tab.target.target_id = "another"
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100, mode=BrowserMode.HIDDEN)
+
+    with pytest.raises(TransportError, match="closed its hidden tab"):
+        await fetcher.fetch(PAGE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [FakeProtocolError("no"), FakeWebSocketError("closed")])
+async def test_a_hidden_browser_without_its_first_target_is_closed(
+    scenario: Scenario,
+    error: Exception,
+) -> None:
+    scenario.keeper_error = error
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100, mode=BrowserMode.HIDDEN)
+
+    with pytest.raises(TransportError):
+        await fetcher.fetch(PAGE)
+    assert scenario.browsers[0].stopped
+
+    scenario.keeper_error = None
+    await fetcher.fetch(PAGE)
+    assert len(scenario.browsers) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_mask_tab_that_cannot_be_opened_is_a_transport_error(scenario: Scenario) -> None:
+    fetcher = client_module._nodriver(MASKED, None)
+    browser = await fetcher._open()  # type: ignore[attr-defined]  # the factory's type is Fetcher
+    tabs = iter([scenario.tab])
+
+    async def second_fails(url: str, *, new_tab: bool) -> FakeTab:
+        if (tab := next(tabs, None)) is None:
+            raise FakeProtocolError("refused")
+        return tab
+
+    browser.get = second_fails
+
+    with pytest.raises(TransportError, match="could not open a tab: refused"):
+        await fetcher.fetch(PAGE)
+
+
+@pytest.mark.asyncio
+async def test_a_browser_that_does_not_exit_is_killed(
+    scenario: Scenario,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(launch_module, "EXIT_SECONDS", 0.01)
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100)
+    await fetcher.fetch(PAGE)
+    process = scenario.browsers[0]._process
+    process.ignores_stop = True
+
+    async with asyncio.timeout(2):
+        await fetcher.aclose()
+
+    assert process.killed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["error", "missing", "cancelled"])
+async def test_a_failed_start_stops_its_process_and_removes_its_profile(
+    scenario: Scenario,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failure: str,
+) -> None:
+    profile = tmp_path / "uc_profile"
+    profile.mkdir()
+
+    class TemporaryConfig(FakeConfig):
+        def __init__(self, **options: object) -> None:
+            super().__init__(**options)
+            self.uses_custom_data_dir = False
+            self.user_data_dir = str(profile)
+
+    monkeypatch.setitem(vars(nodriver_module._module()), "Config", TemporaryConfig)
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100)
+    scenario.launch_hangs = failure == "cancelled"
+    scenario.launch_error = (
+        FileNotFoundError("no Chrome") if failure == "missing" else Exception("Failed to connect")
+    )
+
+    fetch = asyncio.create_task(fetcher.fetch(PAGE))
+    await asyncio.sleep(0.01)
+    if failure == "cancelled":
+        fetch.cancel()
+    [error] = await asyncio.gather(fetch, return_exceptions=True)
+
+    kinds = {"error": TransportError, "missing": ConfigurationError}
+    assert type(error) is kinds.get(failure, asyncio.CancelledError)
+    [browser] = scenario.browsers
+    assert browser.stopped
+    assert browser._process.waited
+    assert not profile.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kept", [True, False])
+async def test_only_nodriver_s_own_profile_is_removed(
+    scenario: Scenario,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kept: bool,
+) -> None:
+    config = pytest.importorskip("nodriver").Config
+    monkeypatch.setitem(
+        vars(nodriver_module._module()),
+        "Config",
+        lambda **options: config(browser_executable_path="/chrome", **options),
+    )
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    given = tmp_path / "nodriver-profile"
+    given.mkdir()
+    (given / "Cookies").touch()
+    fetcher = NodriverFetcher(timeout=5, max_bytes=100, profile_dir=given if kept else None)
+    # Nodriver's own configuration does not keep its options, which the fake start records.
+    monkeypatch.setattr(config, "options", {}, raising=False)
+
+    await fetcher.fetch(PAGE)
+    assert scenario.browser is not None
+    profile = Path(scenario.browser.config.user_data_dir)
+    assert await asyncio.to_thread(profile.is_dir)
+    await fetcher.aclose()
+
+    assert (profile == given) is kept
+    assert await asyncio.to_thread(profile.exists) is kept
+    assert (given / "Cookies").exists()

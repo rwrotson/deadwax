@@ -16,11 +16,13 @@ class Browser:
     mode: BrowserMode
     name: str = "browser"
     closed: bool = False
+    close_seconds: float = 0
 
     async def fetch(self, request: Request) -> Response:
         return Response(url=request.url, status=200, content=b"ok")
 
     async def aclose(self) -> None:
+        await asyncio.sleep(self.close_seconds)
         self.closed = True
 
 
@@ -196,3 +198,59 @@ async def test_aclose_closes_every_browser() -> None:
     await sessions.aclose()
 
     assert all(browser.closed for browser in factory.opened)
+
+
+@pytest.mark.asyncio
+async def test_a_request_cancelled_while_it_waits_to_upgrade_leaves_the_session_usable() -> None:
+    sessions = BrowserSessions()
+    factory = Factory()
+    holder = asyncio.create_task(borrow(sessions, factory, hold=0.02))
+    await asyncio.sleep(0)
+    headed = asyncio.create_task(borrow(sessions, factory, mode=BrowserMode.HEADED))
+    await asyncio.sleep(0.005)
+
+    headed.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await headed
+    shared = await asyncio.wait_for(borrow(sessions, factory), timeout=1)
+
+    assert await holder is shared
+    assert not shared.closed
+
+
+@pytest.mark.asyncio
+async def test_a_request_cancelled_at_any_step_leaves_the_session_usable() -> None:
+    for steps in range(12):
+        sessions = BrowserSessions()
+        factory = Factory()
+        holder = asyncio.create_task(borrow(sessions, factory, hold=0.002))
+        headed = asyncio.create_task(borrow(sessions, factory, mode=BrowserMode.HEADED))
+        for _ in range(steps):
+            await asyncio.sleep(0)
+        for task in (holder, headed):
+            task.cancel()
+        await asyncio.gather(holder, headed, return_exceptions=True)
+
+        async with asyncio.timeout(1):
+            last = await borrow(sessions, factory, mode=BrowserMode.HEADED)
+        await sessions.aclose()
+
+        assert last.mode is BrowserMode.HEADED
+        assert all(browser.closed for browser in factory.opened)
+
+
+@pytest.mark.asyncio
+async def test_a_browser_whose_closing_was_cancelled_is_closed_by_the_next_request() -> None:
+    sessions = BrowserSessions()
+    factory = Factory()
+    old = await borrow(sessions, factory)
+    old.close_seconds = 10
+    headed = asyncio.create_task(borrow(sessions, factory, mode=BrowserMode.HEADED))
+    await asyncio.sleep(0.005)
+    headed.cancel()
+    await asyncio.gather(headed, return_exceptions=True)
+    old.close_seconds = 0
+
+    await borrow(sessions, factory, mode=BrowserMode.HEADED)
+
+    assert old.closed

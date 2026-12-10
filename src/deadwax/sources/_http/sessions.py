@@ -24,16 +24,28 @@ class BrowserLease:
     mode: BrowserMode
 
 
+def _set_event() -> asyncio.Event:
+    event = asyncio.Event()
+    event.set()
+    return event
+
+
 @dataclass(slots=True)
 class _Session:
-    """One browser and the requests currently using it."""
+    """One browser and the requests currently using it.
 
-    condition: asyncio.Condition = field(default_factory=asyncio.Condition)
+    Its state changes without awaiting a lock, so that a request cancelled at any await leaves
+    the session usable.
+    """
+
     fetcher: Fetcher | None = None
     mode: BrowserMode = BrowserMode.HEADLESS
     users: int = 0
-    changing: bool = False
     broken: bool = False
+
+    # Set while no request replaces the browser, and while no request uses it.
+    settled: asyncio.Event = field(default_factory=_set_event)
+    idle: asyncio.Event = field(default_factory=_set_event)
 
     async def acquire(
         self,
@@ -42,39 +54,42 @@ class _Session:
         proxy: str | None,
         mode: BrowserMode,
     ) -> Fetcher:
-        async with self.condition:
-            await self.condition.wait_for(lambda: not self.changing)
-            if self.fetcher is not None and self.mode.rank >= mode.rank:
-                self.users += 1
-                return self.fetcher
-            self.changing = True
-            await self.condition.wait_for(lambda: self.users == 0)
-        try:
-            await self.close()
-            fetcher = factory(settings.model_copy(update=mode.settings()), proxy)
-        except BaseException:
-            async with self.condition:
-                self.changing = False
-                self.condition.notify_all()
-            raise
-        async with self.condition:
-            self.fetcher, self.mode, self.users = fetcher, mode, 1
-            self.changing = False
-            self.condition.notify_all()
+        while not self.settled.is_set():
+            await self.settled.wait()
+        fetcher = self.fetcher
+        if fetcher is None or self.broken or self.mode.rank < mode.rank:
+            self.settled.clear()
+            try:
+                await self.idle.wait()
+                await self.close()
+                fetcher = factory(settings.model_copy(update=mode.settings()), proxy)
+                self.fetcher, self.mode, self.broken = fetcher, mode, False
+            finally:
+                self.settled.set()
+        self.users += 1
+        self.idle.clear()
         return fetcher
 
     async def release(self) -> None:
-        async with self.condition:
-            self.users -= 1
-            if self.users == 0 and self.broken:
-                self.broken = False
+        self.users -= 1
+        if self.users:
+            return
+        self.idle.set()
+
+        # A request that waits to replace the browser closes a broken one itself.
+        if self.broken and self.settled.is_set():
+            self.settled.clear()
+            try:
                 await self.close()
-            self.condition.notify_all()
+                self.broken = False
+            finally:
+                self.settled.set()
 
     async def close(self) -> None:
-        fetcher, self.fetcher = self.fetcher, None
-        if fetcher is not None:
-            await fetcher.aclose()
+        """Close the browser; a cancelled close leaves it for the next one."""
+        if self.fetcher is not None:
+            await self.fetcher.aclose()
+            self.fetcher = None
 
 
 class BrowserSessions:

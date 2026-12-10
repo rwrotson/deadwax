@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 import logging
 import tempfile
-from collections.abc import Collection
+from collections.abc import AsyncIterator, Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit, urlunsplit
@@ -16,7 +16,7 @@ from deadwax.core import (
 )
 from deadwax.sources._http import identity, solve
 from deadwax.sources._http.challenge import SOLVABLE_CHALLENGES, SOLVE_PROMPT, detect_challenge
-from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, window_args
+from deadwax.sources._http.launch import HIDDEN_SWITCH, proxy_args, stop_process, window_args
 from deadwax.sources._http.messages import (
     BrowserMode,
     Request,
@@ -82,9 +82,6 @@ HIDDEN_WINDOW = {
 # A page of a hidden browser: a background tab of its minimized window.
 HIDDEN_TAB = {"url": "about:blank", "background": True}
 
-# Seconds a browser that deadwax started gets to exit after Browser.close.
-_EXIT_SECONDS = 5.0
-
 logger = logging.getLogger(__name__)
 
 
@@ -118,16 +115,6 @@ def _read_port(port_file: Path) -> int | None:
         return int(port_file.read_text().splitlines()[0])
     except OSError, ValueError, IndexError:
         return None
-
-
-async def _stop(process: asyncio.subprocess.Process) -> None:
-    """Wait for a browser to exit after Browser.close, and kill it when it does not."""
-    try:
-        await asyncio.wait_for(process.wait(), timeout=_EXIT_SECONDS)
-    except TimeoutError:
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-        await process.wait()
 
 
 def _status(navigations: list[PageResponse]) -> int:
@@ -240,6 +227,9 @@ class BrowserFetcher:
         self._context: BrowserContext | None = None
         self._opening = asyncio.Lock()
 
+        # Set when the context closes, which a crash of its browser also causes.
+        self._closed = asyncio.Event()
+
         # A hidden browser is a Chrome process of deadwax's own that Patchright attaches to.
         self._process: asyncio.subprocess.Process | None = None
         self._browser: Browser | None = None
@@ -257,11 +247,13 @@ class BrowserFetcher:
 
     async def _open(self) -> BrowserContext:
         async with self._opening:
-            if self._context is not None:
+            if self._context is not None and not self._closed.is_set():
                 return self._context
 
             # Launching is a cost shared by every source of the lookup, not adapter time.
             async with pause_adapter_timeout():
+                if self._context is not None:
+                    await self.aclose()
                 return await self._launch()
 
     async def _launch(self) -> BrowserContext:
@@ -270,17 +262,22 @@ class BrowserFetcher:
         if self._context is None:
             profile_dir = self._profile_dir
             if profile_dir is None:
-                temporary_profile = tempfile.TemporaryDirectory(prefix="deadwax-patchright-")
+                temporary_profile = tempfile.TemporaryDirectory(
+                    prefix="deadwax-patchright-",
+                    ignore_cleanup_errors=True,
+                )
                 self._profile = temporary_profile
                 profile_dir = Path(temporary_profile.name)
             self._mask, self._stored = None, False
-            self._playwright = await async_playwright().start()
             try:
+                self._playwright = await async_playwright().start()
                 if self._mode is BrowserMode.HIDDEN:
                     self._context = await self._launch_hidden(self._playwright, profile_dir)
                 else:
                     self._context = await self._launch_persistent(self._playwright, profile_dir)
-            except Error as error:
+                self._closed = closed = asyncio.Event()
+                self._context.on("close", lambda _: closed.set())
+            except (Error, OSError) as error:
                 await self.aclose()
                 if any(marker in str(error) for marker in _MISSING_EXECUTABLE):
                     raise ConfigurationError(MISSING_BROWSER) from error
@@ -358,6 +355,21 @@ class BrowserFetcher:
             if loop.time() >= deadline:
                 raise TransportError("browser launch failed: Chrome opened no debugging port")
             await asyncio.sleep(_POLL_SECONDS)
+
+    @contextlib.asynccontextmanager
+    async def _page(self, context: BrowserContext) -> AsyncIterator[Page]:
+        """Open a page for one request; Patchright's errors become transport errors."""
+        from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
+
+        try:
+            page = await self._new_page(context)
+            try:
+                yield page
+            finally:
+                with contextlib.suppress(Error):
+                    await page.close()
+        except Error as error:
+            raise TransportError(f"{type(error).__name__}: {error}") from error
 
     async def _new_page(self, context: BrowserContext) -> Page:
         """Open a page; a hidden browser opens a background tab of its minimized window."""
@@ -439,32 +451,24 @@ class BrowserFetcher:
         return await self._get(request)
 
     async def _post(self, request: Request) -> Response:
-        from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
-
         context = await self._open()
-        page = await self._new_page(context)
-        try:
+        async with self._page(context) as page:
             await self._prepare(context, page)
             return await self._post_from_page(page, request)
-        except Error as error:
-            raise TransportError(f"{type(error).__name__}: {error}") from error
-        finally:
-            await page.close()
 
     async def _get(self, request: Request) -> Response:
         """Load the page, wait for a challenge to clear, and return rendered HTML."""
         from patchright.async_api import Error  # noqa: PLC0415 -- optional extra (R7)
 
         context = await self._open()
-        page = await self._new_page(context)
-        navigations: list[PageResponse] = []
+        async with self._page(context) as page:
+            navigations: list[PageResponse] = []
 
-        def record(response: PageResponse) -> None:
-            if response.request.is_navigation_request() and response.frame == page.main_frame:
-                navigations.append(response)
+            def record(response: PageResponse) -> None:
+                if response.request.is_navigation_request() and response.frame == page.main_frame:
+                    navigations.append(response)
 
-        page.on("response", record)
-        try:
+            page.on("response", record)
             await self._prepare(context, page)
             try:
                 await page.goto(request.full_url, wait_until="commit", timeout=self._timeout_ms)
@@ -485,10 +489,6 @@ class BrowserFetcher:
             final = navigations[-1] if navigations else None
             headers = await final.all_headers() if final is not None else {}
             url = page.url
-        except Error as error:
-            raise TransportError(f"{type(error).__name__}: {error}") from error
-        finally:
-            await page.close()
         if len(content) > self._max_bytes:
             raise ResponseTooLargeError(f"response is larger than {self._max_bytes} bytes")
         if final is None:
@@ -566,7 +566,7 @@ class BrowserFetcher:
                 with contextlib.suppress(Error):
                     await self._playwright.stop()
             if self._process is not None:
-                await _stop(self._process)
+                await stop_process(self._process)
             if self._profile is not None:
                 self._profile.cleanup()
                 self._profile = None

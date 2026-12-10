@@ -27,6 +27,7 @@ from deadwax.sources._http import (
 )
 from deadwax.sources._http import browser as browser_module
 from deadwax.sources._http import client as client_module
+from deadwax.sources._http import launch as launch_module
 
 
 class FakeError(Exception):
@@ -45,6 +46,10 @@ class Scenario:
     close_fails: bool = False
     goto_fails: bool = False
     goto_error: str | None = None
+    new_page_fails: bool = False
+    page_close_fails: bool = False
+    start_fails: bool = False
+    contexts: list[FakeContext] = field(default_factory=list)
     ready_states: list[str] = field(default_factory=list)
     never_idle: bool = False
     launches: list[dict[str, object]] = field(default_factory=list)
@@ -196,6 +201,8 @@ class FakePage:
 
     async def close(self) -> None:
         self.closed = True
+        if self.scenario.page_close_fails:
+            raise FakeError("Target page, context or browser has been closed")
 
 
 class FakeProcess:
@@ -231,8 +238,24 @@ class FakePageEvent:
 @dataclass
 class FakeContext:
     scenario: Scenario
+    on_close: Callable[[object], None] | None = None
+    crashed: bool = False
+
+    def __post_init__(self) -> None:
+        self.scenario.contexts.append(self)
+
+    def on(self, event: str, handler: Callable[[object], None]) -> None:
+        assert event == "close"
+        self.on_close = handler
+
+    def crash(self) -> None:
+        self.crashed = True
+        if self.on_close is not None:
+            self.on_close(self)
 
     async def new_page(self) -> FakePage:
+        if self.crashed or self.scenario.new_page_fails:
+            raise FakeError("Target page, context or browser has been closed")
         page = FakePage(self.scenario)
         self.scenario.pages.append(page)
         return page
@@ -316,13 +339,22 @@ def scenario(monkeypatch: pytest.MonkeyPatch) -> Iterator[Scenario]:
     state = Scenario()
     profiles: list[tempfile.TemporaryDirectory[str]] = []
 
-    def tracked_directory(prefix: str) -> tempfile.TemporaryDirectory[str]:
-        directory = tempfile.TemporaryDirectory(prefix=prefix)
+    def tracked_directory(
+        *,
+        prefix: str,
+        ignore_cleanup_errors: bool,
+    ) -> tempfile.TemporaryDirectory[str]:
+        directory = tempfile.TemporaryDirectory(
+            prefix=prefix,
+            ignore_cleanup_errors=ignore_cleanup_errors,
+        )
         profiles.append(directory)
         return directory
 
     class Manager:
         async def start(self) -> FakePlaywright:
+            if state.start_fails:
+                raise OSError("no driver")
             return FakePlaywright(state)
 
     async def start_process(executable: str, *args: str, **options: object) -> FakeProcess:
@@ -888,7 +920,7 @@ async def test_a_hidden_browser_that_does_not_exit_is_killed(
     scenario: Scenario,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(browser_module, "_EXIT_SECONDS", 0.01)
+    monkeypatch.setattr(launch_module, "EXIT_SECONDS", 0.01)
     scenario.process_ignores_close = True
     fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=HIDDEN)
 
@@ -1181,3 +1213,76 @@ async def test_a_temporary_profile_keeps_no_identity(
     await fetcher.fetch(PAGE)
 
     assert scenario.reads == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", [BrowserMode.HEADLESS, HIDDEN])
+async def test_a_crashed_browser_is_relaunched_once(
+    scenario: Scenario,
+    mode: BrowserMode,
+) -> None:
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=mode)
+    await fetcher.fetch(PAGE)
+    assert fetcher._profile is not None
+    profile = Path(fetcher._profile.name)
+
+    scenario.contexts[-1].crash()
+    responses = await asyncio.gather(fetcher.fetch(PAGE), fetcher.fetch(PAGE))
+
+    assert [response.status for response in responses] == [200, 200]
+    assert len(scenario.launches) + len(scenario.processes) == 2
+    assert not await asyncio.to_thread(profile.exists)
+    assert "playwright" in scenario.closed
+    await fetcher.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_page_error_keeps_the_browser(scenario: Scenario) -> None:
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100)
+    scenario.goto_fails = True
+    with pytest.raises(TransportError):
+        await fetcher.fetch(PAGE)
+
+    scenario.goto_fails = False
+    await fetcher.fetch(PAGE)
+
+    assert len(scenario.launches) == 1
+    assert scenario.closed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_a_page_that_cannot_be_opened_is_a_transport_error(
+    scenario: Scenario,
+    method: str,
+) -> None:
+    scenario.new_page_fails = True
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100)
+
+    with pytest.raises(TransportError, match="has been closed"):
+        await fetcher.fetch(Request(method, PAGE.url))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_a_page_that_cannot_be_closed_keeps_its_response(
+    scenario: Scenario,
+    method: str,
+) -> None:
+    scenario.page_close_fails = True
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100)
+
+    response = await fetcher.fetch(Request(method, PAGE.url))
+
+    assert response.status == 200
+
+
+@pytest.mark.asyncio
+async def test_a_driver_that_does_not_start_is_a_transport_error(scenario: Scenario) -> None:
+    scenario.start_fails = True
+    fetcher = BrowserFetcher(timeout=5, max_bytes=100)
+
+    with pytest.raises(TransportError, match="browser launch failed: no driver"):
+        await fetcher.fetch(PAGE)
+
+    assert fetcher._profile is None

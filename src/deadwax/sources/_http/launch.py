@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import ipaddress
 from collections.abc import Collection
 from urllib.parse import urlsplit, urlunsplit
@@ -7,6 +9,19 @@ from deadwax.sources.config import DIRECT
 
 # Chrome starts without a window, so it does not take the focus.
 HIDDEN_SWITCH = "--no-startup-window"
+
+# Seconds a browser that was asked to exit gets before it is killed.
+EXIT_SECONDS = 5.0
+
+
+async def stop_process(process: asyncio.subprocess.Process) -> None:
+    """Wait for a browser that was asked to exit, and kill it when it does not."""
+    try:
+        await asyncio.wait_for(process.wait(), timeout=EXIT_SECONDS)
+    except TimeoutError:
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+        await process.wait()
 
 
 def _loopback(host: str) -> bool:
