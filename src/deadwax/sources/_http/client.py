@@ -231,6 +231,17 @@ class ClientSpec:
     refusal_markers: tuple[tuple[str, str], ...] = ()
 
 
+class _OpenBlockError(BlockedError):
+    """A block that not every transport of the ladder met, so it is never cached."""
+
+
+def _failure_type(challenged: bool, incomplete: bool) -> type[SourceError]:
+    """Pick the error that ends a ladder: only a block every transport met is cached."""
+    if not challenged:
+        return SourceError
+    return _OpenBlockError if incomplete else BlockedError
+
+
 class HttpClient:
     """Rate-limited, retrying, caching HTTP client of one adapter.
 
@@ -465,7 +476,11 @@ class HttpClient:
             with challenge_budget(challenge_seconds(self._settings)):
                 response = await self._fetch(request, exchange)
         except BlockedError as error:
-            if cache is not None and error.url is not None:
+            if (
+                cache is not None
+                and error.url is not None
+                and not isinstance(error, _OpenBlockError)
+            ):
                 marker = Response(
                     url=error.url,
                     status=403,
@@ -522,7 +537,7 @@ class HttpClient:
             return f"{step}[{self._mode}]"
         return str(step)
 
-    def _next_step(self, level: int, first: int) -> Escalation | None:
+    def _next_step(self, level: int, first: int, notes: list[str]) -> Escalation | None:
         """Return the transport at `level`, or None when the ladder ends there.
 
         A browser after the request's first transport is not started when less adapter time
@@ -537,7 +552,7 @@ class HttpClient:
         left = adapter_time_left()
         if left is None or left >= self._settings.timeout:
             return step
-        self._unavailable.append(
+        notes.append(
             f"{self._label(step)} skipped: {left:.0f} s left of the adapter timeout",
         )
         trace(logger, TraceEvent.HTTP_STEP_SKIPPED, step=step, left_s=round(left, 1))
@@ -560,15 +575,18 @@ class HttpClient:
         reason = ""
         tried: list[str] = []
         challenge_reason: str | None = None
+        notes: list[str] = []
+        incomplete = False
         level = first = self._level
-        while (step := self._next_step(level, first)) is not None:
+        while (step := self._next_step(level, first, notes)) is not None:
             try:
                 response = await self._attempt(step, request, safe_url, exchange)
             except TransportError as error:
                 error.url = error.url or safe_url
                 if level == len(self._steps) - 1 and challenge_reason is None:
                     raise
-                self._unavailable.append(f"{self._label(step)} failed: {error}")
+                notes.append(f"{self._label(step)} failed: {error}")
+                incomplete = True
                 trace(logger, TraceEvent.HTTP_STEP_FAILED, step=step, reason=str(error))
                 level += 1
                 continue
@@ -594,10 +612,22 @@ class HttpClient:
                 trace(logger, TraceEvent.HTTP_HEADED_FALLBACK, url=safe_url, fetcher=label)
                 continue
             level += 1
-        unavailable = f"; {'; '.join(self._unavailable)}" if self._unavailable else ""
-        failure_type = BlockedError if challenge_reason is not None else SourceError
-        detail = challenge_reason or reason
-        raise failure_type(f"{detail} (tried {', '.join(tried)}{unavailable})", url=safe_url)
+        incomplete |= level < len(self._steps)  # a step was skipped for time
+        kind = _failure_type(challenge_reason is not None, incomplete)
+        raise self._failure(kind, challenge_reason or reason, tried, notes, safe_url)
+
+    def _failure(
+        self,
+        kind: type[SourceError],
+        detail: str,
+        tried: list[str],
+        notes: list[str],
+        url: str,
+    ) -> SourceError:
+        """Build the error that ends a ladder; a block some transport did not meet is not cached."""
+        messages = [*self._unavailable, *notes]
+        unavailable = f"; {'; '.join(messages)}" if messages else ""
+        return kind(f"{detail} (tried {', '.join(tried)}{unavailable})", url=url)
 
     def _problem(
         self,

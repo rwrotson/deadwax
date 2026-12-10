@@ -816,6 +816,71 @@ async def test_blocked_pages_are_cached_for_blocked_ttl(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_block_with_a_step_skipped_for_time_is_not_cached(tmp_path: Path) -> None:
+    setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]))
+    setup.http = {"timeout": 15.0}
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite", clock=setup.time.clock)
+    impersonate = FakeFetcher("impersonate", [page(403, CHALLENGE)])
+    setup.fetchers = {
+        Escalation.IMPERSONATE: impersonate,
+        Escalation.BROWSER: FakeFetcher("browser", [page()]),
+    }
+
+    async with setup.client(Profile.BROWSER) as client:
+        for _ in range(2):
+            async with adapter_deadline(10):
+                with pytest.raises(BlockedError, match=r"browser skipped") as raised:
+                    await client.get(URL)
+            assert "(cached)" not in str(raised.value)
+    setup.cache.close()
+
+    assert len(impersonate.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_block_with_a_later_step_failing_is_not_cached(tmp_path: Path) -> None:
+    setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]), retries=0)
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite", clock=setup.time.clock)
+    impersonate = FakeFetcher("impersonate", [page(403, CHALLENGE)])
+    setup.fetchers = {
+        Escalation.IMPERSONATE: impersonate,
+        Escalation.BROWSER: FakeFetcher("browser", [TransportError("no document")]),
+        Escalation.NODRIVER: FakeFetcher("nodriver", [page(200, CHALLENGE)]),
+    }
+
+    async with setup.client(Profile.BROWSER) as client:
+        for _ in range(2):
+            with pytest.raises(BlockedError, match=r"browser failed") as raised:
+                await client.get(URL)
+            assert "(cached)" not in str(raised.value)
+    setup.cache.close()
+
+    assert len(impersonate.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_failures_of_one_request_do_not_leak_into_the_next() -> None:
+    setup = Setup(Server([httpx.Response(403, content=CHALLENGE)]), retries=0)
+    setup.fetchers = {
+        Escalation.IMPERSONATE: FakeFetcher("impersonate", [page(403, CHALLENGE)]),
+        Escalation.BROWSER: FakeFetcher(
+            "browser",
+            [TransportError("first"), TransportError("second")],
+        ),
+        Escalation.NODRIVER: FakeFetcher("nodriver", [page(200, CHALLENGE)]),
+    }
+
+    async with setup.client(Profile.BROWSER) as client:
+        with pytest.raises(BlockedError, match=r"browser failed: first"):
+            await client.get(URL)
+        with pytest.raises(BlockedError) as second:
+            await client.get(URL)
+
+    assert "second" in str(second.value)
+    assert "first" not in str(second.value)
+
+
+@pytest.mark.asyncio
 async def test_a_block_on_another_route_is_not_reused(tmp_path: Path) -> None:
     setup = Setup(Server([httpx.Response(403, headers={"cf-mitigated": "challenge"})]))
     setup.cache = ResponseCache(tmp_path / "cache.sqlite", clock=setup.time.clock)
