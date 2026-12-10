@@ -171,3 +171,27 @@ async def test_cancellation_propagates(adapter: HttpAdapter) -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
     assert failed == []
+
+
+async def test_aclose_closes_every_client_even_when_one_fails() -> None:
+    adapter = KexpAdapter(LookupConfig(), HttpResources())
+    closed: list[str] = []
+
+    class Stub:
+        def __init__(self, name: str, *, fail: bool) -> None:
+            self.name = name
+            self.fail = fail
+
+        async def aclose(self) -> None:
+            closed.append(self.name)
+            if self.fail:
+                raise RuntimeError(self.name)
+
+    adapter._client = Stub("main", fail=True)  # type: ignore[assignment]  # stands in for a client
+    adapter._extra_clients["other"] = Stub("other", fail=False)  # type: ignore[assignment]  # as above
+
+    with pytest.raises(RuntimeError, match="main"):
+        await adapter.aclose()
+
+    assert sorted(closed) == ["main", "other"]
+    assert adapter._extra_clients == {}

@@ -1,3 +1,5 @@
+import asyncio
+import dataclasses
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Coroutine, Mapping, Sequence
@@ -59,6 +61,7 @@ class HttpAdapter(ABC):
         self.config = config
         self.resources = resources
         self._client: HttpClient | None = None
+        self._extra_clients: dict[str, HttpClient] = {}
 
     @property
     def settings(self) -> SourceSettings:
@@ -131,9 +134,12 @@ class HttpAdapter(ABC):
         """User-Agent replacing the profile's one, if any."""
         return self.settings.user_agent or self.default_user_agent
 
-    def client_spec(self, profile: Profile) -> ClientSpec:
-        """Describe a client of this adapter with the given profile."""
-        headers = dict(self.headers())
+    def client_spec(self, profile: Profile, *, authorized: bool = True) -> ClientSpec:
+        """Describe a client of this adapter with the given profile.
+
+        With `authorized` false the client does not send `headers()`, such as an API token.
+        """
+        headers = dict(self.headers()) if authorized else {}
         if (user_agent := self.user_agent()) is not None:
             headers["user-agent"] = user_agent
         return ClientSpec(
@@ -155,6 +161,30 @@ class HttpAdapter(ABC):
                 self.resources,
             )
         return self._client
+
+    def client_for(
+        self,
+        key: str,
+        profile: Profile,
+        *,
+        authorized: bool = True,
+        cached: bool = True,
+    ) -> HttpClient:
+        """Return the extra client named `key`, created on first use and closed by `aclose()`.
+
+        `authorized` and `cached` false leave out `headers()` and the response cache.
+        """
+        if (client := self._extra_clients.get(key)) is None:
+            resources = (
+                self.resources if cached else dataclasses.replace(self.resources, cache=None)
+            )
+            client = HttpClient(
+                self.client_spec(profile, authorized=authorized),
+                self.client_settings,
+                resources,
+            )
+            self._extra_clients[key] = client
+        return client
 
     @property
     @abstractmethod
@@ -205,7 +235,15 @@ class HttpAdapter(ABC):
         return [adapter_error(self.name, error) for error in failed]
 
     async def aclose(self) -> None:
-        """Close the HTTP client if it was opened."""
+        """Close every HTTP client that was opened, even when closing one fails."""
+        clients = [*self._extra_clients.values()]
         if self._client is not None:
-            await self._client.aclose()
-            self._client = None
+            clients.insert(0, self._client)
+        self._client = None
+        self._extra_clients.clear()
+        results = await asyncio.gather(
+            *(client.aclose() for client in clients), return_exceptions=True
+        )
+        failures = [result for result in results if isinstance(result, BaseException)]
+        if failures:
+            raise failures[0]

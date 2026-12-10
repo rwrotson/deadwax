@@ -24,11 +24,10 @@ from deadwax.core import (
     compare,
 )
 from deadwax.sources._adapter import HttpAdapter
-from deadwax.sources._http import HttpClient, HttpResources, Profile
+from deadwax.sources._http import HttpClient, Profile
 from deadwax.sources._search import name_key, search_key
 from deadwax.sources.adapters.bandcamp import models
 from deadwax.sources.adapters.bandcamp import parse as p
-from deadwax.sources.config import LookupConfig
 from deadwax.sources.services import bandcamp_account, recognize
 
 logger = logging.getLogger(__name__)
@@ -60,27 +59,10 @@ class BandcampAdapter(HttpAdapter):
     profile = Profile.BROWSER
     additional_profiles = (Profile.API,)
 
-    def __init__(self, config: LookupConfig, resources: HttpResources) -> None:
-        super().__init__(config, resources)
-        self._api_client: HttpClient | None = None
-
     @property
     def api_client(self) -> HttpClient:
         """Use plain HTTP for Bandcamp's JSON endpoints."""
-        if self._api_client is None:
-            self._api_client = HttpClient(
-                self.client_spec(Profile.API),
-                self.client_settings,
-                self.resources,
-            )
-        return self._api_client
-
-    async def aclose(self) -> None:
-        """Close the page and JSON clients."""
-        await super().aclose()
-        if self._api_client is not None:
-            await self._api_client.aclose()
-            self._api_client = None
+        return self.client_for("api", Profile.API)
 
     @property
     def lookups(self) -> Lookups:

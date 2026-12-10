@@ -21,10 +21,9 @@ from deadwax.core import (
 )
 from deadwax.sources._adapter import HttpAdapter
 from deadwax.sources._html import parse_html
-from deadwax.sources._http import HttpClient, HttpResources, Profile
+from deadwax.sources._http import HttpClient, Profile
 from deadwax.sources._search import search_key
 from deadwax.sources.adapters.deezer import models, parse
-from deadwax.sources.config import LookupConfig
 
 
 def _upcs(context: LookupContext) -> list[str]:
@@ -53,10 +52,6 @@ class DeezerAdapter(HttpAdapter):
     )
     additional_profiles = (Profile.BROWSER,)
 
-    def __init__(self, config: LookupConfig, resources: HttpResources) -> None:
-        super().__init__(config, resources)
-        self._page_client: HttpClient | None = None
-
     def resolves(self, query: Query) -> bool:
         """Deezer URLs."""
         return IdKind.DEEZER in query.ids
@@ -64,20 +59,7 @@ class DeezerAdapter(HttpAdapter):
     @property
     def page_client(self) -> HttpClient:
         """Read Deezer pages with browser headers when the API cannot answer."""
-        if self._page_client is None:
-            self._page_client = HttpClient(
-                self.client_spec(Profile.BROWSER),
-                self.client_settings,
-                self.resources,
-            )
-        return self._page_client
-
-    async def aclose(self) -> None:
-        """Close the API and page clients."""
-        await super().aclose()
-        if self._page_client is not None:
-            await self._page_client.aclose()
-            self._page_client = None
+        return self.client_for("page", Profile.BROWSER)
 
     @property
     def lookups(self) -> Lookups:

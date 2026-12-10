@@ -1,5 +1,4 @@
 import base64
-import dataclasses
 from collections.abc import Mapping
 
 from deadwax.core import (
@@ -64,7 +63,6 @@ class SpotifyAdapter(HttpAdapter):
     def __init__(self, config: LookupConfig, resources: HttpResources) -> None:
         super().__init__(config, resources)
         self._token: str | None = None
-        self._token_client: HttpClient | None = None
 
     def missing_credential(self) -> str | None:
         """Every Web API call needs an app's client ID and secret."""
@@ -80,21 +78,7 @@ class SpotifyAdapter(HttpAdapter):
     @property
     def token_client(self) -> HttpClient:
         """Client of the token endpoint; it shares the rate limits but not the response cache."""
-        if self._token_client is None:
-            resources = dataclasses.replace(self.resources, cache=None)
-            self._token_client = HttpClient(
-                self.client_spec(self.profile),
-                self.client_settings,
-                resources,
-            )
-        return self._token_client
-
-    async def aclose(self) -> None:
-        """Close both clients."""
-        await super().aclose()
-        if self._token_client is not None:
-            await self._token_client.aclose()
-            self._token_client = None
+        return self.client_for("token", self.profile, cached=False)
 
     async def _authorization(self) -> Mapping[str, str]:
         """Bearer header with a token fetched once per adapter and never stored on disk.
