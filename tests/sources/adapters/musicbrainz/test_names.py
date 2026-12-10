@@ -128,6 +128,8 @@ def respond(routes: Mapping[str, object], seen: list[str]) -> httpx.MockTranspor
         path = request.url.path.removeprefix("/ws/2/")
         seen.append(path)
         body = routes.get(path)
+        if callable(body):
+            body = body(request)
         if body is None:
             return httpx.Response(404, json={"error": "Not Found"})
         return httpx.Response(200, json=body)
@@ -251,6 +253,23 @@ async def test_artist_url_of_another_service_is_looked_up() -> None:
     }
 
     partial = await lookup(query, routes)
+
+    assert partial.candidate is not None
+    assert partial.candidate.ids[IdKind.MUSICBRAINZ_ARTIST] == ARTIST_ID
+
+
+@pytest.mark.asyncio
+async def test_spotify_artist_link_is_asked_in_its_canonical_form() -> None:
+    query = parse_query("https://open.spotify.com/artist/1234abcd?si=abc")
+    canonical = "https://open.spotify.com/artist/1234abcd"
+
+    def url_route(request: httpx.Request) -> object:
+        if request.url.params["resource"] != canonical:
+            return None
+        relation = {"type": "free streaming", "target-type": "artist", "artist": ARTIST}
+        return {"id": MBID.format(12), "resource": canonical, "relations": [relation]}
+
+    partial = await lookup(query, artist_routes() | {"url": url_route})
 
     assert partial.candidate is not None
     assert partial.candidate.ids[IdKind.MUSICBRAINZ_ARTIST] == ARTIST_ID

@@ -111,6 +111,17 @@ class _TrackSources:
     artwork_min_size: int | None
 
 
+def _resource(query: Query) -> str:
+    """Return the URL to ask MusicBrainz for, which matches exactly.
+
+    A Spotify link is reduced to its canonical page, dropping `?si=` and `/intl-xx/`.
+    """
+    spotify_id = query.ids.get(IdKind.SPOTIFY)
+    if spotify_id and query.kind in {EntityKind.TRACK, EntityKind.ALBUM, EntityKind.ARTIST}:
+        return f"https://open.spotify.com/{query.kind}/{spotify_id}"
+    return query.url or ""
+
+
 class MusicBrainzAdapter(HttpAdapter):
     """Identity, credits, tags, relations and links from the MusicBrainz web service."""
 
@@ -234,7 +245,7 @@ class MusicBrainzAdapter(HttpAdapter):
             entity = await self._get(
                 models.UrlEntity,
                 "url",
-                resource=query.url or "",
+                resource=_resource(query),
                 inc=_NAME_URL_INC,
             )
         except NotFoundError:
@@ -322,7 +333,7 @@ class MusicBrainzAdapter(HttpAdapter):
         if release := query.ids.get(IdKind.MUSICBRAINZ_RELEASE):
             return await self._group_of(release)
         if query.url is not None:
-            return await self._by_url(query.url)
+            return await self._by_url(_resource(query))
         return None
 
     async def _find_by_text(self, query: Query, context: LookupContext) -> Target | None:

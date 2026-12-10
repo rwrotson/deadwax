@@ -147,6 +147,25 @@ async def test_other_urls_are_looked_up(relation: dict[str, object]) -> None:
 
 
 @pytest.mark.asyncio
+async def test_spotify_share_link_is_asked_in_its_canonical_form() -> None:
+    query = parse_query("https://open.spotify.com/intl-de/track/4uLU6hMCjMI75M1A2tKUQC?si=abc")
+    canonical = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"
+
+    def url_route(request: httpx.Request) -> object:
+        if request.url.params["resource"] != canonical:
+            return None
+        recording = {"type": "free streaming", "target-type": "recording", "recording": RECORDING}
+        return {"id": MBID.format(6), "resource": canonical, "relations": [recording]}
+
+    routes = {"url": url_route, f"recording/{RECORDING['id']}": RECORDING, **artist_route()}
+
+    partial = await lookup(query, routes)
+
+    assert partial.candidate is not None
+    assert partial.candidate.ids[IdKind.MUSICBRAINZ_RECORDING] == RECORDING["id"]
+
+
+@pytest.mark.asyncio
 async def test_unknown_url_without_earlier_results_is_not_found() -> None:
     query = parse_query("https://brianleeds.bandcamp.com/album/x")
     routes: dict[str, object] = {
