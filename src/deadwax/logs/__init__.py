@@ -17,7 +17,8 @@ except ModuleNotFoundError as error:
     if error.name != "structlog":
         raise
     raise ModuleNotFoundError(
-        "deadwax.logs requires the 'logs' extra; install 'deadwax[logs]'",
+        "deadwax.logs requires the 'logs' extra; run "
+        "pip install 'deadwax[logs] @ git+https://github.com/rwrotson/deadwax'",
         name=error.name,
     ) from error
 

@@ -8,6 +8,13 @@ from urllib.parse import urlencode
 from deadwax.core import SourceError
 from deadwax.sources.config import HttpSettings
 
+REPOSITORY_URL = "https://github.com/rwrotson/deadwax"
+
+
+def install_command(extra: str) -> str:
+    """Return the pip command that installs an extra from the GitHub repository."""
+    return f"pip install 'deadwax[{extra}] @ git+{REPOSITORY_URL}'"
+
 
 class TransportError(SourceError):
     """The request failed before a response arrived."""

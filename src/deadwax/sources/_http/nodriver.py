@@ -22,6 +22,7 @@ from deadwax.sources._http.messages import (
     Response,
     ResponseTooLargeError,
     TransportError,
+    install_command,
     lower_headers,
 )
 
@@ -96,7 +97,7 @@ def _module() -> object:
 
 
 MISSING_EXTRA = (
-    "Nodriver needs the 'nodriver' extra: pip install 'deadwax[nodriver]' and install Chrome"
+    f"Nodriver needs the 'nodriver' extra: {install_command('nodriver')} and install Chrome"
 )
 MISSING_BROWSER = "Chrome for Nodriver is not installed"
 _MIN_HTTP_STATUS = 100

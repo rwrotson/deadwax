@@ -52,6 +52,8 @@ source diagnostics. [Catalog transitions](https://rwrotson.github.io/deadwax/req
 
 ## Installation
 
+deadwax is installed from GitHub, for example `pip install 'deadwax[cli] @ git+https://github.com/rwrotson/deadwax'`. The PyPI package named `deadwax` is an unrelated project; do not install it.
+
 | Install | Adds |
 |---------|------|
 | `deadwax` | The library: Pydantic, httpx, selectolax |
@@ -208,7 +210,7 @@ scripts/probe_access.py      # what pages see of each transport, and which prote
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs format, lint, import contracts and strict mypy; tests on Ubuntu and macOS with a 95% branch coverage gate; tests against the lowest allowed direct dependencies with all extras; a package build with a wheel smoke test, a strict docs build, pip-audit, and trivy. `.github/workflows/release.yml` builds on version tags, publishes to PyPI with Trusted Publishing when the `PUBLISH_TO_PYPI` repository variable is `true`, and deploys the docs to GitHub Pages.
+`.github/workflows/ci.yml` runs format, lint, import contracts and strict mypy; tests on Ubuntu and macOS with a 95% branch coverage gate; tests against the lowest allowed direct dependencies with all extras; a package build with a wheel smoke test, a strict docs build, and `pip-audit` over the dependencies the package installs (`poe audit`). `.github/workflows/release.yml` builds on version tags and deploys the docs to GitHub Pages. `.github/workflows/audit.yml` runs weekly and on demand: `pip-audit` over all dependency groups (`poe audit-all`) and trivy on the repository, so an advisory in a development dependency does not block a release.
 
 ## Author
 

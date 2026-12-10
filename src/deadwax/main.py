@@ -9,6 +9,9 @@ def main() -> None:
     except ModuleNotFoundError as error:
         if error.name not in {"typer", "pydantic_settings", "structlog", "rich", "platformdirs"}:
             raise
-        sys.stderr.write("CLI dependencies are missing. Install 'deadwax[cli]'.\n")
+        sys.stderr.write(
+            "CLI dependencies are missing. Run "
+            "pip install 'deadwax[cli] @ git+https://github.com/rwrotson/deadwax'.\n"
+        )
         raise SystemExit(1) from error
     app()

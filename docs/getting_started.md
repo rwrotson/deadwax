@@ -69,7 +69,7 @@ For many lookups, keep one `Deadwax` client and ask for the facts you need with 
 
 The library never reads the environment and caches nothing unless `LookupConfig.cache.path` is set. A failing source never raises out of `lookup()`; it appears in `dossier.errors`. Library errors derive from `DeadwaxError`.
 
-A base install (`pip install deadwax`) depends on Pydantic, httpx, and selectolax. Optional extras add application features:
+A base install (`pip install 'deadwax @ git+https://github.com/rwrotson/deadwax'`; the PyPI package `deadwax` is an unrelated project) depends on Pydantic, httpx, and selectolax. Optional extras add application features:
 
 | Extra | Adds |
 |-------|------|
@@ -102,7 +102,8 @@ uv run poe test         # pytest (parallel, 95% branch coverage enforced)
 uv run poe test-fast    # pytest without coverage, parallel, random order
 uv run poe test-live    # opt-in live lookups in tests/integration (network, sequential, keys from .env)
 uv run poe docs         # properdocs serve
-uv run poe audit        # pip-audit over locked dependencies
+uv run poe audit        # pip-audit over the dependencies the package installs
+uv run poe audit-all    # pip-audit over all locked dependency groups
 ```
 
 Tests run in parallel and in random order. pytest-randomly prints the seed at the top of the run; reproduce an order-dependent failure with `uv run pytest -p randomly --randomly-seed=<seed>`. `poe test-fast` skips coverage; `poe check` runs the same quality and test steps as the CI `quality` and `test` jobs.

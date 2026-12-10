@@ -9,6 +9,7 @@ from deadwax.sources._http.messages import (
     Response,
     ResponseTooLargeError,
     TransportError,
+    install_command,
     lower_headers,
 )
 from deadwax.sources._http.profiles import CHROME, BrowserIdentity
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
     from curl_cffi.requests import AsyncSession
     from curl_cffi.requests import Response as CurlResponse
 
-MISSING_EXTRA = "TLS impersonation needs the 'stealth' extra: pip install 'deadwax[stealth]'"
+MISSING_EXTRA = f"TLS impersonation needs the 'stealth' extra: {install_command('stealth')}"
 
 
 class ImpersonateFetcher:

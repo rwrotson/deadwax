@@ -23,6 +23,7 @@ from deadwax.sources._http.messages import (
     Response,
     ResponseTooLargeError,
     TransportError,
+    install_command,
 )
 from deadwax.sources.config import DIRECT
 
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from patchright.async_api import Response as PageResponse
 
 MISSING_EXTRA = (
-    "browser fetching needs the 'browser' extra: pip install 'deadwax[browser]', "
+    f"browser fetching needs the 'browser' extra: {install_command('browser')}, "
     "then run 'patchright install chromium'"
 )
 MISSING_BROWSER = "Chromium for Patchright is not installed: run 'patchright install chromium'"
