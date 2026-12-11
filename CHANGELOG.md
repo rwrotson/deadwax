@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.6.0 (2026-12-11)
+
+### Feat
+
+- **sources**: find various-artists compilations on Discogs and Bandcamp
+- **core**: treat VA spellings as one Various Artists credit
+
+### Fix
+
+- **deezer**: request English names with Accept-Language
+
 ## v0.5.0 (2026-12-11)
 
 ### Feat
