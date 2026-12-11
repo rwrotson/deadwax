@@ -1,6 +1,7 @@
 import html
 import json
 from collections.abc import Mapping
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -9,6 +10,7 @@ from deadwax.core import (
     BlockedError,
     Capability,
     EntityKind,
+    ErrorKind,
     IdKind,
     Link,
     LinkTarget,
@@ -17,9 +19,11 @@ from deadwax.core import (
     Provenance,
     Query,
     RecordCandidate,
+    RecordIdentity,
     RelationKind,
     SourceError,
     UnresolvedQuery,
+    merge,
 )
 from deadwax.sources import LookupConfig, parse_query
 from deadwax.sources._http import HttpResources
@@ -99,8 +103,14 @@ def search(*results: dict[str, object]) -> Route:
     return 200, json.dumps({"auto": {"results": list(results)}}).encode()
 
 
-def result(item_type: str, item_id: int, name: str, url: str) -> dict[str, object]:
-    return {"type": item_type, "id": item_id, "name": name, "band_id": 7, "band_name": "Band",
+def result(
+    item_type: str,
+    item_id: int,
+    name: str,
+    url: str,
+    band: str = "Band",
+) -> dict[str, object]:
+    return {"type": item_type, "id": item_id, "name": name, "band_id": 7, "band_name": band,
             "item_url_path": url}  # fmt: skip
 
 
@@ -335,3 +345,110 @@ async def test_label_page_failure_costs_only_the_label_releases() -> None:
 
     assert RelationKind.LABEL_RELEASE not in {r.kind for r in partial.relations}
     assert partial.candidate is not None
+
+
+COMPILATION = "https://label.bandcamp.com/album/always-forever"
+
+
+def compilation_page(artist: str) -> bytes:
+    credited = html.escape(json.dumps({"artist": artist}))[1:-1].encode()
+    return page("album", 9, "Always + Forever").replace(
+        html.escape(json.dumps({"artist": "Band"}))[1:-1].encode(),
+        credited,
+    )
+
+
+def compilation_query(label: str | None = "Label X") -> Query:
+    return parse_query("VA - Always + Forever", EntityKind.ALBUM, hints={"label": label})
+
+
+def compilation_adapter(band: str, seen: list[str] | None = None) -> BandcampAdapter:
+    return adapter(
+        {
+            SEARCH_API: search(result("a", 9, "Always + Forever", COMPILATION, band)),
+            COMPILATION: (200, compilation_page(band)),
+        },
+        seen,
+    )
+
+
+@pytest.mark.asyncio
+async def test_compilation_credited_to_its_hinted_label_survives_the_merge() -> None:
+    query = compilation_query()
+    found = compilation_adapter("label x")
+
+    partial = await found.lookup(query, LookupContext(query=query))
+    dossier = merge(query, [partial], generated_at=datetime(2026, 1, 1, tzinfo=UTC))
+
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert partial.candidate.artist == "Various Artists"
+    assert [label.name for label in partial.candidate.labels] == ["label x"]
+    assert dossier.errors == []
+    assert [tag.name for tag in dossier.tags] == ["drone"]
+
+
+@pytest.mark.asyncio
+async def test_compilation_search_uses_the_title_and_the_label() -> None:
+    bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content)
+        return httpx.Response(200, content=search()[1])
+
+    config = LookupConfig.model_validate(
+        {"sources": {"bandcamp": {"rate": 1000}}, "http": {"retries": 0, "escalation": []}},
+    )
+    found = BandcampAdapter(config, HttpResources(transport=httpx.MockTransport(handler)))
+
+    for label in ("Label X", None):
+        query = compilation_query(label)
+        with pytest.raises(NotFoundError):
+            await found.lookup(query, LookupContext(query=query))
+
+    assert [json.loads(body)["search_text"] for body in bodies] == [
+        "Always + Forever Label X",
+        "Always + Forever",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_compilation_of_another_label_is_not_accepted() -> None:
+    query = compilation_query()
+
+    with pytest.raises(NotFoundError, match="no matching"):
+        await compilation_adapter("Other Label").lookup(query, LookupContext(query=query))
+
+
+@pytest.mark.asyncio
+async def test_compilation_is_not_accepted_by_title_alone() -> None:
+    query = compilation_query(None)
+
+    with pytest.raises(NotFoundError, match="no matching"):
+        await compilation_adapter("Label X").lookup(query, LookupContext(query=query))
+
+
+@pytest.mark.asyncio
+async def test_compilation_credited_to_various_artists_is_accepted() -> None:
+    query = compilation_query(None)
+
+    partial = await compilation_adapter("Various Artists").lookup(
+        query,
+        LookupContext(query=query),
+    )
+
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert partial.candidate.artist == "Various Artists"
+
+
+@pytest.mark.asyncio
+async def test_known_page_of_a_label_credited_compilation_survives_the_merge() -> None:
+    query = compilation_query()
+    found = adapter({COMPILATION: (200, compilation_page("Label X"))})
+
+    partial = await found.lookup(query, context(query, COMPILATION))
+    dossier = merge(query, [partial], generated_at=datetime(2026, 1, 1, tzinfo=UTC))
+
+    assert all(error.kind is not ErrorKind.NO_MATCH for error in dossier.errors)
+    assert isinstance(dossier.identity, RecordIdentity)
+    assert dossier.identity.artist is not None
+    assert dossier.identity.artist.value == "Various Artists"

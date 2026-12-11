@@ -102,6 +102,21 @@ def test_search_key_prefers_the_query_text() -> None:
     assert (key.artist, key.title, key.kind) == ("Radiohead", "Paranoid Android", EntityKind.TRACK)
 
 
+@pytest.mark.parametrize("artist", ["VA", "V/A", "Various", "Various Artists"])
+def test_search_key_names_an_albums_various_artists_as_sources_do(artist: str) -> None:
+    query = parse_query(f"{artist} - Compilation", EntityKind.ALBUM, hints={"label": "Label X"})
+    track = parse_query(f"{artist} - Song", EntityKind.TRACK)
+
+    album_key = search_key(query, LookupContext(query=query))
+    track_key = search_key(track, LookupContext(query=track))
+
+    assert album_key is not None
+    assert album_key.artist == "Various Artists"
+    assert album_key.hints.labels == ("Label X",)
+    assert track_key is not None
+    assert track_key.artist == artist
+
+
 def test_search_key_of_a_url_query_comes_from_earlier_passes() -> None:
     query = parse_query("https://example.org/record")
     remix = VersionInfo(kind=VersionKind.REMIX, detail="Todd Terry remix")

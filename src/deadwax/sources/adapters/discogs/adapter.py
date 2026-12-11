@@ -377,7 +377,7 @@ class DiscogsAdapter(HttpAdapter):
         self, key: RecordKey, context: LookupContext
     ) -> tuple[str | None, str | None] | None:
         """Find a master, or for a track a release containing it; needs the token."""
-        params = {"artist": key.artist, "per_page": PAGE_SIZE}
+        params = {"artist": p.discogs_artist(key.artist), "per_page": PAGE_SIZE}
         if key.kind is EntityKind.TRACK:
             params |= {"track": key.title, "type": "release"}
         else:

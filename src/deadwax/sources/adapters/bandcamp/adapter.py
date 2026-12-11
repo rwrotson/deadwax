@@ -142,7 +142,7 @@ class BandcampAdapter(HttpAdapter):
         record, details = found
         if details is not None:
             record = p.with_details(record, details)
-        record = p.own_facts(record)
+        record = p.own_facts(p.as_compilation(record, key))
         label_releases = []
         if context.wants(Capability.RELATIONS):
             label_releases = await self._label_releases(record)
@@ -202,6 +202,7 @@ class BandcampAdapter(HttpAdapter):
             except SourceError:
                 pass
             else:
+                record = p.as_compilation(record, key)
                 candidate = RecordKey(record.artist, record.title, record.kind)
                 if compare(key, candidate).verdict is Verdict.MATCH:
                     return record, details
@@ -256,7 +257,7 @@ class BandcampAdapter(HttpAdapter):
     async def _search(self, key: RecordKey) -> models.SearchResult | None:
         """Search with the autocomplete endpoint; the HTML search page only when it fails."""
         item_type = "t" if key.kind is EntityKind.TRACK else "a"
-        name = f"{key.artist} {key.title}"
+        name = _search_text(key)
         try:
             results = await self._autocomplete(name, item_type)
         except SourceError:
@@ -304,8 +305,21 @@ def _known_pages(context: LookupContext, kind: EntityKind | None) -> list[str]:
     return sorted(pages, key=lambda url: recognize(url)[0] is not kind)
 
 
+def _search_text(key: RecordKey) -> str:
+    """Words to search for; the autocomplete needs all of them in a result's title or band."""
+    if not p.various_album(key):
+        return f"{key.artist} {key.title}"
+    # No band is called 'Various Artists': the compilation sits under its label's account.
+    return f"{key.title} {key.hints.labels[0]}" if key.hints.labels else key.title
+
+
 def _direct_url(key: RecordKey) -> str | None:
-    artist = "-".join(re.findall(r"[a-z0-9]+", key.artist.lower()))
+    if p.various_album(key):
+        # A label's name is squashed into its subdomain: 'do you have peace?' is doyouhavepeace.
+        label = key.hints.labels[0] if key.hints.labels else ""
+        artist = "".join(re.findall(r"[a-z0-9]+", label.lower()))
+    else:
+        artist = "-".join(re.findall(r"[a-z0-9]+", key.artist.lower()))
     title = "-".join(re.findall(r"[a-z0-9]+", key.title.lower()))
     if not artist or not title:
         return None

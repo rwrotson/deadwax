@@ -42,6 +42,7 @@ from deadwax.core import (
     compare_names,
     country_name,
     hint_rank,
+    is_various,
     normalize_barcode,
     normalize_code,
     normalize_text,
@@ -683,13 +684,18 @@ def _result_hints(item: models.SearchResult) -> Hints:
     )
 
 
+def discogs_artist(artist: str) -> str:
+    """Name the artist as Discogs searches it: 'Various' for a compilation's credit."""
+    return "Various" if is_various(artist) else artist
+
+
 def release_params(reference: RecordKey) -> list[dict[str, str]]:
     """Release searches for the hints of an album, the most specific first.
 
     The codes are searched each on its own, so a typo in one leaves the others to find it.
     """
     hints = reference.hints
-    record = {"artist": reference.artist, "release_title": reference.title}
+    record = {"artist": discogs_artist(reference.artist), "release_title": reference.title}
     searches = [{"barcode": key} for code in hints.barcodes if (key := _digits(code))]
     searches += [record | {"catno": number} for number in hints.catalog_numbers]
     details = {
@@ -718,13 +724,17 @@ def track_release_params(reference: RecordKey) -> dict[str, str] | None:
     """
     hints = reference.hints
     if hints.albums:
-        return {"artist": reference.artist, "release_title": hints.albums[0]}
+        return {"artist": discogs_artist(reference.artist), "release_title": hints.albums[0]}
     stated = {}
     if hints.labels:
         stated["label"] = strip_label_suffix(hints.labels[0])
     if hints.year is not None:
         stated["year"] = str(hints.year)
-    return {"artist": reference.artist, "track": reference.title, **stated} if stated else None
+    return (
+        {"artist": discogs_artist(reference.artist), "track": reference.title, **stated}
+        if stated
+        else None
+    )
 
 
 def _digits(code: str) -> str:

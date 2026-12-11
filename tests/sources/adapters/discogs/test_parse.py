@@ -411,3 +411,11 @@ def test_release_params() -> None:
         record | {"label": "Warp", "year": "2013", "country": "UK", "format": "Vinyl"},
     ]
     assert p.release_params(hinted(release_types=(ReleaseType.EP,), barcodes=("x",))) == []
+
+
+def test_release_params_send_discogs_name_of_various_artists() -> None:
+    key = RecordKey("Various Artists", "Record", EntityKind.ALBUM, hints=Hints(year=2023))
+
+    assert p.release_params(key) == [
+        {"artist": "Various", "release_title": "Record", "year": "2023"}
+    ]

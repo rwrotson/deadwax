@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from urllib.parse import urljoin
 
 from deadwax.core import (
+    VARIOUS_ARTISTS,
     AlbumQuery,
     ArtistIdentity,
     ArtistQuery,
@@ -34,6 +35,7 @@ from deadwax.core import (
     best_hint_rank,
     compare,
     hint_rank,
+    is_various,
     query_hints,
     trace,
 )
@@ -55,7 +57,7 @@ def search_key(query: Query, context: LookupContext) -> RecordKey | None:
     kind = query.kind or context.identity.kind
     if isinstance(query, TrackQuery | AlbumQuery) and query.artist and query.title:
         return RecordKey(
-            artist=query.artist,
+            artist=_artist_to_search(query.artist, kind),
             title=query.title,
             kind=kind,
             hints=query_hints(query),
@@ -68,12 +70,17 @@ def search_key(query: Query, context: LookupContext) -> RecordKey | None:
     ):
         return None
     return RecordKey(
-        artist=identity.artist.value,
+        artist=_artist_to_search(identity.artist.value, kind),
         title=identity.title.value,
         kind=kind,
         version=identity.version,
         hints=query_hints(query),
     )
+
+
+def _artist_to_search(artist: str, kind: EntityKind | None) -> str:
+    """Name an album's various-artists credit the way sources do; a track keeps its artist."""
+    return VARIOUS_ARTISTS if kind is EntityKind.ALBUM and is_various(artist) else artist
 
 
 def name_key(query: Query, context: LookupContext) -> NameKey | None:

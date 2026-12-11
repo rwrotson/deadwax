@@ -893,3 +893,21 @@ async def test_relation_requests_are_skipped_without_the_relations_facet(query: 
     assert "Ambient" in {tag.name for tag in partial.tags}
     assert not partial.errors
     assert {request.url.path for request in seen} == {"/releases/10", "/masters/1"}
+
+
+@pytest.mark.asyncio
+async def test_master_search_sends_discogs_name_of_various_artists() -> None:
+    query = parse_query("VA - Record", EntityKind.ALBUM)
+    sent: list[dict[str, str]] = []
+
+    def search(request: httpx.Request) -> Route:
+        sent.append(dict(request.url.params))
+        return 200, {"results": []}
+
+    adapter = make({}, token="test", search=search)
+
+    with pytest.raises(NotFoundError):
+        await adapter.lookup(query, LookupContext(query=query))
+
+    assert sent[0]["artist"] == "Various"
+    await adapter.aclose()

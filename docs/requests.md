@@ -59,6 +59,8 @@ query = AlbumQuery(
 
 The hints are `barcode`, `catalog_number`, `label`, `year`, `release_type` (`album`, `ep`, `single`, `compilation`), `country` (a name or ISO code), and `format` (such as `Vinyl`).
 
+A compilation's artist may be written `VA`, `V.A.`, `V/A`, `Various`, `Various Artist`, or `Various Artists`; all compare equal. For an album, sources are searched as `Various Artists`, Discogs as `Various`, and Bandcamp, which credits a compilation to its label's account, by title and `label`. Without a `label` hint, Bandcamp accepts only a release credited to various artists.
+
 A `TrackQuery` takes `album` (the title of a release with the track), `label`, `year`, and `duration` in seconds; a difference of up to 3 seconds agrees and one over 10 differs. A known [ISRC](#isrc) is stronger than any of them.
 
 Hints only rank the records that already match the artist and title. They are compared in the order above, so a barcode outweighs all the others; for each, a record that agrees goes before one that does not state it, and that one before a record that differs. A record that contradicts every hint is still found when it is the only match. Without hints, nothing changes.

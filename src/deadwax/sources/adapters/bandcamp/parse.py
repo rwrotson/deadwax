@@ -8,6 +8,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from pydantic import ValidationError
 
 from deadwax.core import (
+    VARIOUS_ARTISTS,
     ArtistCandidate,
     Artwork,
     ArtworkKind,
@@ -41,7 +42,9 @@ from deadwax.core import (
     compare_names,
     fitting_size,
     hint_rank,
+    is_various,
     normalize_artist,
+    normalize_label,
 )
 from deadwax.sources._html import (
     Document,
@@ -553,6 +556,48 @@ def _result_hints(result: models.SearchResult) -> Hints:
     return Hints(albums=(result.album_name,) if result.album_name else ())
 
 
+def various_album(reference: RecordKey) -> bool:
+    """Whether the reference is an album credited to various artists."""
+    return reference.kind is EntityKind.ALBUM and is_various(reference.artist)
+
+
+def hinted_label(reference: RecordKey, name: str | None) -> bool:
+    """Whether a name is one of the labels the reference's hints name."""
+    if not name:
+        return False
+    wanted = normalize_label(name)
+    return any(normalize_label(label) == wanted for label in reference.hints.labels)
+
+
+def _compilation_of(reference: RecordKey, artist: str | None, title: str) -> bool:
+    """Whether a release is the queried compilation, credited to its label's account.
+
+    Bandcamp credits a compilation to various artists or to the label that releases it. The
+    label counts only when the query names it, as a title alone is not enough.
+    """
+    if not (is_various(artist or "") or hinted_label(reference, artist)):
+        return False
+    return matches(reference, VARIOUS_ARTISTS, title, EntityKind.ALBUM)
+
+
+def as_compilation(record: Record, reference: RecordKey | None) -> Record:
+    """Credit a queried compilation to various artists when Bandcamp credits its label.
+
+    The label account's name stays as the label; without it, the merge would reject the
+    release for its artist.
+    """
+    if (
+        reference is None
+        or not various_album(reference)
+        or record.kind is not EntityKind.ALBUM
+        or is_various(record.artist)
+        or not hinted_label(reference, record.artist)
+        or not matches(reference, VARIOUS_ARTISTS, record.title, EntityKind.ALBUM)
+    ):
+        return record
+    return replace(record, artist=VARIOUS_ARTISTS, label=record.label or record.artist)
+
+
 def pick_result(
     reference: RecordKey,
     results: Iterable[models.SearchResult],
@@ -560,12 +605,17 @@ def pick_result(
     """Return the search result of the right type that fits the query's hints best."""
     wanted = "t" if reference.kind is EntityKind.TRACK else "a"
     kind = reference.kind or EntityKind.ALBUM
+    compilation = various_album(reference)
     matching = [
         (hint_rank(reference.hints, _result_hints(result)), result)
         for result in results
         if result.type == wanted
         and result.item_url_path
-        and matches(reference, result.band_name, result.name, kind)
+        and (
+            _compilation_of(reference, result.band_name, result.name)
+            if compilation
+            else matches(reference, result.band_name, result.name, kind)
+        )
     ]
     return max(matching, key=lambda match: match[0], default=((), None))[1]
 
