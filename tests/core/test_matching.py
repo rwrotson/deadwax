@@ -363,3 +363,12 @@ def test_track_query_hints() -> None:
     assert query_hints(query) == Hints(
         albums=("Record",), labels=("Warp",), year=1994, duration=200
     )
+
+
+def test_various_artists_variants_match_each_other_and_not_other_names() -> None:
+    for variant in ("VA", "V.A.", "V/A", "Various", "Various Artist"):
+        assert artist_similarity(variant, "Various Artists") == 1.0
+    assert artist_similarity("Various Production", "Various Artists") < 0.85
+    # A collaborator named Various is not the compilation credit.
+    assert artist_similarity("Various Artists", "Burial & Various") < 0.85
+    assert artist_similarity("Various", "Burial & Various") < 0.85

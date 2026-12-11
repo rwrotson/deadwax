@@ -1,9 +1,11 @@
 import pytest
 
 from deadwax.core import (
+    VARIOUS_ARTISTS,
     country_code,
     country_name,
     fold,
+    is_various,
     normalize_artist,
     normalize_barcode,
     normalize_code,
@@ -182,3 +184,33 @@ def test_countries(country: str, code: str | None, name: str, key: str) -> None:
 )
 def test_year_of(date: str | None, year: int | None) -> None:
     assert year_of(date) == year
+
+
+VARIOUS = [
+    "VA",
+    "va",
+    "V.A.",
+    "V/A",
+    "Various",
+    "Various Artist",
+    "Various Artists",
+    " VARIOUS ARTISTS ",
+]
+
+
+@pytest.mark.parametrize("name", VARIOUS)
+def test_various_names(name: str) -> None:
+    assert is_various(name)
+    assert normalize_artist(name) == normalize_artist(VARIOUS_ARTISTS)
+
+
+@pytest.mark.parametrize(
+    "name", ["Various Production", "Vanessa", "The Various", "VA VA", "Various & X"]
+)
+def test_ordinary_names_are_not_various(name: str) -> None:
+    assert not is_various(name)
+    assert normalize_artist(name) != normalize_artist(VARIOUS_ARTISTS)
+
+
+def test_a_collaborator_named_various_stays_a_collaborator() -> None:
+    assert split_artists("X & Various") == ["x", "various"]

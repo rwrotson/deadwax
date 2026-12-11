@@ -27,6 +27,12 @@ _TRAILING_ELLIPSIS = re.compile(r"\s*(?:\u2026|\.{3})\s*$")
 # Generic words that sources add to or leave out of a label's name.
 _LABEL_SUFFIX = re.compile(r"(?<=\S)\s+(?:records?|recordings?)\W*$", re.IGNORECASE)
 
+# The name sources give a compilation's artist.
+VARIOUS_ARTISTS = "Various Artists"
+
+# Spellings of that name, matched against a whole folded name.
+_VARIOUS = re.compile(r"v\.?\s*[/.]?\s*a\.?|various(?:\s+artists?)?")
+
 _YEAR = re.compile(r"[1-9]\d{3}")
 
 # Countries sources name differently, by ISO code: the usual name, then other spellings.
@@ -165,9 +171,18 @@ def normalize_name(text: str) -> str:
     return normalize_text(text) or " ".join(fold(text).split())
 
 
-def _artist_key(name: str) -> str:
+def is_various(name: str) -> bool:
+    """Whether a name is the credit of a compilation: 'VA', 'V/A', 'Various (Artists)'."""
+    return _VARIOUS.fullmatch(fold(name).strip()) is not None
+
+
+def _name_key(name: str) -> str:
     key = normalize_name(name)
     return key.removeprefix("the ") if key != "the" else key
+
+
+def _artist_key(name: str) -> str:
+    return _name_key(VARIOUS_ARTISTS) if is_various(name) else _name_key(name)
 
 
 def normalize_artist(text: str) -> str:
@@ -178,7 +193,8 @@ def normalize_artist(text: str) -> str:
 def split_artists(credit: str) -> list[str]:
     """Split an artist credit on its separators into the keys of a collaboration's names."""
     parts = _ARTIST_SEPARATOR.split(split_featuring(credit)[0])
-    return [key for part in parts if (key := _artist_key(part))]
+    # A part named 'Various' is a collaborator, not the compilation credit, so it keeps its own key.
+    return [key for part in parts if (key := _name_key(part))]
 
 
 def normalize_barcode(code: str) -> str:

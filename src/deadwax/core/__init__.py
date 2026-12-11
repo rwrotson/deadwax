@@ -101,9 +101,11 @@ from .models import (
     WorkPerformance,
 )
 from .normalize import (
+    VARIOUS_ARTISTS,
     country_code,
     country_name,
     fold,
+    is_various,
     normalize_artist,
     normalize_barcode,
     normalize_copyright,
@@ -152,6 +154,7 @@ __all__ = [
     "LOOKUP_SOURCE",
     "QUERY_SOURCE",
     "TRACE_ATTRIBUTE",
+    "VARIOUS_ARTISTS",
     "Adapter",
     "AdapterError",
     "AlbumLookup",
@@ -265,6 +268,7 @@ __all__ = [
     "fitting_size",
     "fold",
     "hint_rank",
+    "is_various",
     "isrc_code",
     "isrc_ids",
     "merge",
