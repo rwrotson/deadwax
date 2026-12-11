@@ -42,6 +42,7 @@ def page(data: dict[str, object]) -> bytes:
 
 def adapter(routes: dict[str, tuple[int, bytes]], seen: list[str] | None = None) -> DeezerAdapter:
     def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["accept-language"] == "en"
         if seen is not None:
             seen.append(str(request.url))
         status, body = routes.get(str(request.url), (404, b"missing"))
@@ -503,3 +504,7 @@ def test_track_search_prefers_the_hinted_album_and_length() -> None:
     assert picked(Hints()) == 1
     assert picked(Hints(albums=("OK computer",))) == 2
     assert picked(Hints(duration=283)) == 3
+
+
+def test_api_requests_ask_for_english_names() -> None:
+    assert adapter({}).headers() == {"accept-language": "en"}

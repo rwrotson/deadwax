@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from urllib.parse import quote, urljoin, urlsplit
 
 from pydantic import ValidationError
@@ -51,6 +51,10 @@ class DeezerAdapter(HttpAdapter):
         },
     )
     additional_profiles = (Profile.BROWSER,)
+
+    def headers(self) -> Mapping[str, str]:
+        """Ask for English names; the API else localizes them by IP ('Verschiedene Interpreten')."""
+        return {"accept-language": "en"}
 
     def resolves(self, query: Query) -> bool:
         """Deezer URLs."""
