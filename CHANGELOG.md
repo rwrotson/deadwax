@@ -2,6 +2,36 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.5.0 (2026-12-11)
+
+### Feat
+
+- **sources**: keep a source's facts when a secondary request fails and add per-source timeouts
+- **cli**: add options for lookup hints
+- narrow track and artist lookups with optional hints
+- rank album matches by optional release details
+
+### Fix
+
+- report malformed input and source failures instead of crashing or misnaming them
+- **http**: keep browser sessions usable after cancellations and crashes
+- **http**: cache a block only when every transport met a challenge
+- **sources**: search when a known link opens another kind of record
+- **musicbrainz**: look up Spotify share links by their canonical URL
+- **core**: match collaborators in any credit style and symbol-only names
+- install deadwax from GitHub because the PyPI name is taken
+- **logs**: keep credentials out of logs and settings errors
+
+### Refactor
+
+- split the transport ladder and the run rendering into modules
+- **sources**: move page parsing from adapters to their parse modules
+- **sources**: create and close extra HTTP clients in the base adapter
+
+### Perf
+
+- **sources**: skip requests for unwanted facets and share one TLS context
+
 ## v0.4.2 (2026-12-10)
 
 ### Fix
