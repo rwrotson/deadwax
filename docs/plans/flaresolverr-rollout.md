@@ -1,0 +1,327 @@
+# Deadwax and FlareSolverr rollout
+
+## Goal
+
+Publish a versioned `ghcr.io/rwrotson/deadwax` image for `linux/amd64` and
+`linux/arm64`, with Compose installation that works without a GHCR login
+and instructions for updating and rolling back. Keep local Patchright and
+Nodriver available as separate installation options.
+
+Use the Compose stack to test the entire source registry. Record the actual
+transport, page fetch result, fact extraction result and failure reason
+for each scenario in a dated matrix. Measure service startup, browser
+startup and repeated requests independently in a reproducible benchmark.
+Use the measurements to decide whether to optimize browser reuse.
+
+## Working through the plan
+
+1. Read `AGENTS.md`, the architecture and relevant layer guides. Check
+   `git status --short --branch` and recent commits. Work on the first
+   incomplete stage only. Append dated evidence with versions, commands,
+   outcomes and reasons for skips, then stop at the stage boundary and
+   provide the Conventional Commit message.
+2. Keep the initial transport in a separate commit,
+   `feat: add optional FlareSolverr HTML transport`. Its earlier checkpoint
+   included `uv run poe check` (1,901 tests, 97.54% coverage), a strict docs
+   build, installation of the wheel with just the `cli` extra, and
+   verification on controlled pages with FlareSolverr v3.5.2. Live music
+   sources still require verification.
+3. Start with stage 1. Keep the deployment changes separate from the
+   transport. The owner delegated local commits to the implementing agent
+   and retains ownership of release tags. Publish after verifying the
+   image, matrix and benchmark.
+
+## Stage 1. Docker image and Compose
+
+- Add a multi-stage Dockerfile and a `.dockerignore`. Build a wheel from
+  the checkout and install it with the `cli` dependencies locked in
+  `uv.lock` into Python 3.14. Include system certificates. Run the CLI as
+  a non-root user and label the image with the source repository, version
+  and revision.
+- Exclude `.env`, the virtual environment, logs, local state and
+  temporary artifacts from the build context. Create `/state` writable
+  by the runtime user. Store the SQLite cache and run journal under
+  `/state` via `DEADWAX_CACHE__PATH` and `DEADWAX_RUNS__DIR`.
+- Check `deadwax --version`, `deadwax sources --format json`, the
+  effective UID and the absence of `curl_cffi`, Patchright and Nodriver.
+  Compare the CLI and wheel versions with the OCI version label.
+- Add `compose.yaml` with an on-demand Deadwax service that pulls
+  `ghcr.io/rwrotson/deadwax:${DEADWAX_IMAGE_TAG}`. Require the tag and
+  run the CLI with `docker compose run --rm deadwax …`. Add
+  `compose.dev.yaml` to build the same Dockerfile from the checkout.
+- Pin FlareSolverr v3.5.2 by its verified image digest. Give the two
+  services a dedicated Compose network with egress to permitted sources.
+  Keep port 8191 inside the Compose network. Set
+  `DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr` and
+  `DEADWAX_HTTP__FLARESOLVERR_URL=http://flaresolverr:8191/v1`. Mount the
+  operator's TOML read-only in Deadwax only. Keep keys and configuration
+  with the operator.
+  [Compose networks](https://docs.docker.com/reference/compose-file/networks/),
+  [FlareSolverr deployment](https://github.com/FlareSolverr/FlareSolverr/tree/v3.5.2).
+- Check `GET /health` for `status=ok` every five seconds with a
+  90-second start period. Make Deadwax depend on `service_healthy`.
+  Exercise page loading separately through `/v1`. Keep HTML logging
+  disabled.
+  [FlareSolverr routes](https://github.com/FlareSolverr/FlareSolverr/blob/v3.5.2/src/flaresolverr.py),
+  [Compose startup order](https://docs.docker.com/compose/how-tos/startup-order/).
+
+Acceptance requires successful `docker compose config` with the base
+file and dev override. Start the local candidate and use its client to
+check controlled HTML, a redirect, an origin 404 whose status is unknown
+to Deadwax, and a confirmed block. Stop FlareSolverr, verify the failure
+diagnostic, restart it and repeat a successful request. Verify cache and
+journal persistence after the CLI exits. Run `uv run poe check`,
+`uv run --group docs properdocs build --strict` and `git diff --check`.
+
+Commit message is `feat(deploy): add Docker image and Compose for FlareSolverr`.
+
+## Stage 2. Scenario corpus and verification tool
+
+Get the complete registry from `describe_sources()` on each run.
+Include opt-in and unconfigured adapters. An offline check must flag any
+adapter without a scenario or an explicit reason for inapplicability.
+The current registry has 33 adapters.
+[Registry](../../src/deadwax/sources/registry.py#L39).
+
+| Group | Adapters | Verification |
+| --- | --- | --- |
+| API only, 12 | Spotify, MusicBrainz, iTunes, Discogs, Last.fm, Wikipedia, ListenBrainz, SecondHandSongs, KEXP, YouTube, SoundCloud, NTS | Exercise supported scenarios in server mode. Use events to confirm httpx and zero FlareSolverr calls. |
+| API plus browser profile, 4 | Deezer, Bandcamp, Hard Wax, Genius | Exercise both branches and attribute each fact to its transport. Check Hard Wax API search and product HTML separately, and Genius API facts and song HTML separately. |
+| Browser profile, 17 | Odesli, Beatport, Soundohm, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, Album of the Year, Press Reviews, Resident Advisor, WFMU, Rate Your Music, WhoSampled, 1001Tracklists | Run all applicable scenarios in server mode. For permitted public GETs also exercise FlareSolverr as the sole HTML transport. Record the actual reason for POST and other incompatible requests. |
+
+- Add a TOML corpus under `tests/fixtures/` with stable scenario IDs,
+  adapter, entity kind, query form, expected identity and at least one
+  expected fact with provenance. Cover search by name and direct URL
+  for each supported kind where the adapter offers those operations.
+  Start with track and release, then add artist and label according to
+  `kinds`. Record why unavailable operations cannot be exercised.
+- Odesli receives a streaming URL. Press Reviews receives a URL from a
+  previous pass. Check Pitchfork, The Quietus and The Wire separately.
+  Use a direct URL for Norman Records and a permitted record URL for
+  WhoSampled. Separate HTML GET and required POST steps for Phonica,
+  1001Tracklists and WFMU. For Resident Advisor, verify the actual
+  GraphQL POST. For multi-adapter scenarios, verify fact provenance
+  so another source's result cannot satisfy the case. [Source guide](../sources.md).
+- Add `--flaresolverr-url` and JSON output to
+  `scripts/probe_access.py matrix`. Make local browser imports optional
+  for `httpx,flaresolverr`. Add a `lookup-matrix` command using
+  `Deadwax.lookup()` and existing HTTP events for transport attribution.
+  [Existing probe](../../scripts/probe_access.py#L306), [run journal](../runs.md#events).
+- Define `native-http` with plain httpx, `server` with standard server
+  behavior and `remote-html` with FlareSolverr as the sole HTML transport
+  while retaining ordinary API branches. Disable the cache in all
+  three modes. Run local browsers as a separate comparison when needed
+  to distinguish a transport failure from a parser failure.
+- Output JSON for reanalysis and a Markdown summary. Record scenario
+  ID, mode, attempts, responding transport, timings and fact check.
+  Distinguish blocks, incomplete pages, timeouts, service failures,
+  incompatible requests, record mismatches, `not_found`, missing keys,
+  quotas and access-related skips. Use `null` for unknown origin status.
+  Sanitize URLs and metadata and load credentials from ordinary settings.
+
+Acceptance requires corpus coverage for the whole registry and
+`lookup-matrix` working with `deadwax[cli]`. Verify classification,
+fact extraction and transport attribution with mocks and controlled
+pages. Make live runs explicitly opt-in.
+
+Commit message is `test(sources): add FlareSolverr coverage matrix`.
+
+## Stage 3. Full source run
+
+1. Start with Bandcamp for a mixed route, Hard Wax for API search and
+   HTML, Soundohm for HTML search and release fetch, MusicBrainz for
+   API without FlareSolverr, and Phonica for separate GET and POST results.
+2. Run the corpus sequentially in all three modes. Honor source rate
+   limits and timeouts. Stop the series for a source on a 429 or explicit
+   refusal and record the reason. Use only permitted pages and APIs.
+   For restricted sources such as Rate Your Music and Beatport, use a
+   permitted route if available. Otherwise verify local fixtures and
+   record why the live scenario was skipped.
+3. Record fetch, correct fact extraction and actual transport
+   independently. For a FlareSolverr success, require the expected fact
+   with the target source's provenance and a confirmed FlareSolverr
+   request that produced it.
+4. Add a dated result table to the docs with image versions and digests,
+   platform, mode, scenario, result and evidence type. If the run finds
+   a transport or parser defect, track it in a separate stage and repeat
+   affected scenarios after fixing it.
+
+Acceptance requires a result or specific skip reason for all 33 adapters.
+Show search and direct open separately. The table must identify verified
+routes without a local browser, routes that use ordinary APIs or another
+transport, and scenarios where access remains unconfirmed.
+
+Commit message is `docs(sources): record FlareSolverr compatibility results`.
+
+## Stage 4. Latency and repeat-request cost
+
+- On a controlled setup, measure container start to `/health`, then to
+  the first successful `/v1` request. Measure the first browser request
+  after service readiness separately. Record platform, versions, CPU and
+  memory limits.
+- For each source with a successful permitted HTML scenario, repeat one
+  representative case up to three times in server and remote HTML modes.
+  For API-only sources, confirm zero browser cost. Record why repeats
+  were skipped for unavailable, inapplicable or quota-limited cases.
+  Show all timings and the median for short runs.
+- Compare a fresh browser session per request with reusable FlareSolverr
+  sessions using the same local pages. Run two series of 30 requests per
+  mode. Include session creation and destruction in total time. Measure
+  median, p95, errors, Chromium launches, CPU time and peak memory.
+  Run the primary comparison sequentially and separately test
+  concurrency of two on controlled pages. Mark unavailable metrics.
+  [FlareSolverr session commands](https://github.com/FlareSolverr/FlareSolverr/tree/v3.5.2#commands).
+- If reuse improves median total scenario time by at least 20% in both
+  controlled series, holds or improves p95 and error counts, and raises
+  peak memory by at most 25%, plan a separate opt-in implementation
+  stage. Keep a temporary session per request by default. Limit the
+  opt-in implementation to two active sessions per client, isolate by
+  source and origin, serialize access to each session, and test cleanup
+  on client close, cancellation and failure. If the thresholds are
+  missed, retain the current behavior and publish the measurements.
+
+Acceptance requires a measured result showing Chromium startup and
+source latency, repeat-request cost and whether reuse is justified.
+
+Commit message is `perf(sources): benchmark FlareSolverr browser reuse`.
+
+## Stage 5. Public release and maintenance
+
+- Extend the existing release workflow after CI and wheel build.
+  Build with the wheel from the same release and the verified Dockerfile.
+  Build for `linux/amd64` and `linux/arm64` and verify the CLI on both.
+  Publish `ghcr.io/rwrotson/deadwax:vX.Y.Z` for tags that pass existing
+  project version validation. Use manual workflow runs for build
+  verification. Record the published manifest digest, revision and
+  version.
+  [Release workflow](../../.github/workflows/release.yml),
+  [multi-platform builds](https://docs.docker.com/build/ci/github-actions/multi-platform/).
+- Grant `GITHUB_TOKEN` permission `packages: write` only in the
+  publishing job. Preserve SHA-pin conventions for Actions. Confirm
+  that the package is public and linked to the repository with the
+  owner on first release. Verify anonymous pull with a clean Docker
+  configuration before announcing installation.
+  [GitHub package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
+- With the pulled image, run `docker compose pull`, wait for service
+  readiness, run a controlled GET through FlareSolverr, and repeat one
+  previously verified scenario per source where live repetition is
+  permitted. For other sources, include controlled results and the skip
+  reason from the matrix. Match the CLI version and digest to the release.
+- Document install, readiness, journal access, shutdown, upgrade and
+  rollback by changing the Deadwax version and retaining the volume.
+  For a FlareSolverr upgrade, rerun controlled contract tests and an
+  explicit live run before changing the pin. Keep normal CI on local
+  tests and controlled smoke. Run the external matrix and benchmark
+  separately.
+
+Final acceptance requires pulling both images through Compose without a
+GHCR login and running a lookup without local Chromium. Provide
+verifiable results, access limitations and actual routes for every
+adapter. Include `uv run poe check`, strict docs, smoke, benchmark,
+unverified operations and platforms, the FlareSolverr version and the
+Deadwax digest in the final report.
+
+Commit message is `ci(release): publish public Deadwax container images`.
+
+## Evidence
+
+### 2026-12-12. Transport checkpoint
+
+- Starting revision `3ec49b2`, project version `0.6.0`.
+- Preserved the existing transport work in `0f004e8`
+  (`feat: add optional FlareSolverr HTML transport`). Checked the staged
+  diff for whitespace errors before committing.
+- The earlier 1,901-test checkpoint and controlled FlareSolverr v3.5.2
+  checks are historical evidence from the rollout brief. Live music
+  sources are scheduled for stage 3.
+
+### 2026-12-12. Stage 1 verification
+
+- On macOS arm64 with Python 3.14.8 and uv 0.12.24,
+  `UV_CACHE_DIR=.cache/uv uv run poe check` passed formatting, lint,
+  all 16 import contracts, type checking and all 1,901 tests with
+  97.54% coverage.
+- `UV_CACHE_DIR=.cache/uv uv run --group docs properdocs build --strict`
+  passed.
+- `docker buildx imagetools inspect flaresolverr/flaresolverr:v3.5.2`
+  verified OCI index digest
+  `sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767`.
+  The index contains both `linux/amd64` and `linux/arm64` manifests.
+- With Docker Engine 29.4.3 and Compose v5.1.3, the base configuration
+  resolved to `ghcr.io/rwrotson/deadwax:v0.6.0` for the supplied tag.
+  `docker compose config --quiet` passed for the base and override.
+  It rejected the base configuration with `DEADWAX_IMAGE_TAG` unset.
+  The dev configuration resolved to `deadwax:local`.
+- On the native `linux/arm64` Docker Desktop engine, the following
+  commands built from checkout and then printed `deadwax 0.6.0` and
+  valid source JSON with 33 entries, with the default empty TOML mount.
+  The test project used a disposable state volume.
+
+  ```sh
+  export DEADWAX_IMAGE_TAG=local
+  export VERSION="$(uv version --short)" REVISION="$(git rev-parse HEAD)"
+  docker compose --env-file /dev/null -f compose.yaml -f compose.dev.yaml build deadwax
+  docker compose --env-file /dev/null -f compose.yaml -f compose.dev.yaml run --rm --no-deps deadwax --version
+  docker compose --env-file /dev/null -f compose.yaml -f compose.dev.yaml run --rm --no-deps deadwax sources --format json
+  ```
+
+  Omit `--no-deps` for normal runs so Compose checks FlareSolverr
+  readiness. Set
+  `DEADWAX_OPERATOR_CONFIG` to an operator TOML file readable by the
+  container user (UID 10001) to supply settings. Compose mounts the file
+  read-only in Deadwax.
+- `docker image inspect deadwax:local` reported a native arm64 image
+  with OCI source `https://github.com/rwrotson/deadwax`, version `0.6.0`
+  and source revision `0f004e826fb317c0f26ba212709692eca9c8a01f`.
+  A Python probe inside the image reported Python 3.14.11, installed
+  Deadwax wheel version `0.6.0` and effective UID 10001, matching the
+  owner of writable `/state`. The system CA store loaded successfully.
+  `find_spec` returned no modules for `curl_cffi`, `patchright` or
+  `nodriver`.
+- `docker build --platform linux/amd64 --build-arg VERSION=0.6.0
+  --build-arg REVISION=0f004e826fb317c0f26ba212709692eca9c8a01f
+  -t deadwax:rollout-stage-1-amd64 .` built the second architecture.
+  `docker run --rm --platform linux/amd64` ran `--version` and
+  `sources --format json` through Docker Desktop emulation, reporting
+  `deadwax 0.6.0` and 33 sources. The controlled FlareSolverr
+  smoke ran on native arm64.
+- The Compose smoke used the checked-in base and dev files with a
+  temporary override that added a synthetic Boomkat origin on the
+  shared network and disabled that network's egress. The
+  `deadwax:local` image ID was
+  `sha256:48047f0a1d0ce111331e5499d0f3c8627784eb386ffe172dfb36e31743873fa9`.
+  FlareSolverr v3.5.2 used Chromium 152.0.7977.82. The operator TOML
+  was mounted read-only in Deadwax and the FlareSolverr container had
+  no published host port.
+- `docker compose up -d --wait flaresolverr smoke-origin` and an
+  in-network GET to `/health` returned a healthy service with
+  `status=ok`. Separate `docker compose run --rm deadwax <fixture-url>
+  --sources boomkat --format json` calls exercised the actual `/v1`
+  endpoint. HTML (`6e009e`) and redirect (`924543`) yielded the
+  expected album and text with Boomkat provenance. The synthetic
+  origin returned 404 (`f2f4ac`) and Deadwax recorded `status: null`
+  and the parser error for the missing release. The synthetic 403
+  (`074c50`) was classified as a block.
+- After `docker compose stop flaresolverr smoke-origin`, a one-shot
+  lookup with `--no-deps` reported
+  `FlareSolverr request failed (ConnectError)` (`a95821`). Starting
+  both services again with `up -d --wait` restored the same HTML
+  lookup (`7e82f6`).
+- A controlled HTTP 200 primed SQLite with the `httpx` transport
+  (`7ae75a`). A new CLI container with both services stopped hit
+  that cache (`1e8a33`) without a network attempt. The SQLite file was
+  12,288 bytes with a `responses` table. FlareSolverr responses with
+  unknown origin status are intentionally ineligible for that cache.
+  Fresh invocations of `deadwax runs --format json` and
+  `deadwax runs <id> --format json` read the saved run summaries
+  and request events from the named state volume.
+- The smoke harness and log are available locally as
+  `/private/tmp/deadwax-stage1-smoke-v4yo0te8/run-final.sh` and
+  `/private/tmp/deadwax-stage1-smoke-v4yo0te8/final.log`. The harness
+  verified five real `POST /v1` requests and removed only its disposable
+  containers, network and state volume.
+- Live music source tests, the external matrix and the benchmark were
+  deferred to their planned stages. Public GHCR pull and publication
+  are stage 5 work.
+- `git diff --check` and `git diff --cached --check` passed before the
+  deployment commit.
