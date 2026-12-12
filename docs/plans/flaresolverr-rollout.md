@@ -223,6 +223,19 @@ Deadwax digest in the final report.
 
 Commit message is `ci(release): publish public Deadwax container images`.
 
+## Follow-up stage. Matrix diagnostics
+
+- Carry the request-boundary stop into the report so a scenario stopped
+  before network I/O has an explicit skip reason. Honor provider-specific
+  throttling signals such as MusicBrainz's HTTP 503 and stop the whole
+  permitted series at the first refusal.
+- Investigate the Wikidata artist search parse failure and why the
+  matrix could not attribute extracted Wikipedia and Wikidata facts
+  to the expected API exchanges. Distinguish an unavailable seed from
+  a definitive record miss.
+- Recheck the affected cases against fixtures, then repeat allowed routes
+  before treating those cases as verified for release.
+
 ## Evidence
 
 ### 2026-12-12. Transport checkpoint
@@ -371,3 +384,44 @@ Commit message is `ci(release): publish public Deadwax container images`.
   build --strict` and `git diff --check` passed.
 - The live music-source matrix is stage 3. No public music sources,
   benchmark or release workflow ran during this stage.
+
+### 2026-12-12 to 2026-12-13. Stage 3 verification
+
+- Starting revision `2bbbd99`, Deadwax 0.6.0. The dated
+  [compatibility results](../flaresolverr-compatibility.md) cover all
+  33 adapters and give search and direct counts, evidence type,
+  observed transports and specific live skip reasons. The cached
+  `linux/arm64` CLI-only wheel image had unchanged build inputs. The
+  report records both image digests and the pinned arm64 manifest.
+- `UV_CACHE_DIR=.cache/uv uv run --offline --locked python
+  scripts/probe_access.py lookup-matrix --check` validated 108 cases
+  and 35 unavailable operations. The 267 focused tests passed.
+  The mock replay covered the five pilot sources first with 71 passes
+  and four expected Phonica POST incompatibilities across the three
+  modes. The 14 fixture-only cases were skipped without requests in all
+  modes and all 28 mock native and remote rows passed on replay.
+- The controlled Compose harness ran `lookup-matrix --live --mode
+  MODE` for four local Boomkat cases per mode on an internal network.
+  Six rows passed with the expected product and provenance. Service logs
+  confirmed eight requests to the real FlareSolverr v3.5.2 endpoint.
+  The fixture report distinguishes 404 and refusal behavior by mode.
+- The permitted outbound runs exercised MusicBrainz, iTunes, Wikimedia,
+  SecondHandSongs, Spotify and Discogs sequentially through Compose.
+  Their matrix runners used the stock mode and fact checks with a
+  guarded HTTPX transport, disabled cache and retries, and reported
+  151 external requests and 31 passing rows. The guard stopped
+  MusicBrainz after HTTP 503 and Discogs after a block. All live requests
+  used ordinary APIs. Public FlareSolverr HTML, dependent cases, and
+  sources without a confirmed permitted route have skip reasons.
+- Local reports and runner commands are under
+  `/private/tmp/deadwax-stage3-live-fcM3Qf/` for public API evidence,
+  `/private/tmp/deadwax-stage3-smoke-RUNl9OQo/` for isolated Compose
+  evidence and `/private/tmp/deadwax-stage3-fixtures.acTIyF/` for mocked
+  evidence. The two disposable Compose projects were removed.
+- `UV_CACHE_DIR=.cache/uv uv run --offline --locked poe check`
+  passed formatting, lint, imports, types and all 1,921 tests with
+  97.57% coverage. `UV_CACHE_DIR=.cache/uv uv run --offline --locked
+  --group docs properdocs build --strict` and `git diff --check` passed.
+  The broad live test suite was skipped because the guarded routes were
+  the authorized live scope. The latency benchmark, release work and
+  platform repetition are later stages.
