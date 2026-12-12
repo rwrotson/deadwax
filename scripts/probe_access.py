@@ -2,7 +2,7 @@
 
 `fingerprint` prints what a page can read from a browser transport launched with the
 library's options. `matrix` loads one URL per source through `HttpClient`, one transport
-per client, and prints a Markdown table. Both reach the network; run them by hand.
+per client, and prints Markdown or JSON. Both require `--live`.
 `--profile-dir` keeps a profile per transport, so that a windowed session leaves its
 identity there and a headless run presents it (`--mask-headless` is on by default, as
 in the library; `--no-mask-headless` gives the browser's own identity).
@@ -12,18 +12,21 @@ import argparse
 import asyncio
 import contextlib
 import json
+import re
 import sys
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from http import HTTPStatus
+from importlib.util import find_spec
 from pathlib import Path
 from typing import cast
 from urllib.parse import urlencode
 
-import nodriver  # type: ignore[import-untyped]  # optional package lacks py.typed
+from pydantic import ValidationError
 
 from deadwax import HttpSettings, LookupConfig
-from deadwax.core import SourceError
+from deadwax.core import BlockedError, NotFoundError, RateLimitedError, SourceError
 from deadwax.core.deadline import adapter_deadline
 from deadwax.sources import Escalation, build_adapters
 from deadwax.sources._http import (
@@ -39,9 +42,16 @@ from deadwax.sources._http import (
     Response,
     TransportError,
     detect_challenge,
+    escalation_steps,
     identity,
 )
 from deadwax.sources.config import ClientSettings
+
+if not __package__:
+    # Resolve sibling scripts consistently for direct and module execution.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.lookup_matrix import add_lookup_parser, lookup_command, safe_url
 
 FINGERPRINT_URL = "https://example.com/"
 
@@ -116,6 +126,7 @@ class Target:
     form: tuple[tuple[str, str], ...] = ()
     headers: tuple[tuple[str, str], ...] = ()
     protected: bool = True
+    skip: str | None = None
 
 
 FORM_HEADERS = (("content-type", "application/x-www-form-urlencoded; charset=UTF-8"),)
@@ -124,7 +135,11 @@ FORM_HEADERS = (("content-type", "application/x-www-form-urlencoded; charset=UTF
 TARGETS = (
     Target("albumoftheyear", "https://www.albumoftheyear.org/search/?q=Burial+Untrue"),
     Target("allmusic", "https://www.allmusic.com/album/mw0000497266"),
-    Target("beatport", "https://www.beatport.com/search/tracks?q=Burial+Archangel"),
+    Target(
+        "beatport",
+        "https://www.beatport.com/search/tracks?q=Burial+Archangel",
+        skip="Beatport prohibits automated page access and requires API approval",
+    ),
     Target("bleep", "https://bleep.com/search/query?q=Untrue"),
     Target("boomkat", "https://boomkat.com/search?q=Burial+Untrue"),
     Target("deezer", "https://www.deezer.com/search/Burial%20Untrue/album"),
@@ -142,7 +157,11 @@ TARGETS = (
         form=(("id", "0"), ("href", "/search/Untrue/"), ("offset", "0")),
         headers=(*FORM_HEADERS, ("x-requested-with", "XMLHttpRequest")),
     ),
-    Target("rateyourmusic", "https://rateyourmusic.com/release/album/burial_f1/untrue_f1/"),
+    Target(
+        "rateyourmusic",
+        "https://rateyourmusic.com/release/album/burial_f1/untrue_f1/",
+        skip="automated access requires express permission from Rate Your Music",
+    ),
     Target(
         "tracklists",
         "https://www.1001tracklists.com/track/1r93jjdf/radiohead-paranoid-android/index.html",
@@ -155,6 +174,12 @@ TARGETS = (
 )
 
 TRANSPORTS = (Escalation.HTTPX, Escalation.IMPERSONATE, Escalation.BROWSER, Escalation.NODRIVER)
+REFUSALS = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
+SERVER_PRODUCTS = re.compile(
+    r"(Apache|AkamaiGHost|cloudflare|cloudfront|envoy|gunicorn|nginx|openresty|Varnish)"
+    r"(?:/\d+(?:\.\d+)*)?(?:\s.*)?",
+    re.IGNORECASE,
+)
 
 
 async def chrome_for_testing() -> Path:
@@ -212,6 +237,8 @@ async def _patchright_fingerprint(settings: HttpSettings, url: str) -> dict[str,
 
 
 async def _nodriver_fingerprint(settings: HttpSettings, url: str) -> dict[str, object]:
+    import nodriver  # type: ignore[import-untyped]  # noqa: PLC0415 -- optional extra lacks py.typed
+
     fetcher = NodriverFetcher(
         timeout=settings.timeout,
         max_bytes=settings.max_response_bytes,
@@ -264,7 +291,7 @@ async def fingerprint(transports: Sequence[str], settings: HttpSettings, url: st
     mode = BrowserMode.of(settings)
     masked = ", masked" if settings.browser_mask_headless and mode is BrowserMode.HEADLESS else ""
     profiles = "" if settings.patchright_profile_dir is None else ", kept profiles"
-    sys.stdout.write(f"Fingerprint, {mode}{masked}{profiles}, {url}\n\n")
+    sys.stdout.write(f"Fingerprint, {mode}{masked}{profiles}, {safe_url(url) or '—'}\n\n")
     sys.stdout.write(f"| | {' | '.join(seen)} |\n| --- |{' --- |' * len(seen)}\n")
     for key, label in FINGERPRINT_FIELDS:
         cells = " | ".join(_cell(values.get(key)) for values in seen.values())
@@ -272,9 +299,14 @@ async def fingerprint(transports: Sequence[str], settings: HttpSettings, url: st
 
 
 class RecordingClient(HttpClient):
-    """`HttpClient` that keeps the last response a transport gave, to classify a refusal."""
+    """Keep the last response and stop the probe when a source refuses access."""
 
     last: Response | None = None
+    responding_transport: str | None = None
+    exchange: Exchange | None = None
+
+    def _should_retry(self, response: Response) -> bool:
+        return response.status != HTTPStatus.TOO_MANY_REQUESTS and super()._should_retry(response)
 
     async def _attempt(
         self,
@@ -283,9 +315,30 @@ class RecordingClient(HttpClient):
         safe_url: str,
         exchange: Exchange,
     ) -> Response:
+        self.exchange = exchange
         response = await super()._attempt(step, request, safe_url, exchange)
         self.last = response
+        self.responding_transport = exchange.fetchers[-1]
+        if response.status == HTTPStatus.TOO_MANY_REQUESTS:
+            raise RateLimitedError("source rate limit", status=response.status)
+        if response.status in REFUSALS or _challenge(response, self.spec):
+            raise BlockedError("source refused access", status=response.status)
         return response
+
+
+def _challenge(response: Response, spec: ClientSpec) -> str | None:
+    return response.challenge or detect_challenge(
+        response.status,
+        response.headers,
+        response.content,
+        refusal_markers=spec.refusal_markers,
+    )
+
+
+def _server(response: Response) -> str | None:
+    if product := SERVER_PRODUCTS.fullmatch(response.headers.get("server", "")):
+        return product[1].lower()
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,6 +351,49 @@ class Cell:
     server: str | None
     seconds: float
     detail: str | None = None
+    responding_transport: str | None = None
+    attempts: int = 0
+
+
+FAILURE_DETAILS = {
+    "blocked": "source refused access",
+    "challenge": "source returned a challenge page",
+    "failed": "no usable response",
+    "incomplete": "required page state missing",
+    "not_found": "source returned HTTP 404",
+    "rate_limited": "source requested a wait or returned HTTP 429",
+    "refused": "origin returned a non-success status",
+    "service_failed": "FlareSolverr did not return a usable reply",
+    "timeout": "request exceeded its time budget",
+}
+
+
+def _result(error: SourceError, last: Response | None, challenge: str | None) -> str:
+    if isinstance(error, RateLimitedError):
+        return "rate_limited"
+    if isinstance(error, NotFoundError):
+        return "not_found"
+    if challenge or isinstance(error, BlockedError):
+        return "challenge" if challenge else "blocked"
+    if last is not None:
+        return "incomplete" if last.ok else "refused"
+    if isinstance(error, TransportError):
+        return _transport_result(str(error))
+    return "failed"
+
+
+def _transport_result(message: str) -> str:
+    if message.startswith(
+        ("FlareSolverr", "invalid FlareSolverr", "insufficient time for FlareSolverr")
+    ):
+        return (
+            "timeout"
+            if "Timeout" in message or "insufficient time" in message
+            else "service_failed"
+        )
+    if message.partition(":")[0].endswith(("Timeout", "TimeoutError")):
+        return "timeout"
+    return "failed"
 
 
 def _specs(config: LookupConfig, resources: HttpResources) -> dict[str, ClientSpec]:
@@ -316,8 +412,9 @@ async def _load(
 ) -> Cell:
     body = urlencode(target.form).encode() if target.form else None
     started = time.monotonic()
-    result, detail = "pass", None
+    result = "pass"
     async with RecordingClient(spec, settings, resources) as client:
+        challenge = None
         try:
             async with (
                 adapter_deadline(adapter_seconds) if adapter_seconds else contextlib.nullcontext()
@@ -329,20 +426,34 @@ async def _load(
                     body=body,
                 )
         except SourceError as error:
-            result, detail = type(error).__name__, str(error)
+            challenge = _challenge(client.last, spec) if client.last else None
+            result = _result(error, client.last, challenge)
         except TimeoutError:
-            result, detail = (
-                "timeout",
-                f"no answer within the {adapter_seconds:.0f} s adapter timeout",
-            )
-        last = client.last
-    seconds = time.monotonic() - started
-    if last is None or result == "timeout":
-        return Cell("failed" if last is None else result, None, None, None, seconds, detail)
-    challenge = detect_challenge(last.status, last.headers, last.content)
-    if result != "pass":
-        result = "challenge" if challenge else "refused" if not last.ok else "incomplete"
-    return Cell(result, challenge, last.status, last.headers.get("server"), seconds, detail)
+            result = "timeout"
+    last = client.last
+    return Cell(
+        result,
+        challenge,
+        last.status if last else None,
+        _server(last) if last else None,
+        time.monotonic() - started,
+        FAILURE_DETAILS.get(result),
+        client.responding_transport,
+        client.exchange.attempts if client.exchange else 0,
+    )
+
+
+def _skip(target: Target, ladder: tuple[Escalation, ...], resources: HttpResources) -> str | None:
+    if target.skip:
+        return target.skip
+    steps = escalation_steps(ladder, resources.installed)
+    if not steps:
+        return "the selected transport requires an optional dependency"
+    if steps == [Escalation.FLARESOLVERR] and (
+        target.method != "GET" or target.headers or target.form
+    ):
+        return "FlareSolverr accepts public GET requests without custom headers or a body"
+    return None
 
 
 async def matrix(
@@ -351,6 +462,7 @@ async def matrix(
     http: HttpSettings,
     *,
     adapter_timeout: bool = False,
+    format_: str = "markdown",
 ) -> None:
     """Load every target through each ladder of transports and print one row per pair.
 
@@ -360,22 +472,60 @@ async def matrix(
     """
     config = LookupConfig(http=http)
     rows: list[tuple[Target, str, Cell]] = []
+    stopped: set[str] = set()
     for ladder in ladders:
         name = ",".join(ladder)
         resources = HttpResources()
         specs = _specs(config, resources)
         try:
             for target in targets:
-                settings = config.client_settings(target.source).model_copy(
-                    update={"html_transports": ladder, "http": http},
+                reason = (
+                    "an earlier attempt was refused or rate-limited"
+                    if target.source in stopped
+                    else _skip(target, ladder, resources)
                 )
-                timeout = config.adapter_timeout if adapter_timeout else None
-                cell = await _load(target, specs[target.source], settings, resources, timeout)
+                if reason:
+                    cell = Cell("skipped", None, None, None, 0.0, reason)
+                else:
+                    settings = config.client_settings(target.source).model_copy(
+                        update={"html_transports": ladder, "http": http},
+                    )
+                    timeout = config.timeout_for(target.source) if adapter_timeout else None
+                    cell = await _load(target, specs[target.source], settings, resources, timeout)
+                    if cell.result in {"blocked", "challenge", "rate_limited"}:
+                        stopped.add(target.source)
                 rows.append((target, name, cell))
                 sys.stderr.write(f"{target.source} {name}: {cell.result} {cell.seconds:.1f}s\n")
         finally:
             await resources.sessions.aclose()
 
+    if format_ == "json":
+        _write_json(http, rows)
+    else:
+        _write_table(http, rows)
+
+
+def _write_json(http: HttpSettings, rows: list[tuple[Target, str, Cell]]) -> None:
+    report = {
+        "mode": BrowserMode.of(http),
+        "mask_headless": http.browser_mask_headless,
+        "auto_solve": http.browser_auto_solve,
+        "retries": http.retries,
+        "rows": [
+            {
+                "source": target.source,
+                "url": safe_url(target.url),
+                "method": target.method,
+                "transport": transport,
+                **asdict(cell),
+            }
+            for target, transport, cell in rows
+        ],
+    }
+    sys.stdout.write(json.dumps(report, indent=2) + "\n")
+
+
+def _write_table(http: HttpSettings, rows: list[tuple[Target, str, Cell]]) -> None:
     mode = BrowserMode.of(http)
     masked = ", masked" if http.browser_mask_headless and mode is BrowserMode.HEADLESS else ""
     profiles = "kept profiles" if http.patchright_profile_dir is not None else "fresh profiles"
@@ -427,6 +577,8 @@ def _parser() -> argparse.ArgumentParser:
         default=",".join(TRANSPORTS),
         help="comma-separated transports, each in a client of its own (default: %(default)s)",
     )
+    loaded.add_argument("--flaresolverr-url", help="FlareSolverr API URL, including /v1")
+    loaded.add_argument("--format", choices=("markdown", "json"), default="markdown")
     loaded.add_argument("--retries", type=int, default=0, help="retries per request (default: 0)")
     loaded.add_argument(
         "--ladder",
@@ -440,6 +592,7 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     for command in (printed, loaded):
+        command.add_argument("--live", action="store_true", help="allow live network requests")
         command.add_argument(
             "--mask-headless",
             action=argparse.BooleanOptionalAction,
@@ -467,14 +620,11 @@ def _parser() -> argparse.ArgumentParser:
             type=Path,
             help="Chrome for Nodriver (default: the Chrome for Testing Patchright installed)",
         )
+    add_lookup_parser(commands)
     return parser
 
 
-async def main() -> None:
-    """Run one probe."""
-    parser = _parser()
-    args = parser.parse_args()
-    nodriver_path = args.nodriver_browser_path or await chrome_for_testing()
+def _browser_options(args: argparse.Namespace) -> tuple[BrowserMode, dict[str, object]]:
     mode = (
         BrowserMode.HEADED
         if args.headed
@@ -488,30 +638,77 @@ async def main() -> None:
             "patchright_profile_dir": args.profile_dir / "patchright",
             "nodriver_profile_dir": args.profile_dir / "nodriver",
         }
-    if args.command == "fingerprint":
-        browsers = ("patchright", "nodriver") if args.transport == "all" else (args.transport,)
-        settings = http_settings(mode, nodriver_path=nodriver_path, retries=0, changes=changes)
-        await fingerprint(browsers, settings, args.url)
-        return
+    return mode, changes
 
+
+def _targets(args: argparse.Namespace, parser: argparse.ArgumentParser) -> list[Target]:
     targets = [target for target in TARGETS if target.protected or args.targets == "all"]
     if args.sources:
         names = set(args.sources.split(","))
         if unknown := names - {target.source for target in TARGETS}:
             parser.error(f"unknown target sources: {', '.join(sorted(unknown))}")
         targets = [target for target in targets if target.source in names]
+    return targets
+
+
+def _transports(args: argparse.Namespace, parser: argparse.ArgumentParser) -> list[Escalation]:
     try:
-        transports = [Escalation(name) for name in args.transports.split(",")]
+        declared = [Escalation(name.strip()) for name in args.transports.split(",")]
     except ValueError as error:
         parser.error(str(error))
-    settings = http_settings(
-        mode,
-        nodriver_path=nodriver_path,
-        retries=args.retries,
-        changes={**changes, "browser_auto_solve": args.auto_solve},
-    )
+    return [Escalation.BROWSER if step is Escalation.PATCHRIGHT else step for step in declared]
+
+
+async def _with_browser_path(settings: HttpSettings, *, needs_nodriver: bool) -> HttpSettings:
+    if (
+        needs_nodriver
+        and settings.nodriver_browser_path is None
+        and find_spec("nodriver") is not None
+        and find_spec("patchright") is not None
+    ):
+        return settings.model_copy(update={"nodriver_browser_path": await chrome_for_testing()})
+    return settings
+
+
+async def _raw_matrix(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    targets = _targets(args, parser)
+    transports = _transports(args, parser)
+    mode, changes = _browser_options(args)
+    changes["browser_auto_solve"] = args.auto_solve
+    if args.flaresolverr_url is not None:
+        changes["flaresolverr_url"] = args.flaresolverr_url
+    try:
+        settings = http_settings(
+            mode, nodriver_path=args.nodriver_browser_path, retries=args.retries, changes=changes
+        )
+    except ValidationError as error:
+        fields = ", ".join(".".join(map(str, issue["loc"])) for issue in error.errors())
+        parser.error(f"invalid probe settings ({fields})")
+    settings = await _with_browser_path(settings, needs_nodriver=Escalation.NODRIVER in transports)
     ladders = [tuple(transports)] if args.ladder else [(transport,) for transport in transports]
-    await matrix(targets, ladders, settings, adapter_timeout=args.ladder)
+    await matrix(targets, ladders, settings, adapter_timeout=args.ladder, format_=args.format)
+
+
+async def main() -> None:
+    """Run one probe."""
+    parser = _parser()
+    args = parser.parse_args()
+    if args.command == "lookup-matrix":
+        await lookup_command(args, parser)
+        return
+    if not args.live:
+        parser.error(f"{args.command} requires --live to make network requests")
+    if args.command == "matrix":
+        await _raw_matrix(args, parser)
+        return
+
+    browsers = ("patchright", "nodriver") if args.transport == "all" else (args.transport,)
+    mode, changes = _browser_options(args)
+    settings = http_settings(
+        mode, nodriver_path=args.nodriver_browser_path, retries=0, changes=changes
+    )
+    settings = await _with_browser_path(settings, needs_nodriver="nodriver" in browsers)
+    await fingerprint(browsers, settings, args.url)
 
 
 if __name__ == "__main__":

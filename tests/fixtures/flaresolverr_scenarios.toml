@@ -1,0 +1,1641 @@
+# FlareSolverr lookup matrix. Live execution is opt-in. See the rollout plan.
+# Unspecified entity kinds are outside the adapter's describe_sources() declaration.
+# Fact sources must match the adapter and provenance URL. The request selector marks
+# the step that produces that fact and lists discovery steps separately.
+# A live_skip preserves a parser witness without authorizing live requests.
+
+[[case]]
+id = "spotify-track-search"
+source = "spotify"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "links.*.url", value = "https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq", url_prefix = "https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq" }
+request = [
+  { method = "POST", url_prefix = "https://accounts.spotify.com/api/token", role = "api" },
+  { method = "GET", url_prefix = "https://api.spotify.com/v1/search", role = "api" },
+  { method = "GET", url_prefix = "https://api.spotify.com/v1/tracks/6LgJvl0Xdtc73RJ1mmpotq", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "spotify-track-url"
+source = "spotify"
+kind = "track"
+form = "url"
+query = "https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "links.*.url", value = "https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq", url_prefix = "https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq" }
+request = [
+  { method = "POST", url_prefix = "https://accounts.spotify.com/api/token", role = "api" },
+  { method = "GET", url_prefix = "https://api.spotify.com/v1/tracks/6LgJvl0Xdtc73RJ1mmpotq", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "spotify-album-search"
+source = "spotify"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "links.*.url", value = "https://open.spotify.com/album/57o6rhS5v8qPeRPzrNRWF9", url_prefix = "https://open.spotify.com/album/57o6rhS5v8qPeRPzrNRWF9" }
+request = [
+  { method = "POST", url_prefix = "https://accounts.spotify.com/api/token", role = "api" },
+  { method = "GET", url_prefix = "https://api.spotify.com/v1/search", role = "api" },
+  { method = "GET", url_prefix = "https://api.spotify.com/v1/albums/57o6rhS5v8qPeRPzrNRWF9", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "spotify-album-url"
+source = "spotify"
+kind = "album"
+form = "url"
+query = "https://open.spotify.com/album/57o6rhS5v8qPeRPzrNRWF9"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "links.*.url", value = "https://open.spotify.com/album/57o6rhS5v8qPeRPzrNRWF9", url_prefix = "https://open.spotify.com/album/57o6rhS5v8qPeRPzrNRWF9" }
+request = [
+  { method = "POST", url_prefix = "https://accounts.spotify.com/api/token", role = "api" },
+  { method = "GET", url_prefix = "https://api.spotify.com/v1/albums/57o6rhS5v8qPeRPzrNRWF9", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "musicbrainz-track-search"
+source = "musicbrainz"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "tags.*.name", value = "alternative rock", url_prefix = "https://musicbrainz.org/recording/9f9cf187-d6f9-437f-9d98-d59cdbd52757" }
+request = [
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/recording", role = "api" },
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/recording/9f9cf187-d6f9-437f-9d98-d59cdbd52757", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "musicbrainz-track-url"
+source = "musicbrainz"
+kind = "track"
+form = "url"
+query = "https://musicbrainz.org/recording/9f9cf187-d6f9-437f-9d98-d59cdbd52757"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "tags.*.name", value = "alternative rock", url_prefix = "https://musicbrainz.org/recording/9f9cf187-d6f9-437f-9d98-d59cdbd52757" }
+request = [
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/recording/9f9cf187-d6f9-437f-9d98-d59cdbd52757", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "musicbrainz-album-search"
+source = "musicbrainz"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "tags.*.name", value = "ambient", url_prefix = "https://musicbrainz.org/release-group/c708125f-d48f-4614-83ca-d4c0ec88204c" }
+request = [
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/release-group", role = "api" },
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/release-group/c708125f-d48f-4614-83ca-d4c0ec88204c", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "musicbrainz-album-url"
+source = "musicbrainz"
+kind = "album"
+form = "url"
+query = "https://musicbrainz.org/release-group/c708125f-d48f-4614-83ca-d4c0ec88204c"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "tags.*.name", value = "ambient", url_prefix = "https://musicbrainz.org/release-group/c708125f-d48f-4614-83ca-d4c0ec88204c" }
+request = [
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/release-group/c708125f-d48f-4614-83ca-d4c0ec88204c", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "musicbrainz-artist-search"
+source = "musicbrainz"
+kind = "artist"
+form = "search"
+query = "Aphex Twin"
+identity = { name = "Aphex Twin" }
+fact = { path = "tags.*.name", value = "idm", url_prefix = "https://musicbrainz.org/artist/f22942a1-6f70-4f48-866e-238cb2308fbd" }
+request = [
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/artist", role = "api" },
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/artist/f22942a1-6f70-4f48-866e-238cb2308fbd", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "musicbrainz-artist-url"
+source = "musicbrainz"
+kind = "artist"
+form = "url"
+query = "https://musicbrainz.org/artist/f22942a1-6f70-4f48-866e-238cb2308fbd"
+identity = { name = "Aphex Twin" }
+fact = { path = "tags.*.name", value = "idm", url_prefix = "https://musicbrainz.org/artist/f22942a1-6f70-4f48-866e-238cb2308fbd" }
+request = [
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/artist/f22942a1-6f70-4f48-866e-238cb2308fbd", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "musicbrainz-label-search"
+source = "musicbrainz"
+kind = "label"
+form = "search"
+query = "Warp"
+identity = { name = "Warp" }
+fact = { path = "tags.*.name", value = "electronic", url_prefix = "https://musicbrainz.org/label/46f0f4cd-8aab-4b33-b698-f459faf64190" }
+request = [
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/label", role = "api" },
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/label/46f0f4cd-8aab-4b33-b698-f459faf64190", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "musicbrainz-label-url"
+source = "musicbrainz"
+kind = "label"
+form = "url"
+query = "https://musicbrainz.org/label/46f0f4cd-8aab-4b33-b698-f459faf64190"
+identity = { name = "Warp" }
+fact = { path = "tags.*.name", value = "electronic", url_prefix = "https://musicbrainz.org/label/46f0f4cd-8aab-4b33-b698-f459faf64190" }
+request = [
+  { method = "GET", url_prefix = "https://musicbrainz.org/ws/2/label/46f0f4cd-8aab-4b33-b698-f459faf64190", role = "api", used_by_fact = true },
+]
+
+# Name lookup supplies the streaming seed through the included adapter.
+[[case]]
+id = "odesli-track-search"
+source = "odesli"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+include = ["musicbrainz"]
+fact = { path = "links.*.url", value = "https://www.deezer.com/track/138539973", url_prefix = "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq" }
+request = [
+  { method = "GET", url_prefix = "https://song.link/", role = "html", used_by_fact = true, final_url_prefix = "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq" },
+]
+
+# The input is a streaming URL, which redirects to the fact-producing page.
+[[case]]
+id = "odesli-track-url"
+source = "odesli"
+kind = "track"
+form = "url"
+query = "https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "links.*.url", value = "https://www.deezer.com/track/138539973", url_prefix = "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq" }
+request = [
+  { method = "GET", url_prefix = "https://song.link/", role = "html", used_by_fact = true, final_url_prefix = "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq" },
+]
+
+# Name lookup supplies the streaming seed through the included adapter.
+[[case]]
+id = "odesli-album-search"
+source = "odesli"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+include = ["spotify"]
+fact = { path = "links.*.url", value = "https://www.deezer.com/album/13058972", url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" }
+request = [
+  { method = "GET", url_prefix = "https://song.link/", role = "html", used_by_fact = true, final_url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" },
+]
+
+# The input is a streaming URL, which redirects to the fact-producing page.
+[[case]]
+id = "odesli-album-url"
+source = "odesli"
+kind = "album"
+form = "url"
+query = "https://open.spotify.com/album/57o6rhS5v8qPeRPzrNRWF9"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "links.*.url", value = "https://www.deezer.com/album/13058972", url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" }
+request = [
+  { method = "GET", url_prefix = "https://song.link/", role = "html", used_by_fact = true, final_url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" },
+]
+
+[[case]]
+id = "itunes-track-search"
+source = "itunes"
+kind = "track"
+form = "search"
+query = "Tim Buckley - Song to the Siren"
+identity = { artist = "Tim Buckley", title = "Song to the Siren" }
+fact = { path = "tags.*.name", value = "Rock", url_prefix = "https://music.apple.com/us/album/song-to-the-siren/41373936?i=41373465" }
+request = [
+  { method = "GET", url_prefix = "https://itunes.apple.com/search", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "itunes-track-url"
+source = "itunes"
+kind = "track"
+form = "url"
+query = "https://music.apple.com/us/album/paranoid-android/1097861387?i=1097861770"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "tags.*.name", value = "Alternative", url_prefix = "https://music.apple.com/us/album/paranoid-android/1097861387?i=1097861770" }
+request = [
+  { method = "GET", url_prefix = "https://itunes.apple.com/lookup", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "itunes-album-search"
+source = "itunes"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "tags.*.name", value = "Electronic", url_prefix = "https://music.apple.com/us/album/for-those-of-you-who-have-never-and-also-those-who-have/1111704765" }
+request = [
+  { method = "GET", url_prefix = "https://itunes.apple.com/search", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "itunes-album-url"
+source = "itunes"
+kind = "album"
+form = "url"
+query = "https://music.apple.com/us/album/for-those-of-you-who-have-never-and-also-those-who-have/1111704765"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "tags.*.name", value = "Electronic", url_prefix = "https://music.apple.com/us/album/for-those-of-you-who-have-never-and-also-those-who-have/1111704765" }
+request = [
+  { method = "GET", url_prefix = "https://itunes.apple.com/lookup", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "deezer-track-search-api"
+source = "deezer"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "links.*.url", value = "https://www.deezer.com/track/138539973", url_prefix = "https://www.deezer.com/track/138539973" }
+request = [
+  { method = "GET", url_prefix = "https://api.deezer.com/search/track", role = "api" },
+  { method = "GET", url_prefix = "https://api.deezer.com/track/138539973", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "deezer-track-url-api"
+source = "deezer"
+kind = "track"
+form = "url"
+query = "https://www.deezer.com/track/138539973"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "links.*.url", value = "https://www.deezer.com/track/138539973", url_prefix = "https://www.deezer.com/track/138539973" }
+request = [
+  { method = "GET", url_prefix = "https://api.deezer.com/track/138539973", role = "api", used_by_fact = true },
+]
+
+# See tests/sources/adapters/deezer/test_adapter.py.
+[[case]]
+id = "deezer-track-url-html-fallback"
+source = "deezer"
+kind = "track"
+form = "url"
+query = "https://www.deezer.com/track/138539973"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "links.*.url", value = "https://www.deezer.com/track/138539973", url_prefix = "https://www.deezer.com/track/138539973" }
+live_skip = "The adapter uses HTML only after an API transport failure or invalid response. Existing mocks deliberately cause that fallback."
+request = [
+  { method = "GET", url_prefix = "https://api.deezer.com/track/138539973", role = "api" },
+  { method = "GET", url_prefix = "https://www.deezer.com/track/138539973", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "deezer-album-search-api"
+source = "deezer"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "links.*.url", value = "https://www.deezer.com/album/13058972", url_prefix = "https://www.deezer.com/album/13058972" }
+request = [
+  { method = "GET", url_prefix = "https://api.deezer.com/search/album", role = "api" },
+  { method = "GET", url_prefix = "https://api.deezer.com/album/13058972", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "deezer-album-url-api"
+source = "deezer"
+kind = "album"
+form = "url"
+query = "https://www.deezer.com/album/13058972"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "links.*.url", value = "https://www.deezer.com/album/13058972", url_prefix = "https://www.deezer.com/album/13058972" }
+request = [
+  { method = "GET", url_prefix = "https://api.deezer.com/album/13058972", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "discogs-track-search"
+source = "discogs"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "tags.*.name", value = "Alternative Rock", url_prefix = "https://www.discogs.com/master/21491" }
+request = [
+  { method = "GET", url_prefix = "https://api.discogs.com/database/search", role = "api" },
+  { method = "GET", url_prefix = "https://api.discogs.com/masters/21491", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "discogs-album-search"
+source = "discogs"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "credits.*.name", value = "Simon Davey", url_prefix = "https://www.discogs.com/release/8541536" }
+request = [
+  { method = "GET", url_prefix = "https://api.discogs.com/database/search", role = "api" },
+  { method = "GET", url_prefix = "https://api.discogs.com/releases/8541536", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "discogs-album-url"
+source = "discogs"
+kind = "album"
+form = "url"
+query = "https://www.discogs.com/master/1016511"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "credits.*.name", value = "Simon Davey", url_prefix = "https://www.discogs.com/release/8541536" }
+request = [
+  { method = "GET", url_prefix = "https://api.discogs.com/releases/8541536", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "discogs-artist-search"
+source = "discogs"
+kind = "artist"
+form = "search"
+query = "Aphex Twin"
+identity = { name = "Aphex Twin" }
+fact = { path = "texts.*.kind", value = "wiki", url_prefix = "https://www.discogs.com/artist/45" }
+request = [
+  { method = "GET", url_prefix = "https://api.discogs.com/database/search", role = "api" },
+  { method = "GET", url_prefix = "https://api.discogs.com/artists/45", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "discogs-artist-url"
+source = "discogs"
+kind = "artist"
+form = "url"
+query = "https://www.discogs.com/artist/45"
+identity = { name = "Aphex Twin" }
+fact = { path = "texts.*.kind", value = "wiki", url_prefix = "https://www.discogs.com/artist/45" }
+request = [
+  { method = "GET", url_prefix = "https://api.discogs.com/artists/45", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "discogs-label-search"
+source = "discogs"
+kind = "label"
+form = "search"
+query = "Warp Records"
+identity = { name = "Warp Records" }
+fact = { path = "relations.*.target.name", value = "Warp Records Limited", url_prefix = "https://www.discogs.com/label/23528" }
+request = [
+  { method = "GET", url_prefix = "https://api.discogs.com/database/search", role = "api" },
+  { method = "GET", url_prefix = "https://api.discogs.com/labels/23528", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "discogs-label-url"
+source = "discogs"
+kind = "label"
+form = "url"
+query = "https://www.discogs.com/label/23528"
+identity = { name = "Warp Records" }
+fact = { path = "relations.*.target.name", value = "Warp Records Limited", url_prefix = "https://www.discogs.com/label/23528" }
+request = [
+  { method = "GET", url_prefix = "https://api.discogs.com/labels/23528", role = "api", used_by_fact = true },
+]
+
+[[skip]]
+source = "discogs"
+kind = "track"
+form = "url"
+reason = "Discogs master and release URLs identify albums. A track search locates and verifies a recording on a release tracklist."
+
+[[case]]
+id = "bandcamp-track-search"
+source = "bandcamp"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "relations.*.target.name", value = "OK Computer", url_prefix = "https://radiohead.bandcamp.com/track/paranoid-android" }
+request = [
+  { method = "POST", url_prefix = "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic", role = "api" },
+  { method = "GET", url_prefix = "https://radiohead.bandcamp.com/track/paranoid-android", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "bandcamp-track-url"
+source = "bandcamp"
+kind = "track"
+form = "url"
+query = "https://radiohead.bandcamp.com/track/paranoid-android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "relations.*.target.name", value = "OK Computer", url_prefix = "https://radiohead.bandcamp.com/track/paranoid-android" }
+request = [
+  { method = "GET", url_prefix = "https://radiohead.bandcamp.com/track/paranoid-android", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "bandcamp-album-search"
+source = "bandcamp"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "tags.*.name", value = "ambient", url_prefix = "https://brianleeds.bandcamp.com/album/for-those-of-you-who-have-never-and-also-those-who-have" }
+request = [
+  { method = "POST", url_prefix = "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic", role = "api" },
+  { method = "GET", url_prefix = "https://brianleeds.bandcamp.com/album/for-those-of-you-who-have-never-and-also-those-who-have", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "bandcamp-album-url"
+source = "bandcamp"
+kind = "album"
+form = "url"
+query = "https://brianleeds.bandcamp.com/album/for-those-of-you-who-have-never-and-also-those-who-have"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "tags.*.name", value = "ambient", url_prefix = "https://brianleeds.bandcamp.com/album/for-those-of-you-who-have-never-and-also-those-who-have" }
+request = [
+  { method = "GET", url_prefix = "https://brianleeds.bandcamp.com/album/for-those-of-you-who-have-never-and-also-those-who-have", role = "html", used_by_fact = true },
+]
+
+# The mobile response identifies the label, while the album page supplies the record.
+[[case]]
+id = "bandcamp-album-url-mobile-label"
+source = "bandcamp"
+kind = "album"
+form = "url"
+query = "https://brianleeds.bandcamp.com/album/for-those-of-you-who-have-never-and-also-those-who-have"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "relations.*.target.name", value = "West Mineral Ltd.", url_prefix = "https://brianleeds.bandcamp.com/album/for-those-of-you-who-have-never-and-also-those-who-have" }
+request = [
+  { method = "GET", url_prefix = "https://brianleeds.bandcamp.com/album/for-those-of-you-who-have-never-and-also-those-who-have", role = "html" },
+  { method = "GET", url_prefix = "https://bandcamp.com/api/mobile/24/tralbum_details", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "bandcamp-artist-search"
+source = "bandcamp"
+kind = "artist"
+form = "search"
+query = "Aphex Twin"
+identity = { name = "Aphex Twin" }
+fact = { path = "links.*.url", value = "https://aphextwin.bandcamp.com/", url_prefix = "https://aphextwin.bandcamp.com/music" }
+request = [
+  { method = "POST", url_prefix = "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic", role = "api" },
+  { method = "GET", url_prefix = "https://aphextwin.bandcamp.com/music", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "bandcamp-artist-url"
+source = "bandcamp"
+kind = "artist"
+form = "url"
+query = "https://burial.bandcamp.com/"
+identity = { name = "Burial" }
+fact = { path = "links.*.url", value = "https://burial.bandcamp.com/", url_prefix = "https://burial.bandcamp.com/music" }
+request = [
+  { method = "GET", url_prefix = "https://burial.bandcamp.com/music", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "bandcamp-label-search"
+source = "bandcamp"
+kind = "label"
+form = "search"
+query = "Hyperdub"
+identity = { name = "Hyperdub" }
+fact = { path = "links.*.url", value = "https://hyperdub.bandcamp.com/", url_prefix = "https://hyperdub.bandcamp.com/music" }
+request = [
+  { method = "POST", url_prefix = "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic", role = "api" },
+  { method = "GET", url_prefix = "https://hyperdub.bandcamp.com/music", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "bandcamp-label-url"
+source = "bandcamp"
+kind = "label"
+form = "url"
+query = "https://warprecords.bandcamp.com/"
+identity = { name = "Warp Records" }
+fact = { path = "links.*.url", value = "https://warprecords.bandcamp.com/", url_prefix = "https://warprecords.bandcamp.com/music" }
+request = [
+  { method = "GET", url_prefix = "https://warprecords.bandcamp.com/music", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "lastfm-track-search"
+source = "lastfm"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "texts.*.kind", value = "wiki", url_prefix = "https://www.last.fm/music/Radiohead/_/Paranoid+Android" }
+request = [
+  { method = "GET", url_prefix = "https://ws.audioscrobbler.com/2.0/", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "lastfm-album-search"
+source = "lastfm"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "tags.*.name", value = "ambient", url_prefix = "https://www.last.fm/music/Huerco+S./For+Those+Of+You+Who+Have+Never" }
+request = [
+  { method = "GET", url_prefix = "https://ws.audioscrobbler.com/2.0/", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "lastfm-artist-search"
+source = "lastfm"
+kind = "artist"
+form = "search"
+query = "Aphex Twin"
+identity = { name = "Aphex Twin" }
+fact = { path = "tags.*.name", value = "idm", url_prefix = "https://www.last.fm/music/Aphex+Twin" }
+request = [
+  { method = "GET", url_prefix = "https://ws.audioscrobbler.com/2.0/", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "lastfm-artist-url"
+source = "lastfm"
+kind = "artist"
+form = "url"
+query = "https://www.last.fm/music/Aphex+Twin"
+identity = { name = "Aphex Twin" }
+fact = { path = "tags.*.name", value = "idm", url_prefix = "https://www.last.fm/music/Aphex+Twin" }
+request = [
+  { method = "GET", url_prefix = "https://ws.audioscrobbler.com/2.0/", role = "api", used_by_fact = true },
+]
+
+[[skip]]
+source = "lastfm"
+kind = "track"
+form = "url"
+reason = "Only artist profile URLs are resolved. Record lookups use artist and title or an identity supplied by an earlier adapter."
+
+[[skip]]
+source = "lastfm"
+kind = "album"
+form = "url"
+reason = "Only artist profile URLs are resolved. Record lookups use artist and title or an identity supplied by an earlier adapter."
+
+[[case]]
+id = "wikipedia-track-search"
+source = "wikipedia"
+kind = "track"
+form = "search"
+query = "Radiohead - Reckoner"
+identity = { artist = "Radiohead", title = "Reckoner" }
+fact = { path = "tags.*.name", value = "art rock", url_prefix = "https://www.wikidata.org/wiki/Q2314974" }
+request = [
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+]
+
+# Wikidata IDs for URL input come from the earlier MusicBrainz pass. The adapter does not resolve a bare Wikidata URL.
+[[case]]
+id = "wikipedia-track-url"
+source = "wikipedia"
+kind = "track"
+form = "url"
+query = "https://musicbrainz.org/recording/d9b46ecb-5472-4dcd-8fa4-dd6723189e27"
+identity = { artist = "Radiohead", title = "Reckoner" }
+include = ["musicbrainz"]
+fact = { path = "tags.*.name", value = "art rock", url_prefix = "https://www.wikidata.org/wiki/Q2314974" }
+request = [
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "wikipedia-album-search"
+source = "wikipedia"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+include = ["musicbrainz"]
+fact = { path = "texts.*.publication", value = "Metacritic", url_prefix = "https://en.wikipedia.org/wiki/For_Those_of_You_Who_Have_Never" }
+request = [
+  { method = "GET", url_prefix = "https://en.wikipedia.org/w/api.php", role = "api", used_by_fact = true },
+]
+
+# Wikidata IDs for URL input come from the earlier MusicBrainz pass. The adapter does not resolve a bare Wikidata URL.
+[[case]]
+id = "wikipedia-album-url"
+source = "wikipedia"
+kind = "album"
+form = "url"
+query = "https://musicbrainz.org/release-group/c708125f-d48f-4614-83ca-d4c0ec88204c"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+include = ["musicbrainz"]
+fact = { path = "texts.*.publication", value = "Metacritic", url_prefix = "https://en.wikipedia.org/wiki/For_Those_of_You_Who_Have_Never" }
+request = [
+  { method = "GET", url_prefix = "https://en.wikipedia.org/w/api.php", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "wikipedia-artist-search"
+source = "wikipedia"
+kind = "artist"
+form = "search"
+query = "Кино"
+identity = { name = "Кино" }
+fact = { path = "relations.*.target.name", value = "Виктор Цой", url_prefix = "https://www.wikidata.org/wiki/Q650555" }
+request = [
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+]
+
+# Wikidata IDs for URL input come from the earlier MusicBrainz pass. The adapter does not resolve a bare Wikidata URL.
+[[case]]
+id = "wikipedia-artist-url"
+source = "wikipedia"
+kind = "artist"
+form = "url"
+query = "https://musicbrainz.org/artist/f22942a1-6f70-4f48-866e-238cb2308fbd"
+identity = { name = "Aphex Twin" }
+include = ["musicbrainz"]
+fact = { path = "tags.*.name", value = "ambient techno", url_prefix = "https://www.wikidata.org/wiki/Q223161" }
+request = [
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "wikipedia-label-search"
+source = "wikipedia"
+kind = "label"
+form = "search"
+query = "Warp"
+identity = { name = "Warp" }
+include = ["musicbrainz"]
+fact = { path = "relations.*.target.name", value = "Disciples", url_prefix = "https://www.wikidata.org/wiki/Q543707" }
+request = [
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+]
+
+# Wikidata IDs for URL input come from the earlier MusicBrainz pass. The adapter does not resolve a bare Wikidata URL.
+[[case]]
+id = "wikipedia-label-url"
+source = "wikipedia"
+kind = "label"
+form = "url"
+query = "https://musicbrainz.org/label/46f0f4cd-8aab-4b33-b698-f459faf64190"
+identity = { name = "Warp" }
+include = ["musicbrainz"]
+fact = { path = "relations.*.target.name", value = "Disciples", url_prefix = "https://www.wikidata.org/wiki/Q543707" }
+request = [
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+]
+
+# MusicBrainz supplies the identifiers used by the ListenBrainz API.
+[[case]]
+id = "listenbrainz-track-search"
+source = "listenbrainz"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+include = ["musicbrainz"]
+fact = { path = "metrics.*.kind", value = "listens", url_prefix = "https://listenbrainz.org/track/9f9cf187-d6f9-437f-9d98-d59cdbd52757/" }
+request = [
+  { method = "POST", url_prefix = "https://api.listenbrainz.org/1/popularity/recording", role = "api", used_by_fact = true },
+]
+
+# MusicBrainz supplies the identifiers used by the ListenBrainz API.
+[[case]]
+id = "listenbrainz-track-url"
+source = "listenbrainz"
+kind = "track"
+form = "url"
+query = "https://musicbrainz.org/recording/9f9cf187-d6f9-437f-9d98-d59cdbd52757"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+include = ["musicbrainz"]
+fact = { path = "metrics.*.kind", value = "listens", url_prefix = "https://listenbrainz.org/track/9f9cf187-d6f9-437f-9d98-d59cdbd52757/" }
+request = [
+  { method = "POST", url_prefix = "https://api.listenbrainz.org/1/popularity/recording", role = "api", used_by_fact = true },
+]
+
+# MusicBrainz supplies the identifiers used by the ListenBrainz API.
+[[case]]
+id = "listenbrainz-album-search"
+source = "listenbrainz"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+include = ["musicbrainz"]
+fact = { path = "metrics.*.kind", value = "listens", url_prefix = "https://listenbrainz.org/album/c708125f-d48f-4614-83ca-d4c0ec88204c/" }
+request = [
+  { method = "POST", url_prefix = "https://api.listenbrainz.org/1/popularity/release-group", role = "api", used_by_fact = true },
+]
+
+# MusicBrainz supplies the identifiers used by the ListenBrainz API.
+[[case]]
+id = "listenbrainz-album-url"
+source = "listenbrainz"
+kind = "album"
+form = "url"
+query = "https://musicbrainz.org/release-group/c708125f-d48f-4614-83ca-d4c0ec88204c"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+include = ["musicbrainz"]
+fact = { path = "metrics.*.kind", value = "listens", url_prefix = "https://listenbrainz.org/album/c708125f-d48f-4614-83ca-d4c0ec88204c/" }
+request = [
+  { method = "POST", url_prefix = "https://api.listenbrainz.org/1/popularity/release-group", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "secondhandsongs-track-search"
+source = "secondhandsongs"
+kind = "track"
+form = "search"
+query = "Tim Buckley - Song to the Siren"
+identity = { artist = "Tim Buckley", title = "Song to the Siren" }
+fact = { path = "credits.*.name", value = "Larry Beckett", url_prefix = "https://secondhandsongs.com/work/6412" }
+request = [
+  { method = "GET", url_prefix = "https://api.secondhandsongs.com/search/performance", role = "api" },
+  { method = "GET", url_prefix = "https://api.secondhandsongs.com/work/6412", role = "api", used_by_fact = true },
+]
+
+[[skip]]
+source = "secondhandsongs"
+kind = "track"
+form = "url"
+reason = "The adapter needs an artist and track title to search performances. It does not open a performance URL from the query."
+
+# The recorded track request uses the MusicBrainz recording ID.
+[[case]]
+id = "kexp-track-search"
+source = "kexp"
+kind = "track"
+form = "search"
+query = "Radiohead - Reckoner"
+identity = { artist = "Radiohead", title = "Reckoner" }
+include = ["musicbrainz"]
+fact = { path = "relations.*.kind", value = "broadcast", url_prefix = "https://www.kexp.org/playlist/" }
+request = [
+  { method = "GET", url_prefix = "https://api.kexp.org/v2/plays/", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "kexp-album-search"
+source = "kexp"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+fact = { path = "relations.*.kind", value = "broadcast", url_prefix = "https://www.kexp.org/playlist/" }
+request = [
+  { method = "GET", url_prefix = "https://api.kexp.org/v2/plays/", role = "api", used_by_fact = true },
+]
+
+[[skip]]
+source = "kexp"
+kind = "track"
+form = "url"
+reason = "KEXP playlists describe broadcasts rather than track or album records. The adapter only queries the plays API."
+
+[[skip]]
+source = "kexp"
+kind = "album"
+form = "url"
+reason = "KEXP playlists describe broadcasts rather than track or album records. The adapter only queries the plays API."
+
+# MusicBrainz supplies record identity; the matched link must carry YouTube provenance.
+[[case]]
+id = "youtube-track-search"
+source = "youtube"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+include = ["musicbrainz"]
+fact = { path = "links.*.url", value = "https://www.youtube.com/watch?v=Lt8AfIeJOxw", url_prefix = "https://www.youtube.com/watch?v=Lt8AfIeJOxw" }
+request = [
+  { method = "GET", url_prefix = "https://www.googleapis.com/youtube/v3/search", role = "api", used_by_fact = true },
+]
+
+[[skip]]
+source = "youtube"
+kind = "track"
+form = "url"
+reason = "The adapter searches the YouTube Data API using known record identity. It does not resolve YouTube URLs."
+
+# MusicBrainz supplies record identity; the matched link must carry YouTube provenance.
+[[case]]
+id = "youtube-album-search"
+source = "youtube"
+kind = "album"
+form = "search"
+query = "Huerco S. - For Those of You Who Have Never (And Also Those Who Have)"
+identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And Also Those Who Have)" }
+include = ["musicbrainz"]
+fact = { path = "links.*.url", value = "https://www.youtube.com/playlist?list=PLPbXOk5vElef0sE3WqT9M0ul5AEI_eENC", url_prefix = "https://www.youtube.com/playlist?list=PLPbXOk5vElef0sE3WqT9M0ul5AEI_eENC" }
+request = [
+  { method = "GET", url_prefix = "https://www.googleapis.com/youtube/v3/search", role = "api", used_by_fact = true },
+]
+
+[[skip]]
+source = "youtube"
+kind = "album"
+form = "url"
+reason = "The adapter searches the YouTube Data API using known record identity. It does not resolve YouTube URLs."
+
+[[case]]
+id = "soundcloud-track-search"
+source = "soundcloud"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "links.*.url", value = "https://soundcloud.com/radiohead/paranoid-android", url_prefix = "https://soundcloud.com/radiohead/paranoid-android" }
+request = [
+  { method = "GET", url_prefix = "https://api-v2.soundcloud.com/search/tracks", role = "api" },
+  { method = "GET", url_prefix = "https://api-v2.soundcloud.com/resolve", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "soundcloud-track-url"
+source = "soundcloud"
+kind = "track"
+form = "url"
+query = "https://soundcloud.com/radiohead/paranoid-android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "links.*.url", value = "https://soundcloud.com/radiohead/paranoid-android", url_prefix = "https://soundcloud.com/radiohead/paranoid-android" }
+request = [
+  { method = "GET", url_prefix = "https://api-v2.soundcloud.com/resolve", role = "api", used_by_fact = true },
+]
+
+# See tests/sources/adapters/soundcloud/test_adapter.py.
+[[case]]
+id = "soundcloud-album-search"
+source = "soundcloud"
+kind = "album"
+form = "search"
+query = "Burial - Untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "links.*.url", value = "https://soundcloud.com/burial/sets/untrue", url_prefix = "https://soundcloud.com/burial/sets/untrue" }
+live_skip = "The only available album resolution witness is a mocked set response."
+request = [
+  { method = "GET", url_prefix = "https://api-v2.soundcloud.com/search/albums", role = "api" },
+  { method = "GET", url_prefix = "https://api-v2.soundcloud.com/resolve", role = "api", used_by_fact = true },
+]
+
+# See tests/sources/adapters/soundcloud/test_adapter.py.
+[[case]]
+id = "soundcloud-album-url"
+source = "soundcloud"
+kind = "album"
+form = "url"
+query = "https://soundcloud.com/burial/sets/untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "links.*.url", value = "https://soundcloud.com/burial/sets/untrue", url_prefix = "https://soundcloud.com/burial/sets/untrue" }
+live_skip = "The only available album resolution witness is a mocked set response."
+request = [
+  { method = "GET", url_prefix = "https://api-v2.soundcloud.com/resolve", role = "api", used_by_fact = true },
+]
+
+# See beatport/pages/search_tracks.html and track_27201133.html.
+[[case]]
+id = "beatport-track-search"
+source = "beatport"
+kind = "track"
+form = "search"
+query = "Everything but the Girl - Missing (Todd Terry Remix - Radio Edit)"
+identity = { artist = "Everything But The Girl", title = "Missing (Todd Terry Remix - Radio Edit)" }
+fact = { path = "tags.*.name", value = "Pop", url_prefix = "https://www.beatport.com/track/missing/27201133" }
+live_skip = "The rollout requires a permitted Beatport route. No such route is documented for these recorded pages."
+request = [
+  { method = "GET", url_prefix = "https://www.beatport.com/search/tracks", role = "html" },
+  { method = "GET", url_prefix = "https://www.beatport.com/track/missing/27201133", role = "html", used_by_fact = true },
+]
+
+# See beatport/pages/search_tracks.html and track_27201133.html.
+[[case]]
+id = "beatport-track-url"
+source = "beatport"
+kind = "track"
+form = "url"
+query = "https://www.beatport.com/track/missing/27201133"
+identity = { artist = "Everything But The Girl", title = "Missing (Todd Terry Remix - Radio Edit)" }
+fact = { path = "tags.*.name", value = "Pop", url_prefix = "https://www.beatport.com/track/missing/27201133" }
+live_skip = "The rollout requires a permitted Beatport route. No such route is documented for these recorded pages."
+request = [
+  { method = "GET", url_prefix = "https://www.beatport.com/track/missing/27201133", role = "html", used_by_fact = true },
+]
+
+# See beatport/pages/search_releases.html and release_4075859.html.
+[[case]]
+id = "beatport-album-search"
+source = "beatport"
+kind = "album"
+form = "search"
+query = "Everything but the Girl - Nothing Left to Lose"
+identity = { artist = "Everything But The Girl", title = "Nothing Left To Lose" }
+fact = { path = "credits.*.name", value = "Four Tet", url_prefix = "https://www.beatport.com/release/nothing-left-to-lose/4075859" }
+live_skip = "The rollout requires a permitted Beatport route. No such route is documented for these recorded pages."
+request = [
+  { method = "GET", url_prefix = "https://www.beatport.com/search/releases", role = "html" },
+  { method = "GET", url_prefix = "https://www.beatport.com/release/nothing-left-to-lose/4075859", role = "html", used_by_fact = true },
+]
+
+# See beatport/pages/search_releases.html and release_4075859.html.
+[[case]]
+id = "beatport-album-url"
+source = "beatport"
+kind = "album"
+form = "url"
+query = "https://www.beatport.com/release/nothing-left-to-lose/4075859"
+identity = { artist = "Everything But The Girl", title = "Nothing Left To Lose" }
+fact = { path = "credits.*.name", value = "Four Tet", url_prefix = "https://www.beatport.com/release/nothing-left-to-lose/4075859" }
+live_skip = "The rollout requires a permitted Beatport route. No such route is documented for these recorded pages."
+request = [
+  { method = "GET", url_prefix = "https://www.beatport.com/release/nothing-left-to-lose/4075859", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "hardwax-album-search"
+source = "hardwax"
+kind = "album"
+form = "search"
+query = "Burial - Untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "texts.*.publication", value = "Hard Wax", url_prefix = "https://hardwax.com/55357/burial/untrue/" }
+request = [
+  { method = "GET", url_prefix = "https://hardwax.com/feeds/search.json", role = "api" },
+  { method = "GET", url_prefix = "https://hardwax.com/55357/burial/untrue/", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "hardwax-album-url"
+source = "hardwax"
+kind = "album"
+form = "url"
+query = "https://hardwax.com/55357/burial/untrue/"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "texts.*.publication", value = "Hard Wax", url_prefix = "https://hardwax.com/55357/burial/untrue/" }
+request = [
+  { method = "GET", url_prefix = "https://hardwax.com/55357/burial/untrue/", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "hardwax-track-search"
+source = "hardwax"
+kind = "track"
+form = "search"
+query = "Burial - Archangel"
+identity = { artist = "Burial", title = "Archangel" }
+fact = { path = "relations.*.target.name", value = "Untrue", url_prefix = "https://hardwax.com/55357/burial/untrue/" }
+request = [
+  { method = "GET", url_prefix = "https://hardwax.com/feeds/search.json", role = "api" },
+  { method = "GET", url_prefix = "https://hardwax.com/55357/burial/untrue/", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "hardwax"
+kind = "track"
+form = "url"
+reason = "Hard Wax URLs name releases. The track is selected from the release tracklist using its name."
+
+[[case]]
+id = "soundohm-album-search"
+source = "soundohm"
+kind = "album"
+form = "search"
+query = "Burial - Untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "tags.*.name", value = "Electronic", url_prefix = "https://www.soundohm.com/product/untrue" }
+request = [
+  { method = "GET", url_prefix = "https://www.soundohm.com/search", role = "html" },
+  { method = "GET", url_prefix = "https://www.soundohm.com/product/untrue", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "soundohm-album-url"
+source = "soundohm"
+kind = "album"
+form = "url"
+query = "https://www.soundohm.com/product/untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "tags.*.name", value = "Electronic", url_prefix = "https://www.soundohm.com/product/untrue" }
+request = [
+  { method = "GET", url_prefix = "https://www.soundohm.com/product/untrue", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "soundohm"
+kind = "track"
+form = "search"
+reason = "Soundohm product searches and pages expose album records. The parser does not identify individual tracks."
+
+[[skip]]
+source = "soundohm"
+kind = "track"
+form = "url"
+reason = "Soundohm product searches and pages expose album records. The parser does not identify individual tracks."
+
+[[case]]
+id = "juno-album-search"
+source = "juno"
+kind = "album"
+form = "search"
+query = "Burial - Untrue"
+identity = { artist = "BURIAL", title = "Untrue" }
+fact = { path = "tags.*.name", value = "Deep Dubstep", url_prefix = "https://www.juno.co.uk/products/burial-untrue-vinyl/285827-01/" }
+request = [
+  { method = "GET", url_prefix = "https://www.juno.co.uk/search/", role = "html" },
+  { method = "GET", url_prefix = "https://www.juno.co.uk/products/burial-untrue-vinyl/285827-01/", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "juno-album-url"
+source = "juno"
+kind = "album"
+form = "url"
+query = "https://www.juno.co.uk/products/burial-untrue-vinyl/285827-01/"
+identity = { artist = "BURIAL", title = "Untrue" }
+fact = { path = "tags.*.name", value = "Deep Dubstep", url_prefix = "https://www.juno.co.uk/products/burial-untrue-vinyl/285827-01/" }
+request = [
+  { method = "GET", url_prefix = "https://www.juno.co.uk/products/burial-untrue-vinyl/285827-01/", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "juno-track-search"
+source = "juno"
+kind = "track"
+form = "search"
+query = "Burial - Archangel"
+identity = { artist = "BURIAL", title = "Archangel" }
+fact = { path = "relations.*.target.name", value = "Untrue", url_prefix = "https://www.juno.co.uk/products/burial-untrue-vinyl/285827-01/" }
+request = [
+  { method = "GET", url_prefix = "https://www.juno.co.uk/search/", role = "html" },
+  { method = "GET", url_prefix = "https://www.juno.co.uk/products/burial-untrue-vinyl/285827-01/", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "juno"
+kind = "track"
+form = "url"
+reason = "Bare Juno product URLs identify releases; track searches verify the named track on its release page."
+
+# The recorded late_loop_lp.html prints STOTT, ANDY; its product title is Late Loop.
+[[case]]
+id = "forcedexposure-album-search"
+source = "forcedexposure"
+kind = "album"
+form = "search"
+query = "STOTT, ANDY - Late Loop"
+identity = { artist = "STOTT, ANDY", title = "Late Loop" }
+fact = { path = "texts.*.kind", value = "label", url_prefix = "https://www.forcedexposure.com/Catalog/andy-stott-late-loop-lp/LOVE.154LP.html" }
+request = [
+  { method = "GET", url_prefix = "https://www.forcedexposure.com/SearchResult.html", role = "html" },
+  { method = "GET", url_prefix = "https://www.forcedexposure.com/Catalog/andy-stott-late-loop-lp/LOVE.154LP.html", role = "html", used_by_fact = true },
+]
+
+# The recorded late_loop_lp.html prints STOTT, ANDY; its product title is Late Loop.
+[[case]]
+id = "forcedexposure-album-url"
+source = "forcedexposure"
+kind = "album"
+form = "url"
+query = "https://www.forcedexposure.com/Catalog/andy-stott-late-loop-lp/LOVE.154LP.html"
+identity = { artist = "STOTT, ANDY", title = "Late Loop" }
+fact = { path = "texts.*.kind", value = "label", url_prefix = "https://www.forcedexposure.com/Catalog/andy-stott-late-loop-lp/LOVE.154LP.html" }
+request = [
+  { method = "GET", url_prefix = "https://www.forcedexposure.com/Catalog/andy-stott-late-loop-lp/LOVE.154LP.html", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "forcedexposure"
+kind = "track"
+form = "search"
+reason = "Forced Exposure searches and parses catalogue products as releases, with no track candidate."
+
+[[skip]]
+source = "forcedexposure"
+kind = "track"
+form = "url"
+reason = "Forced Exposure searches and parses catalogue products as releases, with no track candidate."
+
+# The saved search leads to an older Untrue product URL. Whether it redirects to the current edition is unverified.
+[[case]]
+id = "bleep-album-search"
+source = "bleep"
+kind = "album"
+form = "search"
+query = "Burial - Untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "tags.*.name", value = "Dubstep", url_prefix = "https://bleep.com/release/" }
+request = [
+  { method = "GET", url_prefix = "https://bleep.com/search/query", role = "html" },
+  { method = "GET", url_prefix = "https://bleep.com/release/13113-burial-untrue", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "bleep-album-url"
+source = "bleep"
+kind = "album"
+form = "url"
+query = "https://bleep.com/release/288787-burial-untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "tags.*.name", value = "Dubstep", url_prefix = "https://bleep.com/release/288787-burial-untrue" }
+request = [
+  { method = "GET", url_prefix = "https://bleep.com/release/288787-burial-untrue", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "bleep"
+kind = "track"
+form = "search"
+reason = "Search returns release hits and the search gate requires a track hit for a track query. A known release page can verify a named track."
+
+[[skip]]
+source = "bleep"
+kind = "track"
+form = "url"
+reason = "Bare release URLs identify albums. The parser needs a track name to verify its entry on the release."
+
+# The saved search_truant.json lists the CD first; a controlled product page verifies that edition.
+[[case]]
+id = "phonica-album-search"
+source = "phonica"
+kind = "album"
+form = "search"
+query = "Burial - Truant / Rough Sleeper"
+identity = { artist = "BURIAL", title = "Truant / Rough Sleeper" }
+fact = { path = "links.*.url", value = "https://www.phonicarecords.com/product/burial-truant-rough-sleeper-cd-hyperdub/111125", url_prefix = "https://www.phonicarecords.com/product/burial-truant-rough-sleeper-cd-hyperdub/111125" }
+request = [
+  { method = "POST", url_prefix = "https://www.phonicarecords.com/api/product/json_category_search/Truant/0", role = "html" },
+  { method = "GET", url_prefix = "https://www.phonicarecords.com/product/burial-truant-rough-sleeper-cd-hyperdub/111125", role = "html", used_by_fact = true },
+]
+
+# The saved vinyl product verifies a standalone GET and the shop description.
+[[case]]
+id = "phonica-album-url"
+source = "phonica"
+kind = "album"
+form = "url"
+query = "https://www.phonicarecords.com/product/burial-truant-rough-sleeper-hyperdub/111124"
+identity = { artist = "BURIAL", title = "Truant / Rough Sleeper" }
+fact = { path = "texts.*.publication", value = "Phonica", url_prefix = "https://www.phonicarecords.com/product/burial-truant-rough-sleeper-hyperdub/111124" }
+request = [
+  { method = "GET", url_prefix = "https://www.phonicarecords.com/product/burial-truant-rough-sleeper-hyperdub/111124", role = "html", used_by_fact = true },
+]
+
+# The controlled track search finds the saved vinyl product after falling back to an artist search.
+[[case]]
+id = "phonica-track-search"
+source = "phonica"
+kind = "track"
+form = "search"
+query = "Burial - Rough Sleeper"
+identity = { artist = "BURIAL", title = "Rough Sleeper" }
+fact = { path = "relations.*.target.name", value = "Truant / Rough Sleeper", url_prefix = "https://www.phonicarecords.com/product/burial-truant-rough-sleeper-hyperdub/111124" }
+request = [
+  { method = "POST", url_prefix = "https://www.phonicarecords.com/api/product/json_category_search/Rough%20Sleeper/0", role = "html" },
+  { method = "POST", url_prefix = "https://www.phonicarecords.com/api/product/json_category_search/Burial/0", role = "html" },
+  { method = "GET", url_prefix = "https://www.phonicarecords.com/product/burial-truant-rough-sleeper-hyperdub/111124", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "phonica"
+kind = "track"
+form = "url"
+reason = "Product pages identify releases. To verify a track on a release the adapter requires the track name."
+
+[[case]]
+id = "boomkat-album-search"
+source = "boomkat"
+kind = "album"
+form = "search"
+query = "Burial - Untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "tags.*.name", value = "Dubstep", url_prefix = "https://boomkat.com/artists/burial/releases/rpwizvhj/untrue-c8630b" }
+request = [
+  { method = "GET", url_prefix = "https://boomkat.com/search", role = "html" },
+  { method = "GET", url_prefix = "https://boomkat.com/artists/burial/releases/rpwizvhj/untrue-c8630b", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "boomkat-album-url"
+source = "boomkat"
+kind = "album"
+form = "url"
+query = "https://boomkat.com/artists/burial/releases/rpwizvhj/untrue-c8630b"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "tags.*.name", value = "Dubstep", url_prefix = "https://boomkat.com/artists/burial/releases/rpwizvhj/untrue-c8630b" }
+request = [
+  { method = "GET", url_prefix = "https://boomkat.com/artists/burial/releases/rpwizvhj/untrue-c8630b", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "boomkat"
+kind = "track"
+form = "search"
+reason = "Boomkat search results and product parsers identify releases without emitting a track candidate."
+
+[[skip]]
+source = "boomkat"
+kind = "track"
+form = "url"
+reason = "Boomkat search results and product parsers identify releases without emitting a track candidate."
+
+[[case]]
+id = "norman-album-url"
+source = "norman"
+kind = "album"
+form = "url"
+query = "https://www.normanrecords.com/records/94267-burial-untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "tags.*.name", value = "Dubstep / Drum & Bass / Jungle", url_prefix = "https://www.normanrecords.com/records/94267-burial-untrue" }
+request = [
+  { method = "GET", url_prefix = "https://www.normanrecords.com/records/94267-burial-untrue", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "norman"
+kind = "album"
+form = "search"
+reason = "The adapter requires a product URL supplied in the query or by an earlier source."
+
+[[skip]]
+source = "norman"
+kind = "track"
+form = "search"
+reason = "The adapter requires a known product URL and its parser emits the release, without a track candidate."
+
+[[skip]]
+source = "norman"
+kind = "track"
+form = "url"
+reason = "The adapter requires a known product URL and its parser emits the release, without a track candidate."
+
+# The song URL also appears in the recorded MusicBrainz recording relations.
+[[case]]
+id = "genius-track-search-api"
+source = "genius"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "links.*.url", value = "https://genius.com/Radiohead-paranoid-android-lyrics", url_prefix = "https://genius.com/Radiohead-paranoid-android-lyrics" }
+request = [
+  { method = "GET", url_prefix = "https://api.genius.com/search", role = "api" },
+  { method = "GET", url_prefix = "https://api.genius.com/songs/", role = "api", used_by_fact = true },
+]
+
+[[case]]
+id = "genius-track-search-song-html"
+source = "genius"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+fact = { path = "texts.*.kind", value = "lyrics", url_prefix = "https://genius.com/Radiohead-paranoid-android-lyrics" }
+request = [
+  { method = "GET", url_prefix = "https://api.genius.com/search", role = "api" },
+  { method = "GET", url_prefix = "https://api.genius.com/songs/", role = "api" },
+  { method = "GET", url_prefix = "https://genius.com/Radiohead-paranoid-android-lyrics", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "genius"
+kind = "track"
+form = "url"
+reason = "The adapter searches the API using artist and title. It cannot resolve a direct Genius URL as the lookup input."
+
+[[case]]
+id = "allmusic-album-search"
+source = "allmusic"
+kind = "album"
+form = "search"
+query = "Radiohead - OK Computer"
+identity = { artist = "Radiohead", title = "OK Computer" }
+fact = { path = "texts.*.author", value = "Stephen Thomas Erlewine", url_prefix = "https://www.allmusic.com/album/ok-computer-mw0000024289" }
+request = [
+  { method = "GET", url_prefix = "https://www.allmusic.com/search/albums/", role = "html" },
+  { method = "GET", url_prefix = "https://www.allmusic.com/album/ok-computer-mw0000024289", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "allmusic-album-url"
+source = "allmusic"
+kind = "album"
+form = "url"
+query = "https://www.allmusic.com/album/ok-computer-mw0000024289"
+identity = { artist = "Radiohead", title = "OK Computer" }
+fact = { path = "texts.*.author", value = "Stephen Thomas Erlewine", url_prefix = "https://www.allmusic.com/album/ok-computer-mw0000024289" }
+request = [
+  { method = "GET", url_prefix = "https://www.allmusic.com/album/ok-computer-mw0000024289", role = "html", used_by_fact = true },
+]
+
+# The documented song URL appears as a reference in wikipedia/discogs_url.json. A song page snapshot is unavailable.
+[[case]]
+id = "allmusic-track-search"
+source = "allmusic"
+kind = "track"
+form = "search"
+query = "Radiohead - Karma Police"
+identity = { artist = "Radiohead", title = "Karma Police" }
+fact = { path = "review_links.*.publication", value = "AllMusic", url_prefix = "https://www.allmusic.com/song/karma-police-t1416670" }
+request = [
+  { method = "GET", url_prefix = "https://www.allmusic.com/search/songs/", role = "html" },
+  { method = "GET", url_prefix = "https://www.allmusic.com/song/karma-police-t1416670", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "allmusic"
+kind = "track"
+form = "url"
+reason = "A song page parser needs a track key. With a bare URL and no earlier identity it emits an album candidate."
+
+[[case]]
+id = "albumoftheyear-album-search"
+source = "albumoftheyear"
+kind = "album"
+form = "search"
+query = "Radiohead - OK Computer"
+identity = { artist = "Radiohead", title = "OK Computer" }
+fact = { path = "tags.*.name", value = "Art Rock", url_prefix = "https://www.albumoftheyear.org/album/362-radiohead-ok-computer.php" }
+request = [
+  { method = "GET", url_prefix = "https://www.albumoftheyear.org/search/", role = "html" },
+  { method = "GET", url_prefix = "https://www.albumoftheyear.org/album/362-radiohead-ok-computer.php", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "albumoftheyear-album-url"
+source = "albumoftheyear"
+kind = "album"
+form = "url"
+query = "https://www.albumoftheyear.org/album/362-radiohead-ok-computer.php"
+identity = { artist = "Radiohead", title = "OK Computer" }
+fact = { path = "tags.*.name", value = "Art Rock", url_prefix = "https://www.albumoftheyear.org/album/362-radiohead-ok-computer.php" }
+request = [
+  { method = "GET", url_prefix = "https://www.albumoftheyear.org/album/362-radiohead-ok-computer.php", role = "html", used_by_fact = true },
+]
+
+[[case]]
+id = "albumoftheyear-track-search"
+source = "albumoftheyear"
+kind = "track"
+form = "search"
+query = "Radiohead - There There"
+identity = { artist = "Radiohead", title = "There, There" }
+fact = { path = "relations.*.target.name", value = "There, There", url_prefix = "https://www.albumoftheyear.org/album/54781-radiohead-there-there.php" }
+request = [
+  { method = "GET", url_prefix = "https://www.albumoftheyear.org/search/", role = "html" },
+  { method = "GET", url_prefix = "https://www.albumoftheyear.org/album/54781-radiohead-there-there.php", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "albumoftheyear"
+kind = "track"
+form = "url"
+reason = "A standalone single page URL identifies a release. The track lookup supplies a track name to verify the single tracklist."
+
+# See publication markup evidence in tests/sources/adapters/pressreviews/test_adapter.py.
+[[case]]
+id = "pressreviews-album-search-pitchfork"
+source = "pressreviews"
+kind = "album"
+form = "search"
+query = "Radiohead - Amnesiac"
+identity = { artist = "Radiohead", title = "Amnesiac" }
+include = ["musicbrainz"]
+fact = { path = "texts.*.publication", value = "Pitchfork", url_prefix = "https://pitchfork.com/reviews/albums/6659-amnesiac/" }
+live_skip = "The parser fixture supplies this review URL. No recorded earlier-pass MusicBrainz response supplies the required review link."
+request = [
+  { method = "GET", url_prefix = "https://pitchfork.com/reviews/albums/6659-amnesiac/", role = "html", used_by_fact = true },
+]
+
+# See publication markup evidence in tests/sources/adapters/pressreviews/test_adapter.py.
+[[case]]
+id = "pressreviews-album-search-quietus"
+source = "pressreviews"
+kind = "album"
+form = "search"
+query = "Burial - Tunes 2011 to 2019"
+identity = { artist = "Burial", title = "Tunes 2011 to 2019" }
+include = ["musicbrainz"]
+fact = { path = "texts.*.publication", value = "The Quietus", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/example/" }
+live_skip = "The parser fixture supplies this review URL. No recorded earlier-pass MusicBrainz response supplies the required review link."
+request = [
+  { method = "GET", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/example/", role = "html", used_by_fact = true },
+]
+
+# See publication markup evidence in tests/sources/adapters/pressreviews/test_adapter.py.
+[[case]]
+id = "pressreviews-album-search-wire"
+source = "pressreviews"
+kind = "album"
+form = "search"
+query = "Hen Ogledd - Discombobulated"
+identity = { artist = "Hen Ogledd", title = "Discombobulated" }
+include = ["musicbrainz"]
+fact = { path = "texts.*.publication", value = "The Wire", url_prefix = "https://www.thewire.co.uk/in-writing/essays/hen-ogledd-reviewed" }
+live_skip = "The parser fixture supplies this review URL. No recorded earlier-pass MusicBrainz response supplies the required review link."
+request = [
+  { method = "GET", url_prefix = "https://www.thewire.co.uk/in-writing/essays/hen-ogledd-reviewed", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "pressreviews"
+kind = "track"
+form = "search"
+reason = "The adapter requires a supported review URL from a previous pass. Available review and seed fixtures do not cover a track."
+
+[[skip]]
+source = "pressreviews"
+kind = "track"
+form = "url"
+reason = "The adapter reads only a review URL supplied by an earlier pass. It does not resolve the input URL itself."
+
+[[skip]]
+source = "pressreviews"
+kind = "album"
+form = "url"
+reason = "The adapter reads only a review URL supplied by an earlier pass. It does not resolve the input URL itself."
+
+# The mocked DEADWAX_SEARCH and DEADWAX_REVIEW operations are both POSTs to /graphql.
+[[case]]
+id = "ra-album-search"
+source = "ra"
+kind = "album"
+form = "search"
+query = "Burial - Untrue"
+identity = { artist = "Burial", title = "Untrue" }
+fact = { path = "texts.*.publication", value = "Resident Advisor", url_prefix = "https://ra.co/reviews/4920" }
+request = [
+  { method = "POST", url_prefix = "https://ra.co/graphql", role = "html", occurrence = 1 },
+  { method = "POST", url_prefix = "https://ra.co/graphql", role = "html", used_by_fact = true, occurrence = 2 },
+]
+
+[[skip]]
+source = "ra"
+kind = "track"
+form = "search"
+reason = "The GraphQL search can take a track name. No fixture identifies a matching track review and stable provenance that can witness extraction."
+
+[[skip]]
+source = "ra"
+kind = "track"
+form = "url"
+reason = "The adapter obtains a review ID by searching GraphQL or reading a prior source review link. It does not handle direct review URL input."
+
+[[skip]]
+source = "ra"
+kind = "album"
+form = "url"
+reason = "The adapter obtains a review ID by searching GraphQL or reading a prior source review link. It does not handle direct review URL input."
+
+# The controlled episode response in tests/sources/adapters/nts/test_adapter.py verifies this recording and the broadcast relation.
+[[case]]
+id = "nts-track-search"
+source = "nts"
+kind = "track"
+form = "search"
+query = "Burial - Archangel"
+identity = { artist = "Burial", title = "Archangel" }
+fact = { path = "relations.*.kind", value = "broadcast", url_prefix = "https://www.nts.live/shows/" }
+request = [
+  { method = "GET", url_prefix = "https://www.nts.live/api/v2/search", role = "api" },
+  { method = "GET", url_prefix = "https://www.nts.live/api/v2/shows/", role = "api", used_by_fact = true },
+]
+
+[[skip]]
+source = "nts"
+kind = "track"
+form = "url"
+reason = "The adapter searches the NTS track index, then reads episode details. It does not resolve an episode URL as a track query."
+
+# The controlled test_wfmu_playlist_comment verifies GET index, POST artist plays, and GET playlist.
+[[case]]
+id = "wfmu-track-search"
+source = "wfmu"
+kind = "track"
+form = "search"
+query = "Burial - Archangel"
+identity = { artist = "Burial", title = "Archangel" }
+fact = { path = "relations.*.kind", value = "broadcast", url_prefix = "https://wfmu.org/playlists/shows/" }
+request = [
+  { method = "GET", url_prefix = "https://wfmu.org/artistbrowser.php", role = "html" },
+  { method = "POST", url_prefix = "https://wfmu.org/artistbrowser.php", role = "html" },
+  { method = "GET", url_prefix = "https://wfmu.org/playlists/shows/", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "wfmu"
+kind = "track"
+form = "url"
+reason = "WFMU playlist GETs are reached through artist search. There is no direct track URL operation."
+
+# The controlled Rate Your Music parser tests reproduce the album facts.
+[[case]]
+id = "rateyourmusic-album-search"
+source = "rateyourmusic"
+kind = "album"
+form = "search"
+query = "Radiohead - OK Computer"
+identity = { artist = "Radiohead", title = "OK Computer" }
+fact = { path = "tags.*.name", value = "Art Rock", url_prefix = "https://rateyourmusic.com/release/album/radiohead/ok-computer/" }
+live_skip = "The rollout requires a permitted Rate Your Music route. No permission is documented for this page."
+request = [
+  { method = "GET", url_prefix = "https://rateyourmusic.com/search", role = "html" },
+  { method = "GET", url_prefix = "https://rateyourmusic.com/release/album/radiohead/ok-computer/", role = "html", used_by_fact = true },
+]
+
+# The controlled Rate Your Music parser tests reproduce the album facts.
+[[case]]
+id = "rateyourmusic-album-url"
+source = "rateyourmusic"
+kind = "album"
+form = "url"
+query = "https://rateyourmusic.com/release/album/radiohead/ok-computer/"
+identity = { artist = "Radiohead", title = "OK Computer" }
+fact = { path = "tags.*.name", value = "Art Rock", url_prefix = "https://rateyourmusic.com/release/album/radiohead/ok-computer/" }
+live_skip = "The rollout requires a permitted Rate Your Music route. No permission is documented for this page."
+request = [
+  { method = "GET", url_prefix = "https://rateyourmusic.com/release/album/radiohead/ok-computer/", role = "html", used_by_fact = true },
+]
+
+[[skip]]
+source = "rateyourmusic"
+kind = "track"
+form = "search"
+reason = "Song support exists, but no permitted track witness is documented and the existing parser fixtures cover releases only."
+
+[[skip]]
+source = "rateyourmusic"
+kind = "track"
+form = "url"
+reason = "Song support exists, but no permitted track witness is documented and the existing parser fixtures cover releases only."
+
+# The name form derives a record URL; the site search path is excluded. See whosampled/whosampled.html and sample.html.
+[[case]]
+id = "whosampled-track-search"
+source = "whosampled"
+kind = "track"
+form = "search"
+query = "Daft Punk - One More Time"
+identity = { artist = "Daft Punk", title = "One More Time" }
+fact = { path = "relations.*.recording_offset", value = 8, url_prefix = "https://www.whosampled.com/sample/" }
+live_skip = "Permission for automated access to the recorded track and sample-detail pages is unconfirmed."
+request = [
+  { method = "GET", url_prefix = "https://www.whosampled.com/Daft-Punk/One-More-Time/", role = "html" },
+  { method = "GET", url_prefix = "https://www.whosampled.com/sample/", role = "html", used_by_fact = true },
+]
+
+# The name form derives a record URL; the site search path is excluded. See whosampled/whosampled.html and sample.html.
+[[case]]
+id = "whosampled-track-url"
+source = "whosampled"
+kind = "track"
+form = "url"
+query = "https://www.whosampled.com/Daft-Punk/One-More-Time/"
+identity = { artist = "Daft Punk", title = "One More Time" }
+fact = { path = "relations.*.recording_offset", value = 8, url_prefix = "https://www.whosampled.com/sample/" }
+live_skip = "Permission for automated access to the recorded track and sample-detail pages is unconfirmed."
+request = [
+  { method = "GET", url_prefix = "https://www.whosampled.com/Daft-Punk/One-More-Time/", role = "html" },
+  { method = "GET", url_prefix = "https://www.whosampled.com/sample/", role = "html", used_by_fact = true },
+]
+
+# The search, track, and set fixtures are in tests/fixtures/tracklists/.
+[[case]]
+id = "tracklists-track-search"
+source = "tracklists"
+kind = "track"
+form = "search"
+query = "Daft Punk - One More Time"
+identity = { artist = "Daft Punk", title = "One More Time" }
+fact = { path = "relations.*.target.artist", value = "Eric Hamilton", url_prefix = "https://www.1001tracklists.com/tracklist/" }
+request = [
+  { method = "POST", url_prefix = "https://www.1001tracklists.com/search/result.php", role = "html" },
+  { method = "GET", url_prefix = "https://www.1001tracklists.com/track/j4rvgx/daft-punk-one-more-time/index.html", role = "html" },
+  { method = "GET", url_prefix = "https://www.1001tracklists.com/tracklist/", role = "html", used_by_fact = true },
+]
+
+# The search, track, and set fixtures are in tests/fixtures/tracklists/.
+[[case]]
+id = "tracklists-track-url"
+source = "tracklists"
+kind = "track"
+form = "url"
+query = "https://www.1001tracklists.com/track/j4rvgx/daft-punk-one-more-time/index.html"
+identity = { artist = "Daft Punk", title = "One More Time" }
+fact = { path = "relations.*.target.artist", value = "Eric Hamilton", url_prefix = "https://www.1001tracklists.com/tracklist/" }
+request = [
+  { method = "GET", url_prefix = "https://www.1001tracklists.com/track/j4rvgx/daft-punk-one-more-time/index.html", role = "html" },
+  { method = "GET", url_prefix = "https://www.1001tracklists.com/tracklist/", role = "html", used_by_fact = true },
+]

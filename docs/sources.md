@@ -342,10 +342,37 @@ For one lookup, `--headless`, `--hidden`, or `--headed` overrides shared and per
 
 ## Probing access
 
-`scripts/probe_access.py` is a development script, not part of the package. It measures what a site answers to each transport without running a lookup. `fingerprint` opens a page (default `https://example.com/`) in Patchright, Nodriver, or both and prints the identity the page sees; `matrix` fetches the protected sources' pages through each transport and prints a table of passes, challenges, and refusals. Both take a mode (`--headless`, the default, `--hidden`, or `--headed`), `--mask-headless` or `--no-mask-headless` (on by default, as in the library), and `--profile-dir` to keep a profile per transport instead of using temporary ones. `matrix` also takes `--targets protected|all` (also unprotected HTML pages), `--sources`, `--transports`, `--retries`, `--auto-solve` to click Cloudflare checkboxes, and `--ladder` to try the transports in order in one client under the adapter timeout, as a lookup does. For example, the hidden ladder with auto-solve:
+`scripts/probe_access.py` runs from the checkout. `fingerprint` shows
+the identity a page sees from Patchright or Nodriver. `matrix` compares
+page retrieval across transports and supports Markdown and JSON output.
+Both require `--live` to reach the network. The raw matrix uses an
+adapter's request shape and stops that source's series on refusal or
+rate limiting. `--ladder` puts compatible transports in one client
+under the source timeout. Select `httpx,flaresolverr` with
+`--transports` and give the trusted API endpoint with
+`--flaresolverr-url` to run with the CLI install. Use
+`matrix --help` or `fingerprint --help` for the local browser options.
 
 ```bash
-uv run python scripts/probe_access.py matrix --targets protected --hidden --auto-solve --ladder
+uv run python scripts/probe_access.py lookup-matrix --check
 ```
+
+`lookup-matrix` validates the scenario corpus against the complete
+registry offline by default. It checks both search and direct URL
+coverage for each supported kind, including opt-in and unconfigured
+adapters. Run with `--live` for permitted scenarios. Select individual
+adapters and scenarios with repeatable `--source` and `--case` options.
+Use `--config` for the same operator TOML as the CLI. The matrix loads
+credentials through ordinary Deadwax settings.
+
+The three lookup modes disable the response cache. `native-http`
+uses httpx. `server` selects the FlareSolverr backend and keeps the
+configured HTML order. `remote-html` selects FlareSolverr as the sole
+HTML transport and keeps normal API requests on httpx. Select modes
+with repeatable `--mode` options. The Markdown summary shows fetch,
+parse and fact results separately. `--format json` includes the
+request sequence, responding transport, timings and provenance
+attribution for each case. Unknown origin statuses are `null`.
+`--json PATH` and `--markdown PATH` write either report to disk.
 
 `scripts/check_load_window.py` serves a challenge that clears after the fetch timeout and a slowly streamed page on 127.0.0.1, fetches them through Patchright and Nodriver, and prints each read of the page; `--control` drops the fresh load window to show the head-sized page being accepted without it.

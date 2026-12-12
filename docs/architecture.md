@@ -127,7 +127,12 @@ curl_cffi, Patchright, and Nodriver are imported inside the function that needs 
 
 ### R9. Code outside the package
 
-Tests may import internal modules to test them; CLI tests go through `deadwax.cli.app`. `docs/` scripts import only `deadwax` and `deadwax.cli.settings`. Development scripts in `scripts/` import only `deadwax` and `deadwax.sources`.
+Tests may import internal modules to test them. CLI tests go through
+`deadwax.cli.app`. Scripts in `docs/` import only `deadwax` and
+`deadwax.cli.settings`. Development scripts in `scripts/` use
+`deadwax` and `deadwax.sources`. The lookup matrix also uses
+`deadwax.cli.settings.load_settings()` to load operator credentials and
+settings the same way as the CLI.
 
 ## Lookup flow
 

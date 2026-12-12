@@ -325,3 +325,49 @@ Commit message is `ci(release): publish public Deadwax container images`.
   are stage 5 work.
 - `git diff --check` and `git diff --cached --check` passed before the
   deployment commit.
+
+### 2026-12-12. Stage 2 verification
+
+- Starting revision `2e46c2a`, project version `0.6.0`, Python 3.14.8
+  and uv 0.12.24 on macOS arm64.
+- `uv run python scripts/probe_access.py lookup-matrix --check --format
+  json` found 33 adapters and validated all 138 supported
+  adapter/kind/operation combinations. It listed 108 scenarios,
+  including 14 with explicit live skips, and 35 unavailable operations
+  with reasons. The offline run executed zero cases. Scenarios for the
+  same combination can exercise distinct request paths or publications.
+- `uv run pytest -n 0 tests/test_lookup_matrix.py
+  tests/test_matrix_corpus.py tests/test_probe_access.py` passed 20
+  focused tests. The mocks covered the three press publications seeded
+  by a MusicBrainz pass, provenance rejection for a seed's unrelated
+  fact, MusicBrainz HTTPX routing, Resident Advisor search and review
+  GraphQL POST attribution, Phonica POST incompatibility, unknown
+  origin status, FlareSolverr timeout and service error, blocking,
+  stopping after refusal or 429 and report sanitization.
+- On Docker Engine 29.4.3 and Compose v5.1.3, the CLI-only Deadwax
+  0.6.0 image ran the offline report and the lookup matrix against an
+  isolated local Boomkat fixture. The command inside the image was
+  `python /workspace/scripts/probe_access.py lookup-matrix --live
+  --mode remote-html --case controlled-boomkat-html
+  --case controlled-boomkat-redirect --case controlled-boomkat-missing
+  --case controlled-boomkat-blocked --format json`. The stage 1
+  FlareSolverr v3.5.2 digest served the real `/v1` endpoint. HTML and
+  redirect each yielded the expected sourced text, one FlareSolverr
+  call and a `null` origin status. The next two calls timed out before
+  reaching the controlled origin. After restarting FlareSolverr and
+  rerunning those two cases, the origin 404 produced `fetch=pass`,
+  `parse=parse_failed` and `origin_status=null`. The synthetic refusal
+  produced `blocked` with no extracted fact. The cause of the two
+  initial timeouts was not established.
+- The CLI-only image also ran `matrix --live --sources beatport
+  --transports httpx,flaresolverr --format json` on the isolated
+  network. It skipped both rows with the access reason and zero
+  requests. The two transports were exercised with mocks and the
+  lookup smoke. Local artifacts are under
+  `/private/tmp/deadwax-stage2-smoke-fHBtXS/`.
+- `UV_CACHE_DIR=.cache/uv uv run poe check` passed all formatting,
+  lint, import, type and test checks with 1,921 tests and 97.57%
+  coverage. `UV_CACHE_DIR=.cache/uv uv run --group docs properdocs
+  build --strict` and `git diff --check` passed.
+- The live music-source matrix is stage 3. No public music sources,
+  benchmark or release workflow ran during this stage.
