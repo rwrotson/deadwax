@@ -26,6 +26,7 @@ from deadwax.core import (
 from deadwax.sources._http.browser import BrowserFetcher
 from deadwax.sources._http.cache import ResponseCache, cache_key
 from deadwax.sources._http.challenge import detect_challenge
+from deadwax.sources._http.flaresolverr import FlareSolverrFetcher
 from deadwax.sources._http.impersonate import ImpersonateFetcher
 from deadwax.sources._http.ladder import ENVIRONMENT_ROUTE, Exchange, Ladder, OpenBlockError
 from deadwax.sources._http.messages import (
@@ -136,7 +137,7 @@ def escalation_steps(
 ) -> list[Escalation]:
     """Return the source's transports in order, omitting missing optional packages."""
     return [
-        step for step in selected if step is Escalation.HTTPX or installed(_EXTRA_PACKAGES[step])
+        step for step in selected if step not in _EXTRA_PACKAGES or installed(_EXTRA_PACKAGES[step])
     ]
 
 
@@ -187,6 +188,7 @@ class HttpResources:
     now: Callable[[], datetime] = _utcnow
     rng: random.Random = field(default_factory=random.Random)
     sessions: BrowserSessions = field(default_factory=BrowserSessions)
+    flaresolverr_slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,7 +292,12 @@ class HttpClient:
             steps=steps,
             unavailable=unavailable,
             plain=plain,
-            escalations=resources.escalations,
+            escalations={
+                Escalation.FLARESOLVERR: lambda settings, _: FlareSolverrFetcher(
+                    settings, resources.transport
+                ),
+                **resources.escalations,
+            },
             sessions=resources.sessions,
             proxy=self._proxy,
             route=self._route,
@@ -452,6 +459,7 @@ class HttpClient:
                 cache is not None
                 and error.url is not None
                 and not isinstance(error, OpenBlockError)
+                and Escalation.FLARESOLVERR not in exchange.fetchers
             ):
                 marker = Response(
                     url=error.url,
@@ -471,7 +479,7 @@ class HttpClient:
             content=response.content,
             headers=response.headers,
         )
-        if cache is not None and response.ok:
+        if cache is not None and response.status is not None and response.ok:
             await cache.put(key, response, self.settings.ttl)
         elif cache is not None and response.status == _NOT_FOUND:
             await cache.put(key, response, self.settings.not_found_ttl)
@@ -507,6 +515,9 @@ class HttpClient:
         while True:
             await limiter.acquire()
             exchange.attempts += 1
+            if step is Escalation.FLARESOLVERR:
+                async with self._resources.flaresolverr_slots:
+                    return await self._ladder.send(step, request, exchange)
             try:
                 response = await self._ladder.send(step, request, exchange)
             except TransportError as error:

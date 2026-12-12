@@ -898,3 +898,16 @@ def test_the_timeout_option_wins_over_every_source_setting(
     sources = ("musicbrainz", "nts", "tracklists")
     assert [before.timeout_for(source) for source in sources] == [30, 60, 120]
     assert [after.timeout_for(source) for source in sources] == [5, 5, 5]
+
+
+def test_html_transport_override_disables_automatic_browser_replacement(
+    fake: FakeLookup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DEADWAX_HTTP__BROWSER_BACKEND", "flaresolverr")
+    args = ["lookup", "--track", "Radiohead - Reckoner"]
+    server = runner.invoke(app, args)
+    mixed = runner.invoke(app, [*args, "--html-transport", "httpx,flaresolverr,browser"])
+    assert (server.exit_code, mixed.exit_code) == (0, 0), mixed.output
+    before, after = (call[1].client_settings("tracklists") for call in fake.calls)
+    assert before.html_transports == ("flaresolverr",)
+    assert after.html_transports == ("httpx", "flaresolverr", "browser")

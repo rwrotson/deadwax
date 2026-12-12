@@ -272,6 +272,46 @@ Patchright and Nodriver run in one of three modes. Headless has no window; by de
 
 Browsers run headless unless a source defaults to hidden: Album of the Year, Boomkat, Norman Records, WhoSampled, and 1001Tracklists. A challenged headless page is retried once in a window (`DEADWAX_HTTP__HEADED_FALLBACK`, on by default); hidden pages are not. `--headless`, `--hidden`, and `--headed` override every source for one lookup; `DEADWAX_HTTP__BROWSER_HEADLESS`, `BROWSER_HIDDEN`, and the per-source `BROWSER_HEADLESS` and `BROWSER_HIDDEN` set the saved mode. For a run with no window and nobody solving anything, set `BROWSER_HEADLESS=false`, `BROWSER_HIDDEN=true`, `BROWSER_AUTO_SOLVE=true`, and `HEADED_FALLBACK=false` (see `.env.example`). The details of each mode are below.
 
+## FlareSolverr
+
+Install Deadwax with the `cli` extra and run a separate FlareSolverr container. For
+a CLI on the same host, publish its API only on loopback.
+
+```sh
+docker run -d --name flaresolverr --restart unless-stopped \
+  -p 127.0.0.1:8191:8191 -e LOG_HTML=false \
+  ghcr.io/flaresolverr/flaresolverr:v3.5.2
+```
+
+```toml
+[http]
+browser_backend = "flaresolverr"
+flaresolverr_url = "http://127.0.0.1:8191/v1"
+```
+
+`DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr` alone selects the mode with the
+default loopback URL. For a service on another host, set
+`DEADWAX_HTTP__FLARESOLVERR_URL` to its API URL on a private network or VPN.
+On a shared container network, use the service name and omit the host port
+mapping. Restrict access to trusted clients and restrict the service's browser
+egress from reaching private services. The API loads URLs on the server's behalf.
+
+The mode replaces the first permitted local browser in each HTML chain with
+FlareSolverr and removes the remaining local browser steps. Ordinary HTTP and
+API routes keep their configured behavior. Use `--html-transport httpx,flaresolverr,browser`
+to select a local fallback for one lookup, or `--html-transport browser` to select
+Patchright alone. With `browser_backend = "local"`, a saved per-source list can
+also name `flaresolverr` explicitly when `http.escalation` allows it.
+
+FlareSolverr receives public HTTP GET requests. Requests with credentials, custom
+request headers, bodies, or an explicit source proxy route skip the remote step.
+The service owns browser egress. The API connection itself is direct, independent
+of Deadwax's proxy settings. FlareSolverr returns rendered HTML and a final URL
+with unknown origin status. Its pages and blocks involving the remote step skip
+the cache. Coverage varies by source. POST-based search in Phonica and
+1001Tracklists needs another transport, and CAPTCHA or browser checks can still
+block access. Check the source's supported access route before enabling it.
+
 ## Proxies
 
 By default HTTP transports use proxy variables from the environment; browsers use their own proxy configuration. `.env` does not set proxy variables for other processes. Without the proxy variables, every transport leaves from one address. With an environment proxy on macOS, the browsers connect directly while httpx and curl_cffi use the proxy, so the two groups can meet different answers from the same site.

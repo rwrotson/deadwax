@@ -61,6 +61,9 @@ deadwax is installed from GitHub, for example `pip install 'deadwax[cli] @ git+h
 | `deadwax[browser]` or `deadwax[patchright]` | Patchright Chromium HTML transport (`patchright install chromium`) |
 | `deadwax[nodriver]` | Nodriver Chrome HTML transport (install Chrome separately) |
 
+For server-side HTML browsing, install `deadwax[cli]`, run FlareSolverr separately,
+and set `DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr`. See the FlareSolverr section of the Sources guide.
+
 ## Sources
 
 The Kinds column shows which queries each adapter accepts. Some shop adapters contribute album-level facts to a track query. See the [sources guide](https://rwrotson.github.io/deadwax/sources/) and the [output guide](https://rwrotson.github.io/deadwax/output/).

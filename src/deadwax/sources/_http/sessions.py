@@ -5,12 +5,12 @@ from dataclasses import dataclass, field
 
 from deadwax.core import ConfigurationError, pause_adapter_timeout
 from deadwax.sources._http.messages import BrowserMode, Fetcher
-from deadwax.sources.config import Escalation, HttpSettings
+from deadwax.sources.config import LOCAL_BROWSER_STEPS, Escalation, HttpSettings
 
 type FetcherFactory = Callable[[HttpSettings, str | None], Fetcher]
 
 # Transports that launch a browser shared by the adapters of a client's lookups.
-BROWSER_STEPS = frozenset({Escalation.BROWSER, Escalation.NODRIVER})
+BROWSER_STEPS = LOCAL_BROWSER_STEPS
 
 # Settings that select the browser mode; a session of one key relaunches to change mode.
 _MODE_FIELDS = frozenset(BrowserMode.HEADLESS.settings())

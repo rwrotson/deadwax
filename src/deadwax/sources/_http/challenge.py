@@ -50,7 +50,7 @@ _REFUSAL_STATUSES = frozenset({403, 429, 503})
 
 
 def detect_challenge(
-    status: int,
+    status: int | None,
     headers: Mapping[str, str],
     body: bytes,
     *,

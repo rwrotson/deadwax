@@ -240,6 +240,7 @@ def _source_overrides(
         http["browser_hidden"] = source["browser_hidden"] = hidden
     if html_transport is not None:
         steps = _html_transports(html_transport)
+        http["browser_backend"] = "local"
         http["escalation"] = tuple(step for step in steps if step != "httpx")
         source["html_transports"] = steps
     if source:

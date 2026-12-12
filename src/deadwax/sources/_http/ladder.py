@@ -164,6 +164,43 @@ class Ladder:
             and self._settings.headed_fallback
         )
 
+    def _flaresolverr_skip(self, request: Request, safe_url: str) -> str:
+        if Escalation.FLARESOLVERR not in self._steps:
+            return ""
+        if self._proxy is not None:
+            return "the source has an explicit proxy route"
+        parts = urlsplit(request.url)
+        if (
+            request.method != "GET"
+            or request.body is not None
+            or parts.scheme not in {"http", "https"}
+            or not parts.hostname
+        ):
+            return "only public HTTP GET requests are supported"
+        sensitive = {"authorization", "cookie", "proxy-authorization"}
+        if (
+            safe_url != request.full_url
+            or parts.username is not None
+            or any(name.lower() in sensitive for name in self._headers)
+        ):
+            return "the request contains credentials"
+        if request.headers:
+            return "the request needs custom headers"
+        return ""
+
+    async def _try_step(
+        self,
+        step: Escalation,
+        request: Request,
+        safe_url: str,
+        exchange: Exchange,
+        remote_skip: str,
+    ) -> Response:
+        if step is Escalation.FLARESOLVERR and remote_skip:
+            trace(logger, TraceEvent.HTTP_STEP_SKIPPED, step=step, reason=remote_skip)
+            raise TransportError(f"FlareSolverr skipped: {remote_skip}")
+        return await self._attempt(step, request, safe_url, exchange)
+
     async def fetch(self, request: Request, exchange: Exchange) -> Response:
         """Return the first usable response, trying the transports in order.
 
@@ -176,10 +213,11 @@ class Ladder:
         challenge_reason: str | None = None
         notes: list[str] = []
         incomplete = False
-        level = first = self._level
+        remote_skip = self._flaresolverr_skip(request, safe_url)
+        level = first = self._start_level(remote_skip)
         while (step := self._next_step(level, first, notes)) is not None:
             try:
-                response = await self._attempt(step, request, safe_url, exchange)
+                response = await self._try_step(step, request, safe_url, exchange, remote_skip)
             except TransportError as error:
                 error.url = error.url or safe_url
                 if level == len(self._steps) - 1 and challenge_reason is None:
@@ -198,7 +236,7 @@ class Ladder:
             label = self._label(step)
             tried.append(label)
             problem = self._problem(
-                response, safe_url, label, self._route_of(request), request.required_marker
+                response, safe_url, label, exchange.route or "", request.required_marker
             )
             if problem is None:
                 self._level = level
@@ -214,6 +252,11 @@ class Ladder:
         incomplete |= level < len(self._steps)  # a step was skipped for time
         kind = _failure_type(challenge_reason is not None, incomplete)
         raise self._failure(kind, challenge_reason or reason, tried, notes, safe_url)
+
+    def _start_level(self, remote_skip: str) -> int:
+        if remote_skip and self._steps[self._level] is Escalation.FLARESOLVERR:
+            return 0
+        return self._level
 
     def _failure(
         self,
@@ -237,7 +280,7 @@ class Ladder:
         marker: bytes | None,
     ) -> tuple[str, bool] | None:
         """Return why a page is unusable and whether it is a challenge, or None when usable."""
-        challenge = detect_challenge(
+        challenge = response.challenge or detect_challenge(
             response.status,
             response.headers,
             response.content,
@@ -253,7 +296,7 @@ class Ladder:
                 route=route_name,
             )
             return challenge, True
-        # An error status is classified by its status; only a 2xx page must show the marker.
+        # A known error status is classified by its status; other pages must show the marker.
         if marker is not None and response.ok and marker not in response.content:
             trace(logger, TraceEvent.HTTP_PAGE_INCOMPLETE, url=safe_url, fetcher=label)
             return "required page state missing", False
@@ -299,4 +342,6 @@ class Ladder:
             return await self._fetch_once(step, request)
         finally:
             exchange.fetchers.append(self._label(step))
-            exchange.route = self._route_of(request)
+            exchange.route = (
+                str(step) if step is Escalation.FLARESOLVERR else self._route_of(request)
+            )

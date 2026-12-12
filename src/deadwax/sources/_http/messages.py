@@ -76,14 +76,15 @@ class Response:
     """HTTP response with lowercase header names."""
 
     url: str
-    status: int
+    status: int | None
     content: bytes
     headers: Mapping[str, str] = field(default_factory=dict)
+    challenge: str | None = None
 
     @property
     def ok(self) -> bool:
-        """Whether the status is 2xx."""
-        return 200 <= self.status < 300  # noqa: PLR2004 -- the 2xx status range
+        """Whether the HTML can be used or the known status is 2xx."""
+        return self.status is None or 200 <= self.status < 300  # noqa: PLR2004 -- 2xx
 
     @property
     def text(self) -> str:
