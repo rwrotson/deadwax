@@ -1,17 +1,26 @@
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import httpx
 import pytest
-from scripts.lookup_matrix import MatrixMode, Outcome, RequestSkipped, run_lookup_matrix
+from scripts.lookup_matrix import (
+    MatrixMode,
+    Outcome,
+    RequestSkipped,
+    _markdown,
+    configure_mode,
+    run_lookup_matrix,
+)
 from scripts.matrix_corpus import Case, Corpus, load_corpus
 
-from deadwax import Escalation, HttpSettings, LookupConfig, PerSourceSettings
+from deadwax import Escalation, HttpSettings, LookupConfig, PerSourceSettings, describe_sources
 from deadwax.sources import BoomkatSettings, MusicBrainzSettings, ResidentAdvisorSettings
 
 _BOOMKAT = "https://boomkat.com/releases/untrue-c8630b"
 _BOOMKAT_CANONICAL = "https://boomkat.com/artists/burial/releases/rpwizvhj/untrue-c8630b"
 _BOOMKAT_PAGE = Path(__file__).parent / "fixtures" / "boomkat" / "pages" / "untrue.html"
+_HARDWAX_PAGE = Path(__file__).parent / "fixtures" / "hardwax" / "pages" / "release_55357.html"
 _ALBUM_ID = "40000000-0000-0000-0000-000000000000"
 _ARTIST_ID = "10000000-0000-0000-0000-000000000000"
 _MB_ALBUM = f"https://musicbrainz.org/release-group/{_ALBUM_ID}"
@@ -24,6 +33,21 @@ _CONFIG = LookupConfig(
         musicbrainz=MusicBrainzSettings(rate=1_000), ra=ResidentAdvisorSettings(rate=1_000)
     ),
 )
+
+
+class _Clock:
+    """Fake monotonic clock whose sleep advances time and records the request."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
 
 
 def _boomkat_case() -> Case:
@@ -39,6 +63,10 @@ def _boomkat_case() -> Case:
             "request": [{"method": "GET", "url_prefix": _BOOMKAT, "role": "html"}],
         },
     )
+
+
+def _hardwax_case() -> Case:
+    return next(case for case in load_corpus().case if case.id == "hardwax-album-url")
 
 
 def _release_group(*, review_url: str | None = None) -> httpx.Response:
@@ -185,6 +213,93 @@ async def test_native_trawl_blocked_reply_carries_remote_diagnostics() -> None:
     assert attempt.challenge == "Cloudflare challenge"
     assert attempt.blocked_evidence is True
     assert "private-" not in repr(row)
+
+
+@pytest.mark.asyncio
+async def test_trawl_mode_sends_html_through_trawl_and_reports_every_attempt_field() -> None:
+    config = LookupConfig.model_validate(
+        {
+            "http": {
+                "browser_backend": "flaresolverr",
+                "flaresolverr_url": f"http://{_RPC_HOST}:8191/v1",
+                "trawl_url": "http://trawl:8191/scrape",
+                "retries": 0,
+            },
+        },
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.host, request.url.path) == (
+            "POST",
+            "trawl",
+            "/scrape",
+        )
+        return httpx.Response(
+            200,
+            json={
+                "url": _BOOMKAT_CANONICAL,
+                "html": _BOOMKAT_PAGE.read_text(encoding="utf-8"),
+                "statusCode": 200,
+                "tier": 1,
+                "sessionCached": True,
+                "redirectChain": [f"{_BOOMKAT}?token=private-input", _BOOMKAT_CANONICAL],
+            },
+        )
+
+    case = _boomkat_case()
+    corpus = Corpus(case=(case,))
+    (row,) = await run_lookup_matrix(
+        corpus,
+        config,
+        [MatrixMode.TRAWL],
+        transport=httpx.MockTransport(respond),
+    )
+
+    (attempt,) = row.attempts
+    assert row.fact == "pass"
+    assert row.trawl_calls == 1
+    assert row.flaresolverr_calls == 0
+    assert attempt.method == "GET"
+    assert attempt.tier == 1
+    assert attempt.final_url == "https://boomkat.com"
+    assert attempt.origin_status == 200
+    assert attempt.session is None
+    assert attempt.session_reused is True
+    assert attempt.challenge is None
+    assert attempt.responding_transport == "trawl"
+    assert attempt.redirect_chain == ("https://boomkat.com", "https://boomkat.com")
+    assert "private-" not in repr(row)
+
+    payload = json.loads(json.dumps(asdict(row)))
+    recorded = payload["attempts"][0]
+    assert recorded | {"duration_ms": None} == {
+        "number": 1,
+        "source": "boomkat",
+        "method": "GET",
+        "url": "https://boomkat.com",
+        "final_url": "https://boomkat.com",
+        "origin_status": 200,
+        "fetchers": ["trawl"],
+        "responding_transport": "trawl",
+        "attempts": 1,
+        "duration_ms": None,
+        "result": "pass",
+        "reason": None,
+        "tier": 1,
+        "session": None,
+        "session_reused": True,
+        "challenge": None,
+        "blocked_evidence": False,
+        "redirect_chain": ["https://boomkat.com", "https://boomkat.com"],
+    }
+
+    markdown = _markdown(corpus, describe_sources(config), (row,))
+    assert "## Attempts" in markdown
+    assert "| Scenario | Mode | # | Source | Method | Tier | Final URL | Status" in markdown
+    assert (
+        "| boomkat-album-url | trawl | 1 | boomkat | GET | 1 | https://boomkat.com "
+        "| 200 |  | True |  | trawl | pass |"
+    ) in markdown
 
 
 @pytest.mark.asyncio
@@ -471,8 +586,15 @@ async def test_wikidata_api_error_is_distinct_from_unreadable_search_data(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("backend", ["flaresolverr", "trawl"])
-async def test_api_only_server_case_stays_on_httpx(backend: str) -> None:
+@pytest.mark.parametrize(
+    ("backend", "mode"),
+    [
+        ("flaresolverr", MatrixMode.SERVER),
+        ("trawl", MatrixMode.SERVER),
+        ("flaresolverr", MatrixMode.TRAWL),
+    ],
+)
+async def test_api_only_case_stays_on_httpx_in_remote_modes(backend: str, mode: MatrixMode) -> None:
     case = Case.model_validate(
         {
             "id": "musicbrainz-album-url",
@@ -507,7 +629,7 @@ async def test_api_only_server_case_stays_on_httpx(backend: str) -> None:
     (row,) = await run_lookup_matrix(
         Corpus(case=(case,)),
         LookupConfig.model_validate({"http": {"browser_backend": backend}}),
-        [MatrixMode.SERVER],
+        [mode],
         transport=httpx.MockTransport(respond),
     )
 
@@ -515,6 +637,11 @@ async def test_api_only_server_case_stays_on_httpx(backend: str) -> None:
     assert row.flaresolverr_calls == 0
     assert row.trawl_calls == 0
     assert all(attempt.responding_transport == "httpx" for attempt in row.attempts)
+    if mode is MatrixMode.TRAWL:
+        effective = configure_mode(LookupConfig(), mode)
+        assert effective.http.browser_backend == "trawl"
+        assert effective.sources.of("boomkat").html_transports == (Escalation.TRAWL,)
+        assert Escalation.TRAWL not in effective.sources.of("musicbrainz").html_transports
 
 
 @pytest.mark.asyncio
@@ -621,3 +748,185 @@ async def test_press_uses_prior_pass_but_attributes_only_its_own_fact(
     } == {"pressreviews"}
     assert negative.fact != "pass"
     assert negative.fact_attempts == ()
+
+
+@pytest.mark.asyncio
+async def test_runner_spaces_scenario_lookups_of_the_same_source() -> None:
+    clock = _Clock()
+    requests = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal requests
+        requests += 1
+        return httpx.Response(200, text=_HARDWAX_PAGE.read_text(encoding="utf-8"))
+
+    case = _hardwax_case()
+    rows = await run_lookup_matrix(
+        Corpus(case=(case, case.model_copy(update={"id": "hardwax-second"}))),
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(respond),
+        sleep=clock.sleep,
+        clock=clock,
+    )
+
+    assert requests == 2
+    assert [row.fact for row in rows] == ["pass", "pass"]
+    assert clock.sleeps == [2.0]
+
+
+@pytest.mark.asyncio
+async def test_runner_groups_sources_and_keeps_their_first_appearance_order() -> None:
+    hosts: list[str] = []
+    cases = {case.id: case for case in load_corpus().case}
+    boomkat = _boomkat_case()
+    hardwax = cases["hardwax-album-url"]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(200, text="")
+
+    rows = await run_lookup_matrix(
+        Corpus(
+            case=(
+                boomkat,
+                hardwax,
+                boomkat.model_copy(update={"id": "boomkat-later"}),
+            ),
+        ),
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(respond),
+    )
+
+    assert [row.case_id for row in rows] == [
+        "boomkat-album-url",
+        "boomkat-later",
+        "hardwax-album-url",
+    ]
+    assert hosts == ["boomkat.com", "boomkat.com", "hardwax.com"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [(403, Outcome.ACCESS_REFUSED), (429, Outcome.RATE_LIMITED)],
+)
+async def test_runner_cools_down_after_a_stop(status: int, outcome: Outcome) -> None:
+    clock = _Clock()
+    requests = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal requests
+        requests += 1
+        return httpx.Response(status, text="Access unavailable")
+
+    case = _boomkat_case()
+    rows = await run_lookup_matrix(
+        Corpus(case=(case, case.model_copy(update={"id": "boomkat-after-stop"}))),
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(respond),
+        sleep=clock.sleep,
+        clock=clock,
+    )
+
+    assert requests == 1
+    assert rows[0].result is outcome
+    assert rows[1].result is Outcome.ACCESS_SKIPPED
+    assert rows[1].reason == f"boomkat stopped after {outcome}"
+    assert clock.sleeps == [30.0]
+
+
+@pytest.mark.asyncio
+async def test_force_live_runs_a_scenario_marked_live_skip() -> None:
+    clock = _Clock()
+    requests = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal requests
+        requests += 1
+        return httpx.Response(200, text=_HARDWAX_PAGE.read_text(encoding="utf-8"))
+
+    case = _hardwax_case().model_copy(update={"live_skip": "fixture only"})
+    corpus = Corpus(case=(case,))
+    (guarded,) = await run_lookup_matrix(
+        corpus,
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(respond),
+        sleep=clock.sleep,
+        clock=clock,
+    )
+    (forced,) = await run_lookup_matrix(
+        corpus,
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(respond),
+        force_live=True,
+        sleep=clock.sleep,
+        clock=clock,
+    )
+
+    assert requests == 1
+    assert guarded.result is Outcome.ACCESS_SKIPPED
+    assert guarded.reason == "fixture only"
+    assert forced.fact == "pass"
+    assert clock.sleeps == []
+
+
+@pytest.mark.asyncio
+async def test_force_live_still_honors_missing_credentials_and_a_halted_source() -> None:
+    spotify = next(case for case in load_corpus().case if case.id == "spotify-track-search")
+    guarded_spotify = spotify.model_copy(update={"live_skip": "fixture only"})
+
+    (missing,) = await run_lookup_matrix(
+        Corpus(case=(guarded_spotify,)),
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(lambda request: pytest.fail(str(request.url))),
+        force_live=True,
+    )
+    assert missing.result is Outcome.MISSING_KEY
+    assert "requires" in (missing.reason or "")
+
+    boomkat = _boomkat_case()
+    after_stop = boomkat.model_copy(
+        update={"id": "boomkat-after-stop", "live_skip": "fixture only"}
+    )
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, text="Access unavailable")
+
+    first, second = await run_lookup_matrix(
+        Corpus(case=(boomkat, after_stop)),
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(refuse),
+        force_live=True,
+    )
+    assert first.result is Outcome.ACCESS_REFUSED
+    assert second.result is Outcome.ACCESS_SKIPPED
+    assert second.reason == "boomkat stopped after access_refused"
+
+
+@pytest.mark.asyncio
+async def test_force_live_still_reports_an_unavailable_seed() -> None:
+    case = next(case for case in load_corpus().case if case.id == "wikipedia-album-url")
+    guarded = case.model_copy(update={"live_skip": "fixture only"})
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "musicbrainz.org":
+            return httpx.Response(500, json={})
+        return httpx.Response(200, json={})
+
+    (row,) = await run_lookup_matrix(
+        Corpus(case=(guarded,)),
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(respond),
+        force_live=True,
+    )
+
+    assert row.result is Outcome.SEED_UNAVAILABLE
+    assert row.reason == "seed unavailable from musicbrainz"

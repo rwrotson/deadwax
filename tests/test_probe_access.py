@@ -131,3 +131,17 @@ async def test_raw_commands_require_live_opt_in(
 
     assert caught.value.code == 2
     assert "requires --live" in capsys.readouterr().err
+
+
+@pytest.mark.asyncio
+async def test_lookup_matrix_force_live_requires_live(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        sys, "argv", ["probe_access.py", "lookup-matrix", "--force-live", "--check"]
+    )
+    with pytest.raises(SystemExit) as caught:
+        await probe_access.main()
+
+    assert caught.value.code == 2
+    assert "--force-live requires --live" in capsys.readouterr().err

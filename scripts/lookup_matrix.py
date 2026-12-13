@@ -1,9 +1,10 @@
 import argparse
+import asyncio
 import json
 import logging
 import sys
 import time
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
@@ -52,6 +53,7 @@ class MatrixMode(StrEnum):
     NATIVE_HTTP = "native-http"
     SERVER = "server"
     REMOTE_HTML = "remote-html"
+    TRAWL = "trawl"
 
 
 class Outcome(StrEnum):
@@ -245,6 +247,40 @@ class _Capture:
 
 _capture: ContextVar[_Capture | None] = ContextVar("lookup_matrix_events", default=None)
 
+# Minimum seconds between scenario lookups of one source in a paced run.
+SOURCE_INTERVAL_SECONDS = 2.0
+# Pause after a refusal, challenge or rate-limit stop before the run continues.
+STOP_COOLDOWN_SECONDS = 30.0
+
+type Sleep = Callable[[float], Awaitable[None]]
+
+_COOLDOWN_OUTCOMES = frozenset({Outcome.ACCESS_REFUSED, Outcome.BLOCKED, Outcome.RATE_LIMITED})
+
+
+class _Pacer:
+    """Keep one source's lookups apart and pause after a stop."""
+
+    def __init__(self, sleep: Sleep, clock: Callable[[], float]) -> None:
+        self._sleep = sleep
+        self._clock = clock
+        self._last: dict[str, float] = {}
+
+    async def wait(self, source: str) -> None:
+        now = self._clock()
+        last = self._last.get(source)
+        if last is not None and (delay := SOURCE_INTERVAL_SECONDS - (now - last)) > 0:
+            await self._sleep(delay)
+            now = self._clock()
+        self._last[source] = now
+
+    def mark(self, sources: Collection[str]) -> None:
+        now = self._clock()
+        for source in sources:
+            self._last[source] = now
+
+    async def cool(self) -> None:
+        await self._sleep(STOP_COOLDOWN_SECONDS)
+
 
 class _Collector(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
@@ -291,7 +327,11 @@ def safe_url(value: object) -> str | None:
 
 def configure_mode(config: LookupConfig, mode: MatrixMode) -> LookupConfig:
     """Disable caching and set HTML routing while preserving API clients and budgets."""
-    backend = "trawl" if config.http.browser_backend == "trawl" else "flaresolverr"
+    backend = (
+        "trawl"
+        if mode is MatrixMode.TRAWL or config.http.browser_backend == "trawl"
+        else "flaresolverr"
+    )
     http_changes: dict[str, object] = {
         "browser_backend": backend,
         "retries": 0,
@@ -299,17 +339,21 @@ def configure_mode(config: LookupConfig, mode: MatrixMode) -> LookupConfig:
         "headed_fallback": False,
     }
     sources = config.sources
+    html_sources = {
+        source.source for source in describe_sources(config) if source.access.html_transports
+    }
     if mode is not MatrixMode.SERVER:
         if mode is MatrixMode.NATIVE_HTTP:
             step = Escalation.HTTPX
             http_changes |= {"browser_backend": "local", "escalation": ()}
         else:
-            step = Escalation(backend)
+            step = Escalation.TRAWL if mode is MatrixMode.TRAWL else Escalation(backend)
             http_changes["escalation"] = (step,)
         sources = sources.model_copy(
             update={
                 name: sources.of(name).model_copy(update={"html_transports": (step,)})
                 for name in type(sources).model_fields
+                if name in html_sources
             },
         )
     return config.model_copy(
@@ -498,6 +542,8 @@ def _acceptable(check: RequestCheck, mode: MatrixMode, attempt: Attempt) -> bool
         return False
     if check.role == "api" or mode is MatrixMode.NATIVE_HTTP:
         return attempt.responding_transport == Escalation.HTTPX
+    if mode is MatrixMode.TRAWL:
+        return attempt.responding_transport == Escalation.TRAWL
     if mode is MatrixMode.REMOTE_HTML:
         return attempt.responding_transport in REMOTE_HTML_STEPS
     return True
@@ -827,9 +873,11 @@ def _skip(
     mode: MatrixMode,
     registry: dict[str, SourceInfo],
     halted: dict[str, Outcome],
+    *,
+    force_live: bool = False,
 ) -> LookupRow | None:
     result, reason = Outcome.ACCESS_SKIPPED, None
-    if case.live_skip is not None:
+    if case.live_skip is not None and not force_live:
         reason = case.live_skip
     for name in (case.source, *case.include):
         if reason is not None:
@@ -854,6 +902,61 @@ def _skip(
     return LookupRow(case.id, case.source, case.kind, case.form, mode, result, reason)
 
 
+def _by_source(cases: Sequence[Case]) -> list[list[Case]]:
+    """Group cases by target source in first-appearance order."""
+    groups: dict[str, list[Case]] = {}
+    for case in cases:
+        groups.setdefault(case.source, []).append(case)
+    return list(groups.values())
+
+
+@dataclass(slots=True)
+class _MatrixRun:
+    """State of one mode while its cases run sequentially."""
+
+    mode: MatrixMode
+    client: Deadwax
+    registry: dict[str, SourceInfo]
+    halted: dict[str, Outcome]
+    pacer: _Pacer | None
+    force_live: bool
+
+    async def lookup(self, case: Case) -> LookupRow:
+        if skipped := _skip(
+            case,
+            self.mode,
+            self.registry,
+            self.halted,
+            force_live=self.force_live,
+        ):
+            return skipped
+        if self.pacer is not None:
+            await self.pacer.wait(case.source)
+        names = {case.source, *case.include}
+        stopped = set(self.halted)
+        started = time.monotonic()
+        with _collect_trace(self.halted) as events:
+            dossier = await self.client.lookup(parse_query(case.query, case.kind), include=names)
+        run = _Observation(events, dossier, round((time.monotonic() - started) * 1000))
+        row = _evaluate(case, self.mode, run, self.registry[case.source])
+        self._halt(names, dossier.errors)
+        if self.pacer is not None:
+            self.pacer.mark(names)
+            newly_halted = set(self.halted) - stopped
+            if any(self.halted[name] in _COOLDOWN_OUTCOMES for name in newly_halted):
+                await self.pacer.cool()
+        return row
+
+    def _halt(self, names: Collection[str], errors: Sequence[AdapterError]) -> None:
+        for error in errors:
+            if error.source in names and (result := _adapter_result(error)) in {
+                Outcome.RATE_LIMITED,
+                Outcome.QUOTA,
+                Outcome.ACCESS_REFUSED,
+            }:
+                self.halted.setdefault(error.source, result)
+
+
 async def run_lookup_matrix(  # noqa: PLR0913 -- filters and injectable HTTP transport
     corpus: Corpus,
     config: LookupConfig,
@@ -862,36 +965,27 @@ async def run_lookup_matrix(  # noqa: PLR0913 -- filters and injectable HTTP tra
     case_ids: Collection[str] = (),
     sources: Collection[str] = (),
     transport: httpx.AsyncBaseTransport | None = None,
+    force_live: bool = False,
+    sleep: Sleep | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> list[LookupRow]:
-    """Run selected cases sequentially, sharing each mode's rate limiters."""
+    """Run selected cases sequentially, one source at a time, with optional pacing."""
     rows: list[LookupRow] = []
     halted: dict[str, Outcome] = {}
+    pacer = _Pacer(sleep, clock) if sleep is not None else None
     cases = [
         case
         for case in corpus.case
         if (not case_ids or case.id in case_ids) and (not sources or case.source in sources)
     ]
+    groups = _by_source(cases)
     for mode in modes:
         effective = configure_mode(config, mode)
         registry = {source.source: source for source in describe_sources(effective)}
         async with Deadwax(effective, transport=transport) as client:
-            for case in cases:
-                if skipped := _skip(case, mode, registry, halted):
-                    rows.append(skipped)
-                    continue
-                names = {case.source, *case.include}
-                started = time.monotonic()
-                with _collect_trace(halted) as events:
-                    dossier = await client.lookup(parse_query(case.query, case.kind), include=names)
-                run = _Observation(events, dossier, round((time.monotonic() - started) * 1000))
-                rows.append(_evaluate(case, mode, run, registry[case.source]))
-                for error in dossier.errors:
-                    if error.source in names and (result := _adapter_result(error)) in {
-                        Outcome.RATE_LIMITED,
-                        Outcome.QUOTA,
-                        Outcome.ACCESS_REFUSED,
-                    }:
-                        halted.setdefault(error.source, result)
+            run = _MatrixRun(mode, client, registry, halted, pacer, force_live)
+            for group in groups:
+                rows.extend([await run.lookup(case) for case in group])
     return rows
 
 
@@ -906,6 +1000,11 @@ def add_lookup_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPa
     )
     action.add_argument(
         "--live", action="store_true", help="permit a live run against corpus sources"
+    )
+    parser.add_argument(
+        "--force-live",
+        action="store_true",
+        help="run scenarios marked live_skip; requires --live and still honors stop rules",
     )
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS, help="scenario corpus TOML")
     parser.add_argument("--config", type=Path, help="ordinary Deadwax configuration TOML")
@@ -945,6 +1044,38 @@ def _cell(value: object) -> str:
     return str(value).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
+def _attempt_lines(rows: Sequence[LookupRow]) -> list[str]:
+    attempts = [(row, attempt) for row in rows for attempt in row.attempts]
+    if not attempts:
+        return []
+    lines = [
+        "## Attempts",
+        "",
+        "| Scenario | Mode | # | Source | Method | Tier | Final URL | Status "
+        "| Session | Reused | Challenge | Transport | Result |",
+        "| --- | --- | ---: | --- | --- | ---: | --- | ---: | --- | --- | --- | --- | --- |",
+    ]
+    for row, attempt in attempts:
+        details = (
+            row.case_id,
+            row.mode,
+            attempt.number,
+            attempt.source,
+            attempt.method or "",
+            attempt.tier if attempt.tier is not None else "",
+            attempt.final_url or "",
+            attempt.origin_status if attempt.origin_status is not None else "",
+            attempt.session or "",
+            attempt.session_reused if attempt.session_reused is not None else "",
+            attempt.challenge or "",
+            attempt.responding_transport or "",
+            attempt.result,
+        )
+        lines.append(f"| {' | '.join(_cell(value) for value in details)} |")
+    lines.append("")
+    return lines
+
+
 def _markdown(corpus: Corpus, registry: Sequence[SourceInfo], rows: Sequence[LookupRow]) -> str:
     lines = [
         "# Lookup matrix",
@@ -981,6 +1112,7 @@ def _markdown(corpus: Corpus, registry: Sequence[SourceInfo], rows: Sequence[Loo
             )
             lines.append(f"| {' | '.join(_cell(value) for value in columns)} |")
         lines.append("")
+        lines += _attempt_lines(rows)
     elif fixture_only := [case for case in corpus.case if case.live_skip is not None]:
         lines += [
             "## Fixture-only scenarios",
@@ -1023,6 +1155,8 @@ def _load_matrix_config(args: argparse.Namespace) -> LookupConfig:
 
 async def lookup_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     """Validate the corpus or execute a live matrix with an explicit opt-in."""
+    if args.force_live and not args.live:
+        parser.error("--force-live requires --live")
     try:
         corpus = load_corpus(args.corpus)
         config = _load_matrix_config(args)
@@ -1039,13 +1173,22 @@ async def lookup_command(args: argparse.Namespace, parser: argparse.ArgumentPars
         parser.error("unknown source")
     modes = tuple(MatrixMode(mode) for mode in args.mode) or tuple(MatrixMode)
     rows = (
-        await run_lookup_matrix(corpus, config, modes, case_ids=args.case, sources=args.source)
+        await run_lookup_matrix(
+            corpus,
+            config,
+            modes,
+            case_ids=args.case,
+            sources=args.source,
+            force_live=args.force_live,
+            sleep=asyncio.sleep,
+        )
         if args.live
         else []
     )
     report = {
         "generated_at": datetime.now(UTC).isoformat(),
         "live": args.live,
+        "force_live": args.force_live,
         "registry": _registry_report(registry),
         "scenario_count": len(corpus.case),
         "scenarios": [

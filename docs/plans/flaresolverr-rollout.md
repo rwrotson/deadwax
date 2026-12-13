@@ -1429,3 +1429,49 @@ numbering in force when it was written.
 - The smoke files and logs are under
   `/private/var/folders/my/mym_x4cx6xv37hh2_x3lr3d80000gn/T/opencode/deadwax-stage9.2-smoke/`.
   The disposable Compose project and its volume were removed.
+
+### 2026-12-13. Stage 9.3 verification
+
+- Starting revision `8138676`, Deadwax 0.6.0, Python 3.14.8 and uv
+  0.12.24 on macOS arm64. `scripts/lookup_matrix.py` gained
+  `MatrixMode.TRAWL`: it selects `http.browser_backend=trawl` and the
+  existing `http.trawl_url`, sets the HTML transport to
+  `Escalation.TRAWL` for every source and keeps API requests on HTTPX.
+  The mode disables the cache, retries and concurrent adapters, and
+  leaves the source stop rules in place. The `server` and `remote-html`
+  modes keep their configured backend and FlareSolverr protocol.
+  `docs/sources.md` documents the fourth mode.
+- `--force-live` lets a corpus case with `live_skip` run, including the
+  Rate Your Music, WhoSampled, Beatport and Press Reviews cases. It
+  requires `--live` and otherwise exits 2 with
+  `--force-live requires --live`. It does not bypass a missing
+  credential, a halted source, an unavailable seed or any other stop
+  rule; those cases still report `missing_key`, `access_skipped`,
+  `seed_unavailable` or the observed rule result.
+- A paced live matrix runs one source at a time in first-appearance
+  order. It waits at least 2 seconds before the next scenario lookup of
+  the same source and sleeps 30 seconds after a refusal, challenge or
+  rate-limit stop before continuing. Thirty seconds is well above the
+  per-source interval and the source rate limits, lets a throttle or
+  challenge state settle, and does not stall a 33-source run for
+  minutes. The CLI passes `asyncio.sleep`; tests inject a fake clock and
+  sleep and wait no real time.
+- Every `Attempt` reports its method, tier, final URL, origin status,
+  `session`, `session_reused`, `challenge` and responding transport.
+  JSON serialization carries all fields, and the Markdown report now
+  adds one Attempts row per exchange next to the scenario summary.
+  Tests cover TRAWL HTML routing, the API-only HTTPX invariant,
+  `--force-live` behavior, source grouping and order, spacing, the
+  cooldown and the Markdown/JSON attempt fields.
+- `uv run poe check` passed Ruff format and lint, all 16 import
+  contracts, mypy over 328 files, and 1,982 offline tests at 97.42%
+  branch coverage. `uv run --group docs properdocs build --strict` and
+  `git diff --check` passed.
+- `uv run python scripts/probe_access.py lookup-matrix --check` found 33
+  adapters, 108 scenarios and 35 unavailable operations, and ran zero
+  cases. The same check with `--trawl-url http://trawl:8191/scrape`
+  passed. `lookup-matrix --force-live --check` exited 2 with the
+  required `--live` message.
+- Skipped: all live third-party sources, TRAWL requests and live matrix
+  rows, which belong to stages 9.4 and 9.6. No public music source was
+  contacted.

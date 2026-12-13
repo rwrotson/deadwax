@@ -459,27 +459,40 @@ uv run python scripts/probe_access.py lookup-matrix --check
 `lookup-matrix` validates the scenario corpus against the complete
 registry offline by default. It checks both search and direct URL
 coverage for each supported kind, including opt-in and unconfigured
-adapters. Run with `--live` for permitted scenarios. Select individual
-adapters and scenarios with repeatable `--source` and `--case` options.
-Use `--config` for the same operator TOML as the CLI. The matrix loads
-credentials through ordinary Deadwax settings.
+adapters. Run with `--live` for permitted scenarios. Add `--force-live`
+to run scenarios that carry a `live_skip` entry, such as Rate Your Music,
+WhoSampled, Beatport and Press Reviews. `--force-live` still requires
+`--live` and does not bypass missing credentials, an unavailable seed, a
+halted source or any other stop rule. Select individual adapters and
+scenarios with repeatable `--source` and `--case` options. Use `--config`
+for the same operator TOML as the CLI. The matrix loads credentials
+through ordinary Deadwax settings.
 
-The three lookup modes disable the response cache and retries. `native-http`
+The four lookup modes disable the response cache and retries. `native-http`
 uses httpx. `server` uses the selected remote browser backend and keeps
 the configured HTML order. `remote-html` uses that backend as the sole
-HTML transport and keeps normal API requests on httpx. Set
+HTML transport and keeps normal API requests on httpx. `trawl` selects
+the native TRAWL backend independently of the configured backend, sends
+every HTML request through TRAWL and keeps every API request on httpx; it
+does not make TRAWL a transport for API-only adapters. Set
 `--trawl-url http://trawl:8191/scrape` or
 `--flaresolverr-url http://trawl:8191/v1` to select a protocol and endpoint.
 Without an endpoint flag, the matrix uses TRAWL when configured and
-FlareSolverr by default. Select modes
-with repeatable `--mode` options. A refusal, challenge or rate limit stops
-the affected source across scenarios and modes. The matrix treats
-MusicBrainz HTTP 503 as throttling. Requests withheld by an access
-guard appear as `access_skipped`, with zero network attempts if the
-guard intervened before the first send. A failed
-or halted seed that prevents the target lookup appears as
-`seed_unavailable`. The Markdown summary shows fetch, parse and fact
-results separately. `--format json` includes the
+FlareSolverr by default. Select modes with repeatable `--mode` options.
+
+One source runs at a time in first-appearance order. A live run leaves at
+least two seconds before the next scenario lookup of the same source and
+pauses 30 seconds after a refusal, challenge or rate-limit stop before it
+continues. Source rate limits still space the individual requests inside
+a lookup. A refusal, challenge or rate limit stops the affected source
+across scenarios and modes. The matrix treats MusicBrainz HTTP 503 as
+throttling. Requests withheld by an access guard appear as
+`access_skipped`, with zero network attempts if the guard intervened
+before the first send. A failed or halted seed that prevents the target
+lookup appears as `seed_unavailable`. The Markdown summary shows fetch,
+parse and fact results separately, followed by one Attempts row per
+exchange with its method, tier, final URL, origin status, session and
+reuse, challenge and responding transport. `--format json` includes the
 request sequence, responding transport, timings and provenance
 attribution for each case. Request selectors can match public API query
 parameters internally. Reports omit those parameters. Unknown origin
