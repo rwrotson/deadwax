@@ -508,3 +508,44 @@ def test_track_search_prefers_the_hinted_album_and_length() -> None:
 
 def test_api_requests_ask_for_english_names() -> None:
     assert adapter({}).headers() == {"accept-language": "en"}
+
+
+@pytest.mark.asyncio
+async def test_forced_html_fallback_reads_the_page_through_trawl() -> None:
+    scrapes: list[dict[str, object]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.deezer.com":
+            return httpx.Response(403, content=refused())
+        assert request.url.path == "/scrape"
+        payload = json.loads(request.content)
+        scrapes.append(payload)
+        return httpx.Response(
+            200,
+            json={
+                "url": TRACK_URL,
+                "html": track_page().decode(),
+                "statusCode": 200,
+                "tier": 1,
+                "sessionCached": False,
+            },
+        )
+
+    config = LookupConfig.model_validate(
+        {
+            "sources": {"deezer": {"rate": 1000, "html_transports": ["browser"]}},
+            "http": {"browser_backend": "trawl", "retries": 0, "escalation": ["browser"]},
+        },
+    )
+    adapter = DeezerAdapter(config, HttpResources(transport=httpx.MockTransport(handle)))
+    query = parse_query(TRACK_URL)
+    try:
+        partial = await adapter.lookup(query, context(query))
+    finally:
+        await adapter.aclose()
+
+    (scrape,) = scrapes
+    assert (scrape["url"], scrape.get("method")) == (TRACK_URL, None)
+    assert scrape["maxTier"] == 3
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert partial.candidate.title == "Paranoid Android"

@@ -312,8 +312,150 @@ def test_trawl_policy_is_explicit_per_source() -> None:
         wait_for_selector="#results",
         content_wait_for_selector="main",
     )
-    assert config.client_settings("phonica").trawl is None
+    assert config.client_settings("phonica").trawl == TrawlPolicy(
+        method="POST",
+        hosts=(".phonicarecords.com",),
+        headers=("content-type", "x-requested-with"),
+        session="search",
+        max_tier=3,
+        skip_http=True,
+    )
+    assert config.client_settings("musicbrainz").trawl is None
     assert config.sources.ra.trawl is config.client_settings("ra").trawl
+
+
+# The 19 adapters that read HTML pages. Each has an explicit policy; no API-only
+# adapter gains one.
+HTML_SOURCES = (
+    "odesli",
+    "deezer",
+    "bandcamp",
+    "beatport",
+    "juno",
+    "forcedexposure",
+    "bleep",
+    "phonica",
+    "boomkat",
+    "norman",
+    "genius",
+    "allmusic",
+    "albumoftheyear",
+    "pressreviews",
+    "ra",
+    "wfmu",
+    "rateyourmusic",
+    "whosampled",
+    "tracklists",
+)
+
+# Sources whose checked-in route starts in TRAWL's browser tiers.
+BROWSER_FIRST = (
+    "beatport",
+    "juno",
+    "forcedexposure",
+    "bleep",
+    "phonica",
+    "boomkat",
+    "norman",
+    "allmusic",
+    "albumoftheyear",
+    "ra",
+    "rateyourmusic",
+    "whosampled",
+    "tracklists",
+)
+
+POST_ROUTES = ("phonica", "ra", "wfmu", "tracklists")
+
+
+def test_every_html_adapter_has_an_explicit_trawl_policy() -> None:
+    config = LookupConfig()
+    policies = {source: config.sources.of(source).trawl for source in HTML_SOURCES}
+
+    assert all(policy is not None for policy in policies.values())
+    assert {policy.max_tier for policy in policies.values() if policy is not None} == {3}
+    assert all(config.sources.of(source).trawl is None for source in ("musicbrainz", "itunes"))
+
+
+@pytest.mark.parametrize(
+    ("source", "hosts", "headers", "session"),
+    [
+        (
+            "phonica",
+            (".phonicarecords.com",),
+            ("content-type", "x-requested-with"),
+            "search",
+        ),
+        ("ra", ("ra.co",), ("content-type",), "search"),
+        ("wfmu", ("wfmu.org",), ("content-type",), "search"),
+        (
+            "tracklists",
+            (".1001tracklists.com",),
+            ("content-type",),
+            "search",
+        ),
+    ],
+)
+def test_post_routes_are_exact_grants(
+    source: str,
+    hosts: tuple[str, ...],
+    headers: tuple[str, ...],
+    session: str,
+) -> None:
+    policy = LookupConfig().sources.of(source).trawl
+
+    assert policy is not None
+    assert (
+        policy.method,
+        policy.body_encoding,
+        policy.hosts,
+        policy.headers,
+        policy.session,
+        policy.max_tier,
+    ) == ("POST", "utf-8", hosts, headers, session, 3)
+
+
+def test_get_routes_do_not_grant_a_post_or_a_host() -> None:
+    config = LookupConfig()
+    for source in set(HTML_SOURCES) - set(POST_ROUTES):
+        policy = config.sources.of(source).trawl
+        assert policy is not None
+        assert (policy.method, policy.hosts, policy.session) == ("GET", (), None)
+
+
+def test_browser_first_routes_skip_trawl_tier_one() -> None:
+    config = LookupConfig()
+    for source in HTML_SOURCES:
+        policy = config.sources.of(source).trawl
+        assert policy is not None
+        assert policy.skip_http is (source in BROWSER_FIRST)
+
+
+def test_selectors_use_the_page_wait_of_the_pinned_service() -> None:
+    config = LookupConfig()
+
+    assert config.sources.odesli.trawl == TrawlPolicy(
+        max_tier=3, content_wait_for_selector="#__next"
+    )
+    assert config.sources.bleep.trawl == TrawlPolicy(
+        max_tier=3,
+        skip_http=True,
+        content_wait_for_selector=".product-page.release, .track-list .track",
+    )
+    for source in HTML_SOURCES:
+        policy = config.sources.of(source).trawl
+        assert policy is not None
+        assert policy.wait_for_selector is None
+
+
+def test_bandcamp_keeps_its_post_on_httpx() -> None:
+    policy = LookupConfig().sources.bandcamp.trawl
+
+    assert policy == TrawlPolicy(max_tier=3)
+
+
+def test_deezer_page_is_a_plain_get() -> None:
+    assert LookupConfig().sources.deezer.trawl == TrawlPolicy(max_tier=3)
 
 
 @pytest.mark.parametrize(

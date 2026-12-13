@@ -406,3 +406,71 @@ def test_track_hits_rank_by_the_hinted_album() -> None:
     assert hinted is not None
     assert "1" in plain.url
     assert "2" in hinted.url
+
+
+def trawl_page(url: str, content: bytes, *, tier: int = 2) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "url": url,
+            "html": content.decode(),
+            "statusCode": 200,
+            "tier": tier,
+            "sessionCached": False,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_form_search_and_product_read_share_one_trawl_session() -> None:
+    sessions: list[httpx.Request] = []
+    scrapes: list[dict[str, object]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/sessions":
+            sessions.append(request)
+            return httpx.Response(201, json={"id": "deadwax-phonica-search"})
+        assert request.url.path == "/scrape"
+        payload = json.loads(request.content)
+        scrapes.append(payload)
+        url = str(payload["url"])
+        if url.startswith(SEARCH):
+            content = (PAGES / "search_truant.json").read_bytes()
+            return trawl_page(url, content)
+        return trawl_page(url, (PAGES / "product_111124.html").read_bytes())
+
+    config = LookupConfig.model_validate(
+        {
+            "sources": {"phonica": {"rate": 1000, "html_transports": ["browser"]}},
+            "http": {"browser_backend": "trawl", "retries": 0, "escalation": ["browser"]},
+        },
+    )
+    adapter = PhonicaAdapter(config, HttpResources(transport=httpx.MockTransport(handle)))
+    query = parse_query("Burial - Truant / Rough Sleeper", EntityKind.ALBUM)
+    try:
+        partial = await adapter.lookup(query, LookupContext(query=query))
+    finally:
+        await adapter.aclose()
+
+    (session,) = sessions
+    assert json.loads(session.content) == {"id": "deadwax-phonica-search"}
+    search, product = scrapes
+    assert search["method"] == "POST"
+    assert str(search["url"]).startswith(SEARCH)
+    assert search["headers"] == {
+        "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "x-requested-with": "XMLHttpRequest",
+    }
+    assert search["body"] == "id=0&href=%2Fsearch%2FTruant%2F&offset=0"
+    assert (search["sessionId"], search["maxTier"], search["skipHttp"]) == (
+        "deadwax-phonica-search",
+        3,
+        True,
+    )
+    assert "method" not in product
+    assert (product["sessionId"], product["maxTier"], product["skipHttp"]) == (
+        "deadwax-phonica-search",
+        3,
+        True,
+    )
+    assert any(text.publication == "Phonica" for text in partial.texts)

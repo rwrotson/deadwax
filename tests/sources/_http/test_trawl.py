@@ -32,10 +32,13 @@ def _client(  # noqa: PLR0913 -- the parts of one test client
     trawl: Mapping[str, object] | None = None,
     profile: Profile = Profile.BROWSER,
     spec_headers: Mapping[str, str] | None = None,
+    no_policy: bool = False,
 ) -> HttpClient:
     source_settings: dict[str, object] = {"rate": 10000}
     if profile is Profile.BROWSER:
         source_settings["html_transports"] = ["browser"]
+    if no_policy:
+        source_settings["trawl"] = None
     if trawl is not None:
         source_settings["trawl"] = trawl
     config = LookupConfig.model_validate(
@@ -100,7 +103,7 @@ async def test_native_redirect_diagnostics_and_positive_cache(
 
     cache = ResponseCache(tmp_path / "cache.sqlite")
     try:
-        async with _client(httpx.MockTransport(handle), cache=cache) as client:
+        async with _client(httpx.MockTransport(handle), cache=cache, no_policy=True) as client:
             response = await client.get(_URL + "redirect")
             assert await client.get(_URL + "redirect") == response
     finally:
@@ -315,6 +318,7 @@ async def test_native_policy_rejects_ineligible_requests(
         httpx.MockTransport(handle),
         source="ra",
         trawl=trawl if isinstance(trawl, dict) else None,
+        no_policy=trawl is None,
     ) as client:
         with pytest.raises(TransportError, match=reason):
             await client.request(
@@ -486,7 +490,7 @@ async def test_native_socket_timeout_and_ineligible_requests() -> None:
         calls.append(request)
         raise httpx.ReadTimeout("transport detail", request=request)
 
-    async with _client(httpx.MockTransport(handle)) as client:
+    async with _client(httpx.MockTransport(handle), no_policy=True) as client:
         with pytest.raises(TransportError, match="only public HTTP GET requests"):
             await client.request("POST", _URL + "html", body=b"{}")
         with pytest.raises(TransportError, match="request contains credentials"):
@@ -576,3 +580,44 @@ async def test_native_browser_status_may_be_synthetic(caplog: pytest.LogCaptureF
     (fields,) = _trawl_records(caplog)
     assert fields["fetch_method"] == "browser"
     assert fields["session_reused"] is True
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            "odesli",
+            {"contentWaitForSelector": "#__next"},
+        ),
+        (
+            "bleep",
+            {
+                "contentWaitForSelector": ".product-page.release, .track-list .track",
+                "skipHttp": True,
+            },
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_get_policy_default_sends_its_tier_and_page_wait(
+    source: str,
+    expected: dict[str, object],
+) -> None:
+    sent: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return _page(url="https://song.link/s/record")
+
+    async with _client(
+        httpx.MockTransport(handle),
+        source=source,
+        spec_headers={},
+    ) as client:
+        await client.get("https://song.link/s/record")
+
+    (request,) = sent
+    payload = json.loads(request.content)
+    assert payload["maxTier"] == 3
+    assert "method" not in payload
+    assert {name: payload[name] for name in expected} == expected

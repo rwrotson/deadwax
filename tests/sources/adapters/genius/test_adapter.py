@@ -194,3 +194,56 @@ async def test_annotations_and_lyrics_are_skipped_without_the_texts_facet() -> N
     assert partial.credits
     assert not partial.texts
     assert seen == ["/search", "/songs/42"]
+
+
+@pytest.mark.asyncio
+async def test_song_html_reaches_trawl_without_the_api_token() -> None:
+    api_headers: dict[str, str] = {}
+    scrapes: list[dict[str, object]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.genius.com":
+            api_headers.update(request.headers)
+            return response(request)
+        if request.url.host == "genius.com":
+            return httpx.Response(
+                403,
+                headers={"cf-mitigated": "challenge"},
+                text="Just a moment...",
+            )
+        assert request.url.path == "/scrape"
+        payload = json.loads(request.content)
+        scrapes.append(payload)
+        return httpx.Response(
+            200,
+            json={
+                "url": "https://genius.com/Example-song-lyrics",
+                "html": '<div data-lyrics-container="true">First line<br>Second line</div>',
+                "statusCode": 200,
+                "tier": 1,
+                "sessionCached": False,
+            },
+        )
+
+    config = LookupConfig.model_validate(
+        {
+            "sources": {"genius": {"token": "test-token"}},
+            "http": {"browser_backend": "trawl", "retries": 0, "escalation": ["browser"]},
+        },
+    )
+    adapter = GeniusAdapter(config, HttpResources(transport=httpx.MockTransport(handle)))
+    query = parse_query("Example Artist - Example Song", kind=EntityKind.TRACK)
+    try:
+        partial = await adapter.lookup(query, LookupContext(query=query))
+    finally:
+        await adapter.aclose()
+
+    assert api_headers["authorization"] == "Bearer test-token"
+    (scrape,) = scrapes
+    assert (scrape["url"], scrape.get("method")) == ("https://genius.com/Example-song-lyrics", None)
+    assert scrape["maxTier"] == 3
+    trawl_headers = scrape.get("headers")
+    assert not isinstance(trawl_headers, dict) or "authorization" not in trawl_headers
+    assert next(text.body for text in partial.texts if text.kind is TextKind.LYRICS) == (
+        "First line\nSecond line"
+    )

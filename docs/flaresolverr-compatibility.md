@@ -538,3 +538,72 @@ statement, then record the challenge type or other obstacle. The four
 POST-dependent cases (Phonica search, Resident Advisor GraphQL, WFMU
 search and 1001Tracklists search) need an HTTPX request path and stay
 distinct from TRAWL's GET-only HTML transport.
+
+## Stage 9.4 routes and adapters, 2026-12-13
+
+Stage 9.4 is offline-only: no public music source and no TRAWL request
+was made. Each row records the route the adapter actually sends, the
+checked-in `TrawlPolicy`, and the status the operator should expect in
+stage 9.6. `route-ready` means the route is implemented and its request
+shape is covered by offline tests; `blocker` means the live route also
+needs the named decision or fixture. Search and direct-open stay
+separate.
+
+The plan's parenthetical "4 headful cap" does not match the pinned
+TRAWL 2.0.0 source. `packages/tiers/src/orchestrator.ts` runs tier 1 as
+plain HTTP, tier 2 as a browser with the cached session, tier 3 as a
+fresh browser, and tier 4 as residential-proxy escalation. A headful
+browser is selected inside the browser tiers when the service meets
+DataDome; it is not a tier. Every checked-in policy therefore stops at
+3 (`max_tier=3`). Tier 4 needs a residential proxy and stays an
+operator decision, as the stage 9 ladder requires. The same source
+shows `waitForSelector` only ends a `captureResponses` settle window,
+while `contentWaitForSelector` waits for the visible page; the page
+waits below use the latter.
+
+| Adapter | Search route | Direct route | Implemented TRAWL policy | Status | Blocker class |
+| --- | --- | --- | --- | --- | --- |
+| Odesli | GET `song.link/` then `song.link/s/…` | GET `song.link/https%3A…` then the landing page | GET, tier 3, `contentWaitForSelector=#__next` | route-ready | `unverified` |
+| Deezer | API search on HTTPX; page GET only after an API failure | API GET then the storefront page | GET, tier 3 | route-ready | `unverified` |
+| Bandcamp | Autocomplete POST on HTTPX, page GET on TRAWL | Page GET on TRAWL | GET only, tier 3; no POST grant | blocker | `robots` |
+| Beatport | GET `/search/tracks` or `/search/releases` | GET track or release | GET, tier 3, `skip_http`; `__NEXT_DATA__` parser already present | blocker | `licensed_api` |
+| Juno | GET `/search/` | GET product | GET, tier 3, `skip_http`; refreshed selectors are not recorded | blocker | `challenge` |
+| Forced Exposure | GET `/SearchResult.html` | GET `/Catalog/…` | GET, tier 3, `skip_http` | blocker | `challenge` |
+| Bleep | GET `/search/query` | GET `/release/288787-burial-untrue` | GET, tier 3, `skip_http`, `contentWaitForSelector=.product-page.release, .track-list .track` | blocker | `permission` |
+| Phonica | POST form `/api/product/json_category_search/<term>/0`, then product GET | GET product | POST form, hosts `.phonicarecords.com`, `content-type` and `x-requested-with`, session `search`, tier 3, `skip_http` | blocker | `challenge` |
+| Boomkat | GET `/search` | GET release | GET, tier 3, `skip_http` | blocker | `challenge` |
+| Norman Records | unavailable | GET `/records/…` | GET, tier 3, `skip_http` | blocker | `challenge` |
+| Genius | API search on HTTPX, then song HTML GET | API search, then song HTML GET | GET, tier 3; the page client is unauthorized | blocker | `permission` |
+| AllMusic | GET `/search/albums` or `/search/songs` | GET album or song | GET, tier 3, `skip_http` | blocker | `permission` |
+| Album of the Year | GET `/search/` | GET album | GET, tier 3, `skip_http` | blocker | `authorization` |
+| Press Reviews | Earlier-pass review link, then publisher GET | no direct resolution | GET, tier 3 | blocker | `needs_live_fixture` |
+| Resident Advisor | POST `https://ra.co/graphql` twice | no direct resolution | POST JSON, host `ra.co`, `content-type`, session `search`, tier 3, `skip_http` | blocker | `challenge` |
+| WFMU | GET `artistbrowser.php`, POST form, GET playlists | unavailable | POST form, host `wfmu.org`, `content-type`, session `search`, tier 3 | blocker | `permission` |
+| Rate Your Music | GET `/search` | GET release | GET, tier 3, `skip_http` | blocker | `permission` |
+| WhoSampled | Constructs a track URL; robots excludes site search | GET track and sample detail | GET, tier 3, `skip_http` | blocker | `robots` |
+| 1001Tracklists | POST form `/search/result.php`, then GET track and sets | GET track and sets | POST form, hosts `.1001tracklists.com`, `content-type`, session `search`, tier 3, `skip_http` | blocker | `challenge` |
+
+The four POST routes share one derived session per source so the
+search clearance survives the detail hop: `deadwax-phonica-search`,
+`deadwax-ra-search`, `deadwax-wfmu-search` and
+`deadwax-tracklists-search`. Bandcamp keeps its autocomplete and mobile
+JSON on HTTPX and has no TRAWL POST. Genius sends its API token only on
+HTTPX; the song HTML uses the unauthorized page client. Juno's refreshed
+selectors are a second, `needs_live_fixture` blocker behind its
+challenge. Press Reviews has real Pitchfork and Wire URLs but no
+recorded seed; its Quietus URL is the primary synthetic witness and stays
+`needs_live_fixture`.
+
+### Stage 7 holds
+
+| Hold | Rows | Recorded result | Status | Blocker class |
+| --- | ---: | --- | --- | --- |
+| Last.fm | 4 | No request. API terms require caching according to response headers; the matrix disables cache | blocker | `permission` |
+| SoundCloud | 4 | No request. The website-facing `api-v2.soundcloud.com` route has unconfirmed permission; two album witnesses are mocked | blocker | `permission` |
+| NTS | 1 | No request. The supporter terms do not grant `www.nts.live/api/v2/` access | blocker | `permission` |
+| MusicBrainz | 8 | 1 HTTP 503 `rate_limited`; seven rows skipped by the source stop | blocker | `unverified` |
+| Discogs | 7 | 2 pass. Master `97203` replaces corpus `21491`, and two artist/label exchanges share the `/releases` prefix | blocker | `parser` |
+
+The other 14 adapters keep their stage 7 rows and make zero TRAWL calls.
+The stage 9 main status stays planned: stages 9.5–9.7 are not part of
+this entry.

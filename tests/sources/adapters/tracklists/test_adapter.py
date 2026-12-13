@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import httpx
@@ -5,7 +6,7 @@ import pytest
 
 from deadwax import ErrorKind, RelationKind, TrackQuery, UnresolvedQuery
 from deadwax.sources import PerSourceSettings, TracklistsSettings
-from deadwax.sources.config import Escalation, LookupConfig
+from deadwax.sources.config import Escalation, HttpSettings, LookupConfig
 from deadwax.sources.lookup import lookup
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "tracklists"
@@ -211,3 +212,72 @@ async def test_a_failed_set_keeps_the_others(readable: int) -> None:
     mixes = [item for item in dossier.relations if item.kind is RelationKind.MIX]
     assert len(mixes) == readable
     assert {error.kind for error in dossier.errors} == {ErrorKind.BLOCKED}
+
+
+def trawl_page(url: str, content: bytes) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "url": url,
+            "html": content.decode(),
+            "statusCode": 200,
+            "tier": 1,
+            "sessionCached": False,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_search_form_post_carries_the_derived_session() -> None:
+    sessions: list[httpx.Request] = []
+    scrapes: list[dict[str, object]] = []
+    search = (FIXTURES / "search.html").read_bytes()
+    track = (FIXTURES / "tracklists.html").read_bytes()
+    dj_set = (FIXTURES / "set.html").read_bytes()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/sessions":
+            sessions.append(request)
+            return httpx.Response(201, json={"id": "deadwax-tracklists-search"})
+        assert request.url.path == "/scrape"
+        payload = json.loads(request.content)
+        scrapes.append(payload)
+        url = str(payload["url"])
+        if payload.get("method") == "POST":
+            return trawl_page(url, search)
+        return trawl_page(url, dj_set if "/tracklist/" in url else track)
+
+    config = LookupConfig(
+        sources=PerSourceSettings(
+            tracklists=TracklistsSettings(rate=1000, html_transports=(Escalation.BROWSER,)),
+        ),
+        http=HttpSettings(
+            browser_backend="trawl",
+            retries=0,
+            escalation=(Escalation.BROWSER,),
+        ),
+    )
+    dossier = await lookup(
+        TrackQuery(artist="Daft Punk", title="One More Time"),
+        config,
+        include=["tracklists"],
+        transport=httpx.MockTransport(handle),
+    )
+
+    (session,) = sessions
+    assert json.loads(session.content) == {"id": "deadwax-tracklists-search"}
+    post, *reads = scrapes
+    assert (post["url"], post["method"]) == (
+        "https://www.1001tracklists.com/search/result.php",
+        "POST",
+    )
+    assert post["headers"] == {"content-type": "application/x-www-form-urlencoded"}
+    assert post["body"] == "main_search=Daft+Punk+One+More+Time&search_selection=2"
+    assert (post["sessionId"], post["maxTier"], post["skipHttp"]) == (
+        "deadwax-tracklists-search",
+        3,
+        True,
+    )
+    assert reads
+    assert all("method" not in read for read in reads)
+    assert any(item.kind is RelationKind.MIX for item in dossier.relations)

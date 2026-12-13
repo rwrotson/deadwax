@@ -1475,3 +1475,64 @@ numbering in force when it was written.
 - Skipped: all live third-party sources, TRAWL requests and live matrix
   rows, which belong to stages 9.4 and 9.6. No public music source was
   contacted.
+
+### 2026-12-13. Stage 9.4 verification
+
+- Starting revision `9f4eeaa`, Deadwax 0.6.0, Python 3.14.8 and uv
+  0.12.24 on macOS arm64. This entry is offline only: no public music
+  source and no TRAWL request was made, and stages 9.5–9.7 were not
+  started. The stage 9 main status stays planned.
+- Added explicit `TrawlPolicy` defaults to the 19 HTML settings classes
+  in `src/deadwax/sources/config.py`. The four POST routes are Phonica's
+  form search (`content-type` and `x-requested-with`, hosts
+  `.phonicarecords.com`, session `search`), Resident Advisor's GraphQL
+  JSON (`ra.co`, session `search`), WFMU's form search (`wfmu.org`,
+  session `search`) and 1001Tracklists' form search
+  (`.1001tracklists.com`, session `search`). All four derive one
+  `deadwax-<source>-search` session for the detail hop. Bandcamp keeps
+  its autocomplete POST on HTTPX and has no TRAWL POST grant. Genius
+  keeps its token on the HTTPX API client and reads song HTML through
+  the unauthorized page client.
+- Corrected the plan's tier semantics from the pinned 2.0.0 source:
+  `packages/tiers/src/orchestrator.ts` runs tier 1 as HTTP, tier 2 as a
+  cached-session browser, tier 3 as a fresh browser and tier 4 as
+  residential-proxy escalation. A headful browser is selected inside
+  the browser tiers on DataDome, not by a tier. Every checked-in policy
+  therefore caps at `max_tier=3`; tier 4 needs a residential proxy and
+  remains an operator decision. The table's "4 headful cap" is
+  corrected by this entry.
+- The same source makes `waitForSelector` a `captureResponses` settle
+  option, not a page wait. Odesli and Bleep use
+  `contentWaitForSelector`; Odesli waits for `#__next` and Bleep for
+  `.product-page.release, .track-list`, both present in the recorded
+  pages. The other 17 policies add only their tier cap, `skip_http`, a
+  session or the exact POST grant. Beatport's `__NEXT_DATA__` parser was
+  already covered by `page_props` and the six recorded pages; no parser
+  change was needed. The checked-in pages do not witness refreshed Juno
+  selectors, so that row records `needs_live_fixture`.
+- Corpus changes: the Bleep search witness now uses the recorded
+  `https://bleep.com/release/288787-burial-untrue` page instead of the
+  bare release prefix, and Beatport's four fixture-only reasons name the
+  licensed partner API and provider permission. Press Reviews reasons
+  record the implemented route and the missing seed; the Quietus witness
+  stays synthetic because no real Quietus review link is recorded. No
+  `live_skip` was removed: each remaining entry records a real
+  permission, robots, licensed-API, forced-fallback or missing-fixture
+  limitation, not a transport that stage 9.4 implemented.
+- Added offline tests for every policy shape, the four POST bodies,
+  headers, host allowlists and derived sessions through a mock TRAWL
+  transport, header and credential rejection, the tier cap and selectors,
+  Bandcamp's HTTPX/TRAWL split, Deezer's forced HTML fallback and
+  Genius's token-free page request. Existing transport tests that
+  expected no policy now state `no_policy=True` explicitly.
+- `uv run poe check` passed Ruff format and lint, all 16 import
+  contracts, mypy over 328 files, and 2,001 offline tests at 97.45%
+  branch coverage. `uv run --group docs properdocs build --strict` and
+  `git diff --check` passed. `uv run python scripts/probe_access.py
+  lookup-matrix --check` and the same check with
+  `--trawl-url http://trawl:8191/scrape` both passed: 33 adapters,
+  108 scenarios, 35 unavailable operations and zero cases run.
+- The [compatibility report](../flaresolverr-compatibility.md#stage-94-routes-and-adapters-2026-12-13)
+  records the 19-adapter disposition and the stage 7 holds. Live source
+  requests, TRAWL calls, stage 9.5 parser repair, stage 9.6 escalation
+  and stage 9.7 acceptance were skipped.

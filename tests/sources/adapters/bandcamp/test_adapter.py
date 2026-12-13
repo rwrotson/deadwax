@@ -452,3 +452,56 @@ async def test_known_page_of_a_label_credited_compilation_survives_the_merge() -
     assert isinstance(dossier.identity, RecordIdentity)
     assert dossier.identity.artist is not None
     assert dossier.identity.artist.value == "Various Artists"
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_stays_on_httpx_while_pages_use_trawl() -> None:
+    direct: list[httpx.Request] = []
+    scrapes: list[dict[str, object]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "127.0.0.1":
+            assert request.url.path == "/scrape"
+            payload = json.loads(request.content)
+            scrapes.append(payload)
+            return httpx.Response(
+                200,
+                json={
+                    "url": ALBUM,
+                    "html": ALBUM_PAGE.decode(),
+                    "statusCode": 200,
+                    "tier": 1,
+                    "sessionCached": False,
+                },
+            )
+        direct.append(request)
+        if request.url.path == "/api/bcsearch_public_api/1/autocomplete_elastic":
+            status, body = search(result("a", 1, "Record", ALBUM))
+            return httpx.Response(status, content=body)
+        assert request.url.path == "/api/mobile/24/tralbum_details"
+        return httpx.Response(200, content=details(1, "a", "Label"))
+
+    config = LookupConfig.model_validate(
+        {
+            "sources": {"bandcamp": {"rate": 1000, "html_transports": ["browser"]}},
+            "http": {"browser_backend": "trawl", "retries": 0, "escalation": ["browser"]},
+        },
+    )
+    adapter = BandcampAdapter(config, HttpResources(transport=httpx.MockTransport(handle)))
+    query = parse_query("Band - Record", EntityKind.ALBUM)
+    try:
+        partial = await adapter.lookup(query, LookupContext(query=query))
+    finally:
+        await adapter.aclose()
+
+    search_request = next(
+        request for request in direct if request.url.path.endswith("autocomplete_elastic")
+    )
+    assert search_request.method == "POST"
+    assert json.loads(search_request.content)["search_text"] == "Band Record"
+    (scrape,) = scrapes
+    assert (scrape["url"], scrape.get("method")) == (ALBUM, None)
+    assert scrape["maxTier"] == 3
+    assert "hosts" not in scrape
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert [label.name for label in partial.candidate.labels] == ["Label"]

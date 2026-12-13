@@ -83,7 +83,7 @@ The README lists deferred sources and those deadwax will not use.
 
 ## Bandcamp
 
-- **Access** uses public HTML for release and account pages and plain HTTP for the autocomplete and mobile `tralbum_details` endpoints.
+- **Access** uses public HTML for release and account pages and plain HTTP for the autocomplete and mobile `tralbum_details` endpoints. Page GETs may use the configured browser transport, including the native TRAWL policy; the autocomplete POST never does.
 - **Finds the record by:** the query URL, a Bandcamp link from MusicBrainz, else a search. The HTML search page is tried when the search endpoint fails. If both search routes fail, a direct artist-subdomain URL is accepted only after its page confirms the requested artist, title, and kind.
 - **Compilations:** for an album credited to various artists, the search is `"{title} {label}"` (the title alone without a `label` hint), because the autocomplete needs every word to match and no band is called `Various Artists`. A result is accepted when its title matches and its band is various artists or the hinted label; a release credited to the hinted label is reported as by `Various Artists` with that label. Without a label hint, a title alone is never enough. The direct URL uses the label's squashed name as subdomain.
 - **Contributes:** tags, About and Credits texts, simple credits, fan comments, recommendations as `similar`, the label from the mobile API, and the label's other releases when the label is the selling account; for a track page whose track can be played, the `mp3-128` stream as the track link's `preview_url` (an `https` URL on `bcbits.com`; nothing is downloaded); the cover from the page's `art_id` (or the mobile API's) as `https://f4.bcbits.com/img/a{art_id}_0.jpg`, the original upload, or the smallest of the 350, 700, and 1200 px renditions (`_2`, `_5`, `_10`) that reaches `artwork_min_size`; its real size is unknown.
@@ -217,12 +217,12 @@ Both are opt-in and search release titles through the matching gate. Forced Expo
 
 ## Phonica, Boomkat, and Norman Records
 
-Phonica is opt-in. It uses headless Patchright and sends search POSTs from the browser page with its profile cookies, searching the release title and artist separately. Sucuri's flat "You don't have permission to access this resource" 403 is recognised as `blocked` (`Sucuri 403`) instead of `failed`; with the default browser-only ladder the source then reports `blocked`. Boomkat and Norman Records are opt-in. Boomkat searches through the matching gate and reads its editorial description and genres; it uses hidden Patchright by default, then hidden Nodriver. Norman Records uses hidden Nodriver, then hidden Patchright, and reads a direct product URL or one supplied by an earlier source; its text search is unavailable. The verified *Untrue* product has no staff review, so it contributes identity and genres only. Boomkat and Norman Records returned Cloudflare challenges in headless mode during the live probe; Norman Records' challenge often needs `http.browser_auto_solve`.
+Phonica is opt-in. It uses headless Patchright and sends search POSTs from the browser page with its profile cookies, searching the release title and artist separately. With the native TRAWL backend, the checked-in policy grants that form POST, the exact `www.phonicarecords.com` host, `Content-Type` and `X-Requested-With`, and one derived session for the product read; Sucuri's flat "You don't have permission to access this resource" 403 is recognised as `blocked` (`Sucuri 403`) instead of `failed`, so a refused route reports `blocked`. Boomkat and Norman Records are opt-in. Boomkat searches through the matching gate and reads its editorial description and genres; it uses hidden Patchright by default, then hidden Nodriver. Norman Records uses hidden Nodriver, then hidden Patchright, and reads a direct product URL or one supplied by an earlier source; its text search is unavailable. The verified *Untrue* product has no staff review, so it contributes identity and genres only. Boomkat and Norman Records returned Cloudflare challenges in headless mode during the live probe; Norman Records' challenge often needs `http.browser_auto_solve`. Their TRAWL policies start in the browser tiers because of those challenges.
 
 ## Genius
 
 - **Group:** `catalogues`; in the default set.
-- **Access:** Genius API with `DEADWAX_SOURCES__GENIUS__TOKEN`; the song page is fetched separately for lyrics. Without a token the source is `skipped`.
+- **Access:** Genius API with `DEADWAX_SOURCES__GENIUS__TOKEN`; the song page is fetched separately for lyrics. Without a token the source is `skipped`. The token is sent only on the API requests; the song page uses a separate unauthorized client, so a TRAWL request never carries it.
 - **Finds the record by:** track search through the matching gate. Album queries contribute no facts.
 - **Contributes:** description and annotations as texts, writers and producers as credits, samples, covers, remixes and interpolations as directional relations, a song link, and full lyrics when present in the page HTML. A blocked page leaves API facts available and records an error.
 
@@ -249,7 +249,7 @@ Phonica is opt-in. It uses headless Patchright and sends search POSTs from the b
 
 - **Pass:** links; in the default set; group `press`.
 - **Contributes:** full available review text, author, and artist and label biographies from GraphQL for linked RA reviews.
-- **Limits:** finds reviews by GraphQL search or an earlier review link. [RA discontinued DJ charts](https://ra.co/news/74703), so no chart relations are extracted.
+- **Limits:** finds reviews by GraphQL search or an earlier review link. Both operations submit JSON to `https://ra.co/graphql`; with the native TRAWL backend the checked-in policy grants that POST on the exact host and a derived session for the review. [RA discontinued DJ charts](https://ra.co/news/74703), so no chart relations are extracted.
 
 ## Escalation ladder
 
@@ -361,6 +361,27 @@ tier cap, an optional derived session, and the selectors to wait for.
 Nothing is global: a source without a policy still sends only bare GETs,
 and API requests continue to use httpx.
 
+Every checked-in HTML policy stops at tier 3. TRAWL 2.0.0 runs tier 1 as
+plain HTTP, tier 2 as a browser with the cached session, tier 3 as a
+fresh browser, and tier 4 as residential-proxy escalation; a headful
+browser is chosen inside the browser tiers when the service meets
+DataDome. Tier 4 needs a residential proxy and stays an operator decision.
+
+| Route | Sources | Policy |
+| --- | --- | --- |
+| Form POST search | Phonica, WFMU, 1001Tracklists | Exact host, `Content-Type`, derived session; Phonica also sends `X-Requested-With` |
+| GraphQL POST | Resident Advisor | `https://ra.co/graphql`, `Content-Type: application/json`, derived session |
+| Browser-first GET | Beatport, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, Album of the Year, Rate Your Music, WhoSampled, 1001Tracklists | `skip_http` starts at tier 2 |
+| Page wait | Odesli (`#__next`), Bleep (`.product-page.release, .track-list .track`) | `contentWaitForSelector` before the browser page is read |
+| Plain GET | Deezer, Bandcamp, Genius, Press Reviews | Tier 3, no method or host beyond the GET contract |
+
+Bandcamp's autocomplete and mobile JSON stay on HTTPX and no TRAWL POST
+is granted. Genius sends its API token only on HTTPX; its song HTML uses
+the unauthorized page client. The policies live in each source's settings
+class in `deadwax.sources.config` and can be overridden with the nested
+`DEADWAX_SOURCES__<SOURCE>__TRAWL__*` settings or a
+`[sources.<source>.trawl]` table.
+
 Deadwax reads the HTML and final URL. It caches eligible responses
 with a known origin status using the ordinary TTLs. TRAWL 2.0.0 can
 supply HTTP 200 for a browser page whose origin status is unknown,
@@ -407,9 +428,11 @@ request headers, bodies, or an explicit source proxy route skip the remote step.
 The service owns browser egress. The API connection itself is direct, independent
 of Deadwax's proxy settings. FlareSolverr returns rendered HTML and a final URL
 with unknown origin status. Its pages and blocks involving the remote step skip
-the cache. Coverage varies by source. POST-based search in Phonica and
-1001Tracklists needs another transport, and CAPTCHA or browser checks can still
-block access. Check the source's supported access route before enabling it.
+the cache. Coverage varies by source. Phonica, Resident Advisor, WFMU and
+1001Tracklists search with a POST; the native TRAWL policy carries those
+requests, while the FlareSolverr-compatible API accepts only GET. CAPTCHA or
+browser checks can still block access. Check the source's supported access
+route before enabling it.
 
 ## Proxies
 

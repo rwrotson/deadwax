@@ -181,3 +181,80 @@ async def test_a_failed_review_keeps_the_others(good: str | None) -> None:
 
     assert [text.body for text in partial.texts] == ["Full review."]
     assert len(partial.errors) == 1
+
+
+def trawl_page(url: str, content: bytes, *, tier: int = 2) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "url": url,
+            "html": content.decode(),
+            "statusCode": 200,
+            "tier": tier,
+            "sessionCached": False,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_graphql_posts_share_one_trawl_session() -> None:
+    sessions: list[httpx.Request] = []
+    scrapes: list[dict[str, object]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/sessions":
+            sessions.append(request)
+            return httpx.Response(201, json={"id": "deadwax-ra-search"})
+        assert request.url.path == "/scrape"
+        payload = json.loads(request.content)
+        scrapes.append(payload)
+        operation = json.loads(str(payload["body"]))["operationName"]
+        if operation == "DEADWAX_SEARCH":
+            data: dict[str, object] = {
+                "search": [
+                    {
+                        "id": "4920",
+                        "value": "Burial - Untrue",
+                        "contentUrl": "/reviews/4920",
+                    },
+                ],
+            }
+        else:
+            data = {
+                "review": {
+                    "type": "ALBUM",
+                    "title": "Burial - Untrue",
+                    "content": "<p>Full review.</p>",
+                    "artists": [{"name": "Burial"}],
+                },
+            }
+        return trawl_page("https://ra.co/graphql", json.dumps({"data": data}).encode())
+
+    config = LookupConfig.model_validate(
+        {
+            "sources": {"ra": {"rate": 1000, "html_transports": ["browser"]}},
+            "http": {"browser_backend": "trawl", "retries": 0, "escalation": ["browser"]},
+        },
+    )
+    adapter = ResidentAdvisorAdapter(config, HttpResources(transport=httpx.MockTransport(handle)))
+    query = AlbumQuery(artist="Burial", title="Untrue")
+    try:
+        partial = await adapter.lookup(query, LookupContext(query=query))
+    finally:
+        await adapter.aclose()
+
+    (session,) = sessions
+    assert json.loads(session.content) == {"id": "deadwax-ra-search"}
+    assert [json.loads(str(scrape["body"]))["operationName"] for scrape in scrapes] == [
+        "DEADWAX_SEARCH",
+        "DEADWAX_REVIEW",
+    ]
+    for scrape in scrapes:
+        assert (scrape["url"], scrape["method"]) == ("https://ra.co/graphql", "POST")
+        assert scrape["headers"] == {"content-type": "application/json"}
+        assert (scrape["sessionId"], scrape["maxTier"], scrape["skipHttp"]) == (
+            "deadwax-ra-search",
+            3,
+            True,
+        )
+    assert [text.body for text in partial.texts] == ["Full review."]

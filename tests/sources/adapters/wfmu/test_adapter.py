@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 
 import httpx
@@ -136,3 +137,77 @@ async def test_a_failed_playlist_keeps_the_others(good: tuple[str, ...]) -> None
 
     assert len(dossier.relations) == len(good)
     assert [error.kind for error in dossier.errors] == [ErrorKind.BLOCKED]
+
+
+def trawl_page(url: str, content: bytes) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "url": url,
+            "html": content.decode(),
+            "statusCode": 200,
+            "tier": 1,
+            "sessionCached": False,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_artist_form_post_carries_the_derived_session() -> None:
+    sessions: list[httpx.Request] = []
+    scrapes: list[dict[str, object]] = []
+    index = b'<button name="id" value="50807">Burial</button>'
+    plays = (
+        b'<table><tr><td class="show">Burial</td><td class="show">Archangel</td>'
+        b'<td class="show">Example</td><td class="date">'
+        b'<a href="/playlists/shows/12345">Nov 15 2026</a></td></tr></table>'
+    )
+    playlist = (
+        b"<title>WFMU: Example with DJ Ada: Playlist from Nov 15 2026</title>"
+        b'<table><tr><td class="col_artist"><font>Burial</font></td>'
+        b'<td class="col_song_title"><font>Archangel</font></td>'
+        b'<td class="col_comments"><font>Host note.</font></td></tr></table>'
+    )
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/sessions":
+            sessions.append(request)
+            return httpx.Response(201, json={"id": "deadwax-wfmu-search"})
+        assert request.url.path == "/scrape"
+        payload = json.loads(request.content)
+        scrapes.append(payload)
+        url = str(payload["url"])
+        if payload.get("method") == "POST":
+            return trawl_page(url, plays)
+        if "artistbrowser.php" in url:
+            return trawl_page(url, index)
+        return trawl_page(url, playlist)
+
+    config = LookupConfig.model_validate(
+        {
+            "sources": {"wfmu": {"rate": 1000, "html_transports": ["browser"]}},
+            "http": {"browser_backend": "trawl", "retries": 0, "escalation": ["browser"]},
+        },
+    )
+    dossier = await lookup(
+        TrackQuery(artist="Burial", title="Archangel"),
+        config,
+        include=("wfmu",),
+        transport=httpx.MockTransport(handle),
+    )
+
+    (session,) = sessions
+    assert json.loads(session.content) == {"id": "deadwax-wfmu-search"}
+    index_read, post, *playlists = scrapes
+    assert "method" not in index_read
+    assert (post["url"], post["method"]) == (
+        "https://wfmu.org/artistbrowser.php?action=artist",
+        "POST",
+    )
+    assert post["headers"] == {"content-type": "application/x-www-form-urlencoded"}
+    assert post["body"] == "id=50807"
+    assert (post["sessionId"], post["maxTier"]) == ("deadwax-wfmu-search", 3)
+    assert "skipHttp" not in post
+    assert playlists
+    assert [relation.kind for relation in dossier.relations] == [RelationKind.BROADCAST]
+    assert [text.body for text in dossier.texts] == ["Host note."]

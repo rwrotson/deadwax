@@ -915,7 +915,7 @@ form = "search"
 query = "Everything but the Girl - Missing (Todd Terry Remix - Radio Edit)"
 identity = { artist = "Everything But The Girl", title = "Missing (Todd Terry Remix - Radio Edit)" }
 fact = { path = "tags.*.name", value = "Pop", url_prefix = "https://www.beatport.com/track/missing/27201133" }
-live_skip = "The rollout requires a permitted Beatport route. No such route is documented for these recorded pages."
+live_skip = "The approved route is Beatport's licensed partner API. The recorded public pages need provider permission and a challenge-clearing browser."
 request = [
   { method = "GET", url_prefix = "https://www.beatport.com/search/tracks", role = "html" },
   { method = "GET", url_prefix = "https://www.beatport.com/track/missing/27201133", role = "html", used_by_fact = true },
@@ -930,7 +930,7 @@ form = "url"
 query = "https://www.beatport.com/track/missing/27201133"
 identity = { artist = "Everything But The Girl", title = "Missing (Todd Terry Remix - Radio Edit)" }
 fact = { path = "tags.*.name", value = "Pop", url_prefix = "https://www.beatport.com/track/missing/27201133" }
-live_skip = "The rollout requires a permitted Beatport route. No such route is documented for these recorded pages."
+live_skip = "The approved route is Beatport's licensed partner API. The recorded public pages need provider permission and a challenge-clearing browser."
 request = [
   { method = "GET", url_prefix = "https://www.beatport.com/track/missing/27201133", role = "html", used_by_fact = true },
 ]
@@ -944,7 +944,7 @@ form = "search"
 query = "Everything but the Girl - Nothing Left to Lose"
 identity = { artist = "Everything But The Girl", title = "Nothing Left To Lose" }
 fact = { path = "credits.*.name", value = "Four Tet", url_prefix = "https://www.beatport.com/release/nothing-left-to-lose/4075859" }
-live_skip = "The rollout requires a permitted Beatport route. No such route is documented for these recorded pages."
+live_skip = "The approved route is Beatport's licensed partner API. The recorded public pages need provider permission and a challenge-clearing browser."
 request = [
   { method = "GET", url_prefix = "https://www.beatport.com/search/releases", role = "html" },
   { method = "GET", url_prefix = "https://www.beatport.com/release/nothing-left-to-lose/4075859", role = "html", used_by_fact = true },
@@ -959,7 +959,7 @@ form = "url"
 query = "https://www.beatport.com/release/nothing-left-to-lose/4075859"
 identity = { artist = "Everything But The Girl", title = "Nothing Left To Lose" }
 fact = { path = "credits.*.name", value = "Four Tet", url_prefix = "https://www.beatport.com/release/nothing-left-to-lose/4075859" }
-live_skip = "The rollout requires a permitted Beatport route. No such route is documented for these recorded pages."
+live_skip = "The approved route is Beatport's licensed partner API. The recorded public pages need provider permission and a challenge-clearing browser."
 request = [
   { method = "GET", url_prefix = "https://www.beatport.com/release/nothing-left-to-lose/4075859", role = "html", used_by_fact = true },
 ]
@@ -1136,10 +1136,10 @@ kind = "album"
 form = "search"
 query = "Burial - Untrue"
 identity = { artist = "Burial", title = "Untrue" }
-fact = { path = "tags.*.name", value = "Dubstep", url_prefix = "https://bleep.com/release/" }
+fact = { path = "tags.*.name", value = "Dubstep", url_prefix = "https://bleep.com/release/288787-burial-untrue" }
 request = [
   { method = "GET", url_prefix = "https://bleep.com/search/query", role = "html" },
-  { method = "GET", url_prefix = "https://bleep.com/release/13113-burial-untrue", role = "html", used_by_fact = true },
+  { method = "GET", url_prefix = "https://bleep.com/release/288787-burial-untrue", role = "html", used_by_fact = true },
 ]
 
 [[case]]
@@ -1414,7 +1414,7 @@ query = "Radiohead - Amnesiac"
 identity = { artist = "Radiohead", title = "Amnesiac" }
 include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "Pitchfork", url_prefix = "https://pitchfork.com/reviews/albums/6659-amnesiac/" }
-live_skip = "The parser fixture supplies this review URL. No recorded earlier-pass MusicBrainz response supplies the required review link."
+live_skip = "The route is implemented. No recorded earlier-pass MusicBrainz response supplies this review link, so a live run needs a fixture."
 request = [
   { method = "GET", url_prefix = "https://pitchfork.com/reviews/albums/6659-amnesiac/", role = "html", used_by_fact = true },
 ]
@@ -1429,7 +1429,7 @@ query = "Burial - Tunes 2011 to 2019"
 identity = { artist = "Burial", title = "Tunes 2011 to 2019" }
 include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "The Quietus", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/example/" }
-live_skip = "The parser fixture supplies this review URL. No recorded earlier-pass MusicBrainz response supplies the required review link."
+live_skip = "The route is implemented, but this witness URL is synthetic: no real Quietus review link or earlier-pass seed is recorded, so a live run needs a fixture."
 request = [
   { method = "GET", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/example/", role = "html", used_by_fact = true },
 ]
@@ -1444,7 +1444,7 @@ query = "Hen Ogledd - Discombobulated"
 identity = { artist = "Hen Ogledd", title = "Discombobulated" }
 include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "The Wire", url_prefix = "https://www.thewire.co.uk/in-writing/essays/hen-ogledd-reviewed" }
-live_skip = "The parser fixture supplies this review URL. No recorded earlier-pass MusicBrainz response supplies the required review link."
+live_skip = "The route is implemented. No recorded earlier-pass MusicBrainz response supplies this review link, so a live run needs a fixture."
 request = [
   { method = "GET", url_prefix = "https://www.thewire.co.uk/in-writing/essays/hen-ogledd-reviewed", role = "html", used_by_fact = true },
 ]

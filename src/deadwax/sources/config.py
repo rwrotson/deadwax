@@ -136,6 +136,13 @@ class TrawlPolicy(_Model):
 
     Nothing is global: a source without a policy sends only GET requests without
     headers or a body, and a new POST route cannot inherit another source's grant.
+
+    TRAWL 2.0.0's tiers are 1 plain HTTP, 2 a browser with the cached session,
+    3 a fresh browser and 4 residential-proxy escalation
+    (`packages/tiers/src/orchestrator.ts`). A headful browser is chosen inside the
+    browser tiers when the service meets DataDome, so no tier is a headful cap.
+    Every checked-in policy stops at 3: tier 4 needs a residential proxy, which
+    the operator supplies or refuses before a run.
     """
 
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = Field(
@@ -531,12 +538,16 @@ class DeezerSettings(SourceSettings):
     """Settings of the Deezer source."""
 
     rate: float = _rate(2.0)
+    # Storefront pages are the API fallback; only their GETs cross TRAWL.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3)
 
 
 class OdesliSettings(SourceSettings):
     """Settings of the Odesli (song.link) source."""
 
     rate: float = _rate(0.5)
+    # The saved landing page renders its links inside #__next; wait for the visible shell.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, content_wait_for_selector="#__next")
 
 
 class DiscogsSettings(SourceSettings):
@@ -560,6 +571,9 @@ class BandcampSettings(SourceSettings):
         ge=0,
         description="Cache lifetime in seconds; short, because page stream URLs expire in a day",
     )
+    # Only page GETs cross TRAWL: the autocomplete and mobile JSON stay on HTTPX, so no
+    # TRAWL POST is granted.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3)
 
 
 class LastfmSettings(SourceSettings):
@@ -631,6 +645,9 @@ class GeniusSettings(SourceSettings):
     """Settings of the Genius source."""
 
     token: SecretStr | None = Field(default=None, description="Genius API client access token")
+    # Only the song HTML crosses TRAWL, through the unauthorized page client; the API token
+    # stays on the HTTPX API requests.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3)
 
 
 class SoundCloudSettings(SourceSettings):
@@ -652,6 +669,8 @@ class BeatportSettings(SourceSettings):
         Escalation.IMPERSONATE,
         Escalation.HTTPX,
     )
+    # Cloudflare and DataDome: a plain request meets the wall, so start in the browser tiers.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
 class HardWaxSettings(SourceSettings):
@@ -676,6 +695,8 @@ class JunoSettings(SourceSettings):
         Escalation.NODRIVER,
         Escalation.HTTPX,
     )
+    # The shop challenges automated requests; start in the browser tiers.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
 class BleepSettings(SourceSettings):
@@ -687,6 +708,13 @@ class BleepSettings(SourceSettings):
         Escalation.HTTPX,
         Escalation.IMPERSONATE,
         Escalation.NODRIVER,
+    )
+    # The storefront draws its results after load; the saved pages show either the release
+    # panel or the search result list.
+    trawl: TrawlPolicy | None = TrawlPolicy(
+        max_tier=3,
+        skip_http=True,
+        content_wait_for_selector=".product-page.release, .track-list .track",
     )
 
 
@@ -702,12 +730,16 @@ class ForcedExposureSettings(SourceSettings):
         Escalation.NODRIVER,
         Escalation.HTTPX,
     )
+    # AWS WAF answers a plain request with a challenge or HTTP 403.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
 class AllMusicSettings(SourceSettings):
     """Settings of the AllMusic source."""
 
     rate: float = _rate(0.5)
+    # A documented challenge fronts the catalogue; a licensed route is the fallback.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
 class AlbumOfTheYearSettings(SourceSettings):
@@ -723,6 +755,8 @@ class AlbumOfTheYearSettings(SourceSettings):
     # lets auto-solve click it.
     browser_headless: bool | None = _headless(default=False)
     browser_hidden: bool | None = _hidden(default=True)
+    # A Turnstile challenge and written authorization gate the catalogue.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
 class PhonicaSettings(SourceSettings):
@@ -730,6 +764,16 @@ class PhonicaSettings(SourceSettings):
 
     rate: float = _rate(0.5)
     html_transports: Transports = _transports(Escalation.BROWSER)
+    # The search is the site's own form POST; Sucuri refuses it over plain HTTP, so the
+    # derived session starts in the browser tiers and then reads the product page.
+    trawl: TrawlPolicy | None = TrawlPolicy(
+        method="POST",
+        hosts=(".phonicarecords.com",),
+        headers=("content-type", "x-requested-with"),
+        session="search",
+        max_tier=3,
+        skip_http=True,
+    )
 
 
 class BoomkatSettings(SourceSettings):
@@ -739,6 +783,8 @@ class BoomkatSettings(SourceSettings):
     html_transports: Transports = _transports(Escalation.BROWSER, Escalation.NODRIVER)
     browser_headless: bool | None = _headless(default=False)
     browser_hidden: bool | None = _hidden(default=True)
+    # The storefront has a documented Cloudflare challenge.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
 class NormanSettings(SourceSettings):
@@ -748,18 +794,32 @@ class NormanSettings(SourceSettings):
     html_transports: Transports = _transports(Escalation.NODRIVER, Escalation.BROWSER)
     browser_headless: bool | None = _headless(default=False)
     browser_hidden: bool | None = _hidden(default=True)
+    # The storefront has a documented challenge.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
 class PressReviewsSettings(SourceSettings):
     """Settings of the press review source (Pitchfork, The Quietus, The Wire)."""
 
     rate: float = _rate(0.5)
+    # Publisher pages differ; the parser handles each publication's own markup.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3)
 
 
 class ResidentAdvisorSettings(SourceSettings):
     """Settings of the Resident Advisor source."""
 
     rate: float = _rate(0.5)
+    # Search and review both submit GraphQL JSON; a derived browser session carries the
+    # Cloudflare clearance from the search to the review.
+    trawl: TrawlPolicy | None = TrawlPolicy(
+        method="POST",
+        hosts=("ra.co",),
+        headers=("content-type",),
+        session="search",
+        max_tier=3,
+        skip_http=True,
+    )
 
 
 class NtsSettings(SourceSettings):
@@ -772,6 +832,15 @@ class WfmuSettings(SourceSettings):
     """Settings of the WFMU source."""
 
     rate: float = _rate(0.5)
+    # The artist search is a form POST that needs no browser; the derived session then
+    # carries the playlist reads.
+    trawl: TrawlPolicy | None = TrawlPolicy(
+        method="POST",
+        hosts=("wfmu.org",),
+        headers=("content-type",),
+        session="search",
+        max_tier=3,
+    )
 
 
 class RateYourMusicSettings(SourceSettings):
@@ -779,6 +848,8 @@ class RateYourMusicSettings(SourceSettings):
 
     rate: float = _rate(0.5)
     html_transports: Transports = _transports(Escalation.BROWSER)
+    # The Sonemic challenge fronts both search and release pages.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
 class WhoSampledSettings(SourceSettings):
@@ -788,6 +859,8 @@ class WhoSampledSettings(SourceSettings):
     html_transports: Transports = _transports(Escalation.BROWSER)
     browser_headless: bool | None = _headless(default=False)
     browser_hidden: bool | None = _hidden(default=True)
+    # Cloudflare fronts the track and sample-detail pages.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
 class TracklistsSettings(SourceSettings):
@@ -800,6 +873,15 @@ class TracklistsSettings(SourceSettings):
     html_transports: Transports = _transports(Escalation.BROWSER, Escalation.NODRIVER)
     browser_headless: bool | None = _headless(default=False)
     browser_hidden: bool | None = _hidden(default=True)
+    # The search form POST and the gated detail pages share one browser session.
+    trawl: TrawlPolicy | None = TrawlPolicy(
+        method="POST",
+        hosts=(".1001tracklists.com",),
+        headers=("content-type",),
+        session="search",
+        max_tier=3,
+        skip_http=True,
+    )
 
 
 class PerSourceSettings(_Model):
