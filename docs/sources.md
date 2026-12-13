@@ -371,7 +371,8 @@ DataDome. Tier 4 needs a residential proxy and stays an operator decision.
 | --- | --- | --- |
 | Form POST search | Phonica, WFMU, 1001Tracklists | Exact host, `Content-Type`, derived session; Phonica also sends `X-Requested-With` |
 | GraphQL POST | Resident Advisor | `https://ra.co/graphql`, `Content-Type: application/json`, derived session |
-| Browser-first GET | Beatport, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, Album of the Year, Rate Your Music, WhoSampled, 1001Tracklists | `skip_http` starts at tier 2 |
+| Browser-first GET | Beatport, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, Album of the Year, Rate Your Music, WhoSampled, 1001Tracklists | `skip_http` starts at tier 2 |
+| Tier-1 GET | Juno | Tier 1 serves the server-rendered pages; the browser tiers meet the service's 30-second goto cap (observed live on 2026-12-14) |
 | Page wait | Odesli (`#__next`), Bleep (`.product-page.release, .track-list .track`) | `contentWaitForSelector` before the browser page is read |
 | Plain GET | Deezer, Bandcamp, Genius, Press Reviews | Tier 3, no method or host beyond the GET contract |
 

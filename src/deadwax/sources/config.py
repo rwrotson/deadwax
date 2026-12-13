@@ -695,8 +695,10 @@ class JunoSettings(SourceSettings):
         Escalation.NODRIVER,
         Escalation.HTTPX,
     )
-    # The shop challenges automated requests; start in the browser tiers.
-    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
+    # Tier 1 (TLS impersonation) serves the server-rendered pages; the passive
+    # Cloudflare badge does not block it (observed live on 2026-12-14), while
+    # the browser tiers meet the service's 30-second goto cap.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3)
 
 
 class BleepSettings(SourceSettings):

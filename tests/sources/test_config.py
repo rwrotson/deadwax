@@ -351,7 +351,6 @@ HTML_SOURCES = (
 # Sources whose checked-in route starts in TRAWL's browser tiers.
 BROWSER_FIRST = (
     "beatport",
-    "juno",
     "forcedexposure",
     "bleep",
     "phonica",
