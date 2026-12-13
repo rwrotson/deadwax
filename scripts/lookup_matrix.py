@@ -95,6 +95,12 @@ class Attempt:
     duration_ms: int | None
     result: Outcome
     reason: str | None = None
+    tier: int | None = None
+    session: str | None = None
+    session_reused: bool | None = None
+    challenge: str | None = None
+    blocked_evidence: bool = False
+    redirect_chain: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +177,10 @@ _INCOMPATIBLE_REASONS = (
     "the source has an explicit proxy route",
     "the request contains credentials",
     "the request needs custom headers",
+    "the request method is not in the source's TRAWL policy",
+    "the host is not in the source's TRAWL policy",
+    "the request has a body without a content-type header",
+    "the request body encoding is not in the source's TRAWL policy",
 )
 _WIKIMEDIA_ERROR_CODES = {
     "ratelimited": Outcome.RATE_LIMITED,
@@ -433,6 +443,14 @@ def _exchange(number: int, fields: dict[str, object]) -> _Exchange:
         reason = "MusicBrainz returned HTTP 503"
     method = fields.get("method")
     source = fields.get("source")
+    remote = _fields(fields.get("remote"))
+    if status is None:
+        status = _origin_status(remote)
+    session, challenge = remote.get("session"), remote.get("challenge")
+    session_reused = remote.get("session_reused")
+    redirects = tuple(
+        redirect for item in _items(remote.get("redirect_chain")) if (redirect := safe_url(item))
+    )
     evidence = Attempt(
         number=number,
         source=source if isinstance(source, str) else "",
@@ -446,6 +464,12 @@ def _exchange(number: int, fields: dict[str, object]) -> _Exchange:
         duration_ms=_int(fields.get("duration_ms")),
         result=result,
         reason=reason,
+        tier=_int(remote.get("tier")),
+        session=session if isinstance(session, str) else None,
+        session_reused=session_reused if isinstance(session_reused, bool) else None,
+        challenge=challenge if isinstance(challenge, str) else None,
+        blocked_evidence=remote.get("blocked_evidence") is True,
+        redirect_chain=redirects,
     )
     return _Exchange(evidence, url, final_url)
 

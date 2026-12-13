@@ -2,7 +2,7 @@ import json
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Protocol
+from typing import Literal, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from deadwax.core import SourceError
@@ -60,6 +60,7 @@ class Request:
     params: tuple[tuple[str, str], ...] = ()
     headers: tuple[tuple[str, str], ...] = ()
     body: bytes | None = None
+    body_encoding: Literal["utf-8", "base64"] = "utf-8"
     required_marker: bytes | None = None
 
     @property
@@ -72,6 +73,22 @@ class Request:
 
 
 @dataclass(frozen=True, slots=True)
+class RemoteTrace:
+    """What a remote HTML service reported about one request, without its body or cookies."""
+
+    service: str
+    method: str
+    tier: int | None = None
+    status: int | None = None
+    session: str | None = None
+    session_cached: bool | None = None
+    challenge: str | None = None
+    reason: str | None = None
+    blocked_evidence: bool = False
+    redirect_chain: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Response:
     """HTTP response with lowercase header names."""
 
@@ -80,6 +97,7 @@ class Response:
     content: bytes
     headers: Mapping[str, str] = field(default_factory=dict)
     challenge: str | None = None
+    remote: RemoteTrace | None = field(default=None, compare=False, repr=False)
 
     @property
     def ok(self) -> bool:

@@ -81,6 +81,122 @@ def _check_switches(value: tuple[str, ...]) -> tuple[str, ...]:
 # Extra Chromium switches, given as a sequence or as a JSON array in the environment.
 type Switches = Annotated[tuple[str, ...], AfterValidator(_check_switches)]
 
+# The request headers a TRAWL policy may forward besides the method and body.
+type TrawlHeader = Literal[
+    "accept-language",
+    "content-type",
+    "origin",
+    "referer",
+    "x-requested-with",
+]
+
+_TRAWL_HEADERS = frozenset(
+    {"accept-language", "content-type", "origin", "referer", "x-requested-with"}
+)
+
+
+def _check_trawl_headers(value: tuple[str, ...]) -> tuple[str, ...]:
+    """Keep a header allowlist lowercase and free of duplicates."""
+    headers = tuple(dict.fromkeys(header.strip().lower() for header in value))
+    if any(header not in _TRAWL_HEADERS for header in headers):
+        allowed = ", ".join(sorted(_TRAWL_HEADERS))
+        raise ValueError(f"expected headers from {allowed}")
+    return headers
+
+
+# Header names a source may forward through TRAWL, given as a sequence.
+type TrawlHeaders = Annotated[
+    tuple[TrawlHeader, ...],
+    BeforeValidator(_split_names),
+    AfterValidator(_check_trawl_headers),
+]
+
+# Host of a TRAWL route; a leading '.' or '*.' adds its subdomains.
+_TRAWL_HOST = re.compile(r"^(\*\.)?\.?[a-z0-9.\-:\[\]]+$")
+
+
+def _check_trawl_hosts(value: tuple[str, ...]) -> tuple[str, ...]:
+    """Keep a host allowlist lowercase and free of duplicates."""
+    hosts = tuple(dict.fromkeys(host.strip().lower() for host in value))
+    if any(not _TRAWL_HOST.match(host) for host in hosts):
+        raise ValueError("expected host names such as 'www.example.org' or '.example.org'")
+    return hosts
+
+
+# Hosts a TRAWL route may reach, given as a sequence or as a JSON array in the environment.
+type TrawlHosts = Annotated[
+    tuple[str, ...],
+    BeforeValidator(_split_names),
+    AfterValidator(_check_trawl_hosts),
+]
+
+
+class TrawlPolicy(_Model):
+    """What one source may send through the native TRAWL API beyond a bare public GET.
+
+    Nothing is global: a source without a policy sends only GET requests without
+    headers or a body, and a new POST route cannot inherit another source's grant.
+    """
+
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = Field(
+        default="GET",
+        description="Non-GET method this source may send through TRAWL; GET extends nothing",
+    )
+    body_encoding: Literal["utf-8", "base64"] = Field(
+        default="utf-8",
+        description="How a non-GET body is handed to TRAWL: text or canonical base64",
+    )
+    hosts: TrawlHosts = Field(
+        default=(),
+        description=(
+            "Hosts the non-GET route may reach, given as a JSON array; a leading '.' adds "
+            "the host and its subdomains"
+        ),
+    )
+    headers: TrawlHeaders = Field(
+        default=(),
+        description=(
+            "Request headers this source may forward through TRAWL, from accept-language, "
+            "content-type, origin, referer and x-requested-with"
+        ),
+    )
+    session: str | None = Field(
+        default=None,
+        pattern=r"^[A-Za-z0-9._-]{1,64}$",
+        description=(
+            "Optional session name; its derived TRAWL session keeps clearance cookies "
+            "between the search and the detail request"
+        ),
+    )
+    max_tier: Literal[1, 2, 3, 4] = Field(
+        default=4,
+        description="Highest TRAWL tier this source may use",
+    )
+    skip_http: bool = Field(
+        default=False,
+        description="Skip TRAWL Tier 1 and go straight to the browser tiers",
+    )
+    wait_for_selector: str | None = Field(
+        default=None,
+        description="CSS selector that ends the settle window of a captured response",
+    )
+    content_wait_for_selector: str | None = Field(
+        default=None,
+        description="CSS selector to wait for before reading browser HTML",
+    )
+
+    @model_validator(mode="after")
+    def usable_route(self) -> Self:
+        """Keep a non-GET grant from reaching a host it does not name."""
+        if self.method != "GET" and not self.hosts:
+            raise ValueError("a non-GET TRAWL route needs at least one host")
+        if self.session is not None and self.max_tier not in {3, 4}:
+            raise ValueError("a TRAWL session needs max_tier 3 or 4")
+        if self.skip_http and self.max_tier == 1:
+            raise ValueError("skip_http needs max_tier 2 or higher")
+        return self
+
+
 # Sources selected when a lookup does not specify an explicit list.
 DEFAULT_SOURCES: tuple[str, ...] = (
     "musicbrainz",
@@ -386,6 +502,13 @@ class SourceSettings(_Model):
     html_transports: Transports = _transports(*DEFAULT_HTML_TRANSPORTS)
     browser_headless: bool | None = _headless()
     browser_hidden: bool | None = _hidden()
+    trawl: TrawlPolicy | None = Field(
+        default=None,
+        description=(
+            "Request policy for the native TRAWL API; without one a source sends only "
+            "bare public GET requests"
+        ),
+    )
 
 
 # Request rates follow each source's limits: MusicBrainz 1/s, iTunes Search about 20/min,
@@ -732,6 +855,7 @@ class ClientSettings(_Model):
     blocked_ttl: float = Field(ge=0)
     proxy: Proxy | None = None
     html_transports: tuple[Escalation, ...]
+    trawl: TrawlPolicy | None = None
 
     @property
     def proxy_url(self) -> str | None:
@@ -784,4 +908,5 @@ class LookupConfig(_Model):
             blocked_ttl=self.cache.blocked_ttl,
             proxy=self.http.proxy if settings.proxy is None else settings.proxy,
             html_transports=transports,
+            trawl=settings.trawl,
         )

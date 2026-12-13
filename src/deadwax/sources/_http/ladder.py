@@ -17,6 +17,7 @@ from deadwax.sources._http.launch import bypassed
 from deadwax.sources._http.messages import (
     BrowserMode,
     Fetcher,
+    RemoteTrace,
     Request,
     Response,
     TransportError,
@@ -24,12 +25,21 @@ from deadwax.sources._http.messages import (
 )
 from deadwax.sources._http.sessions import BROWSER_STEPS, BrowserSessions, FetcherFactory
 from deadwax.sources._http.solve import renew_budget
-from deadwax.sources.config import DIRECT, REMOTE_HTML_STEPS, Escalation, HttpSettings
+from deadwax.sources.config import (
+    DIRECT,
+    REMOTE_HTML_STEPS,
+    Escalation,
+    HttpSettings,
+    TrawlPolicy,
+)
 
 logger = logging.getLogger(__name__)
 
 # Route name of requests that leave through the process environment, as in `HttpClient`.
 ENVIRONMENT_ROUTE = "environment"
+
+# Headers that carry credentials, whatever a source's TRAWL policy allows.
+_SENSITIVE_HEADERS = frozenset({"authorization", "cookie", "proxy-authorization"})
 
 
 @dataclass(slots=True)
@@ -40,6 +50,7 @@ class Exchange:
     fetchers: list[str] = field(default_factory=list)
     attempts: int = 0
     route: str | None = None
+    remote: RemoteTrace | None = None
 
 
 class OpenBlockError(BlockedError):
@@ -55,6 +66,18 @@ def _failure_type(challenged: bool, incomplete: bool) -> type[SourceError]:
 
 # Sends one request through one transport with the client's rate limit and retries.
 type Attempt = Callable[[Escalation, Request, str, Exchange], Awaitable[Response]]
+
+
+def _host_allowed(host: str, patterns: Collection[str]) -> bool:
+    """Whether a host is named by a TRAWL policy, whose leading dot adds the subdomains."""
+    for pattern in patterns:
+        suffix = pattern.removeprefix("*")
+        if suffix.startswith("."):
+            if host == suffix[1:] or host.endswith(suffix):
+                return True
+        elif host == pattern:
+            return True
+    return False
 
 
 class Ladder:
@@ -81,6 +104,7 @@ class Ladder:
         headers: Mapping[str, str],
         secret_params: Collection[str],
         refusal_markers: tuple[tuple[str, str], ...],
+        trawl: TrawlPolicy | None,
         attempt: Attempt,
     ) -> None:
         self._settings = settings
@@ -95,6 +119,7 @@ class Ladder:
         self._headers = headers
         self._secret_params = secret_params
         self._refusal_markers = refusal_markers
+        self._trawl = trawl
         self._attempt = attempt
         self._escalated: dict[Escalation, Fetcher] = {}
         self._level = 0
@@ -164,29 +189,74 @@ class Ladder:
             and self._settings.headed_fallback
         )
 
-    def _remote_skip(self, request: Request, safe_url: str) -> str:
-        if REMOTE_HTML_STEPS.isdisjoint(self._steps):
-            return ""
-        if self._proxy is not None:
-            return "the source has an explicit proxy route"
+    def _has_credentials(self, request: Request, safe_url: str) -> bool:
+        """Whether a request carries a credential in its URL or headers."""
+        names = {name.lower() for name in self._headers}
+        names.update(name.lower() for name, _ in request.headers)
+        return (
+            safe_url != request.full_url
+            or urlsplit(request.url).username is not None
+            or bool(names & _SENSITIVE_HEADERS)
+        )
+
+    def _bare_skip(self, request: Request, safe_url: str) -> str:
+        """Skip a remote step for anything but a bare public GET."""
         parts = urlsplit(request.url)
         if (
             request.method != "GET"
             or request.body is not None
             or parts.scheme not in {"http", "https"}
             or not parts.hostname
+            or parts.fragment
         ):
             return "only public HTTP GET requests are supported"
-        sensitive = {"authorization", "cookie", "proxy-authorization"}
-        if (
-            safe_url != request.full_url
-            or parts.username is not None
-            or any(name.lower() in sensitive for name in self._headers)
-        ):
+        if self._has_credentials(request, safe_url):
             return "the request contains credentials"
         if request.headers:
             return "the request needs custom headers"
         return ""
+
+    def _trawl_skip(self, request: Request, safe_url: str) -> str:
+        """Skip native TRAWL unless the request fits the source's policy or is a bare GET."""
+        policy = self._trawl
+        if policy is None:
+            return self._bare_skip(request, safe_url)
+        if reason := self._trawl_target_skip(policy, request):
+            return reason
+        if self._has_credentials(request, safe_url):
+            return "the request contains credentials"
+        if any(name.lower() not in policy.headers for name, _ in request.headers):
+            return "the request needs custom headers"
+        return ""
+
+    def _trawl_target_skip(self, policy: TrawlPolicy, request: Request) -> str:
+        """Skip a TRAWL request whose method, host, or body the policy does not name."""
+        parts = urlsplit(request.url)
+        body = request.body
+        reason = ""
+        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.fragment:
+            reason = "only public HTTP GET requests are supported"
+        elif request.method == "GET":
+            reason = "" if body is None else "only public HTTP GET requests are supported"
+        elif request.method != policy.method:
+            reason = "the request method is not in the source's TRAWL policy"
+        elif not _host_allowed(parts.hostname, policy.hosts):
+            reason = "the host is not in the source's TRAWL policy"
+        elif body is not None and not any(
+            name.lower() == "content-type" for name, _ in request.headers
+        ):
+            reason = "the request has a body without a content-type header"
+        elif body is not None and request.body_encoding != policy.body_encoding:
+            reason = "the request body encoding is not in the source's TRAWL policy"
+        return reason
+
+    def _remote_skip(self, step: Escalation, request: Request, safe_url: str) -> str:
+        """Return why a remote step cannot carry the request, or an empty string."""
+        if self._proxy is not None:
+            return "the source has an explicit proxy route"
+        if step is Escalation.TRAWL:
+            return self._trawl_skip(request, safe_url)
+        return self._bare_skip(request, safe_url)
 
     async def _try_step(
         self,
@@ -194,12 +264,11 @@ class Ladder:
         request: Request,
         safe_url: str,
         exchange: Exchange,
-        remote_skip: str,
     ) -> Response:
-        if step in REMOTE_HTML_STEPS and remote_skip:
-            trace(logger, TraceEvent.HTTP_STEP_SKIPPED, step=step, reason=remote_skip)
+        if step in REMOTE_HTML_STEPS and (reason := self._remote_skip(step, request, safe_url)):
+            trace(logger, TraceEvent.HTTP_STEP_SKIPPED, step=step, reason=reason)
             name = "TRAWL" if step is Escalation.TRAWL else "FlareSolverr"
-            raise TransportError(f"{name} skipped: {remote_skip}")
+            raise TransportError(f"{name} skipped: {reason}")
         return await self._attempt(step, request, safe_url, exchange)
 
     async def fetch(
@@ -216,14 +285,13 @@ class Ladder:
         challenge_reason: str | None = None
         notes: list[str] = []
         incomplete = False
-        remote_skip = self._remote_skip(request, safe_url)
-        level = first = self._start_level(remote_skip)
+        level = first = self._start_level(request, safe_url)
         while (
             not (stop_on_challenge and challenge_reason)
             and (step := self._next_step(level, first, notes)) is not None
         ):
             try:
-                response = await self._try_step(step, request, safe_url, exchange, remote_skip)
+                response = await self._try_step(step, request, safe_url, exchange)
             except TransportError as error:
                 error.url = error.url or safe_url
                 if level == len(self._steps) - 1 and challenge_reason is None:
@@ -239,6 +307,7 @@ class Ladder:
             except ConfigurationError as error:
                 await self._drop_step(level, error)
                 continue
+            self._remember(exchange, response)
             label = self._label(step)
             tried.append(label)
             problem = self._problem(
@@ -259,8 +328,15 @@ class Ladder:
         kind = _failure_type(challenge_reason is not None, incomplete)
         raise self._failure(kind, challenge_reason or reason, tried, notes, safe_url)
 
-    def _start_level(self, remote_skip: str) -> int:
-        if remote_skip and self._steps[self._level] in REMOTE_HTML_STEPS:
+    @staticmethod
+    def _remember(exchange: Exchange, response: Response) -> None:
+        """Keep the remote diagnostics of a step for the request trace."""
+        if response.remote is not None:
+            exchange.remote = response.remote
+
+    def _start_level(self, request: Request, safe_url: str) -> int:
+        step = self._steps[self._level]
+        if step in REMOTE_HTML_STEPS and self._remote_skip(step, request, safe_url):
             return 0
         return self._level
 

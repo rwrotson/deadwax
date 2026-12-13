@@ -317,16 +317,23 @@ defaults to `http://127.0.0.1:8191/scrape`.
 
 The backend replaces permitted local browser steps in the HTML chain.
 Use `--html-transport trawl` to select it explicitly for one lookup.
-Requests qualify for the remote step when they are public HTTP GETs
-without credentials, custom headers, a body, or an explicit source
-proxy route. API requests continue to use httpx.
+A request qualifies for the remote step when it is a public HTTP(S) GET
+without credentials, a body, a URL fragment, or an explicit source proxy
+route. A source may also set a `trawl` policy, which grants its exact
+non-GET method, the hosts it may reach, a subset of `Content-Type`,
+`X-Requested-With`, `Accept-Language`, `Origin` and `Referer` headers, a
+tier cap, an optional derived session, and the selectors to wait for.
+Nothing is global: a source without a policy still sends only bare GETs,
+and API requests continue to use httpx.
 
 Deadwax reads the HTML and final URL. It caches eligible responses
 with a known origin status using the ordinary TTLs. TRAWL 2.0.0 can
 supply HTTP 200 for a browser page whose origin status is unknown,
 so Deadwax leaves that status unset. The run journal records the
-reported tier, fetch method, timings and session reuse as `http.trawl`
-events.
+method, tier, fetch method, known origin status, timings, session and
+reuse, challenge and blocked evidence, and redirect chain as
+`http.trawl` events, and carries the same diagnostics on `http.request`
+as `remote`.
 [Native API reference](https://github.com/germondai/trawl/blob/dev/apps/docs/api-reference/native-api.md).
 
 ## FlareSolverr

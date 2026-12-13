@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
-from typing import Self
+from typing import Literal, Self
 from urllib.parse import urlsplit
 
 import httpx
@@ -330,7 +330,12 @@ class HttpClient:
                 Escalation.FLARESOLVERR: lambda settings, _: FlareSolverrFetcher(
                     settings, resources.transport
                 ),
-                Escalation.TRAWL: lambda settings, _: TrawlFetcher(settings, resources.transport),
+                Escalation.TRAWL: lambda _, __: TrawlFetcher(
+                    self._settings,
+                    resources.transport,
+                    source=spec.source,
+                    policy=settings.trawl,
+                ),
                 **resources.escalations,
             },
             sessions=resources.sessions,
@@ -339,6 +344,7 @@ class HttpClient:
             headers=spec.headers,
             secret_params=spec.secret_params,
             refusal_markers=spec.refusal_markers,
+            trawl=settings.trawl,
             attempt=self._attempt,
         )
 
@@ -382,14 +388,16 @@ class HttpClient:
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
         body: bytes | None = None,
+        body_encoding: Literal["utf-8", "base64"] = "utf-8",
         required_marker: bytes | None = None,
     ) -> Response:
         """Return a 2xx response from the cache or the source.
 
         A `required_marker` names bytes a usable 2xx response must contain; it overrides the
-        client spec's for this request. Raises `NotFoundError` on 404, `RateLimitedError`
-        when the source keeps refusing, `BlockedError` when every transport meets a
-        challenge, and `SourceError` otherwise.
+        client spec's for this request. `body_encoding` names how the native TRAWL API reads
+        a non-GET body. Raises `NotFoundError` on 404, `RateLimitedError` when the source
+        keeps refusing, `BlockedError` when every transport meets a challenge, and
+        `SourceError` otherwise.
         """
         request = Request(
             method=method,
@@ -397,6 +405,7 @@ class HttpClient:
             params=tuple((params or {}).items()),
             headers=tuple((headers or {}).items()),
             body=body,
+            body_encoding=body_encoding,
             required_marker=required_marker
             if required_marker is not None
             else self.spec.required_marker,
@@ -443,6 +452,22 @@ class HttpClient:
                 and (snippet := _refusal_snippet(response)) is not None
             ):
                 fields["snippet"] = snippet
+        remote = response.remote if response is not None else exchange.remote
+        if remote is not None:
+            fields["remote"] = {
+                "service": remote.service,
+                "method": remote.method,
+                "tier": remote.tier,
+                "status": remote.status,
+                "session": remote.session,
+                "session_reused": remote.session_cached,
+                "challenge": remote.challenge,
+                "reason": remote.reason,
+                "blocked_evidence": remote.blocked_evidence,
+                "redirect_chain": [
+                    redact(url, self.spec.secret_params) for url in remote.redirect_chain
+                ],
+            }
         if error is not None:
             fields["error"] = {"type": type(error).__name__, "message": str(error)}
         trace(logger, TraceEvent.HTTP_REQUEST, **fields)
@@ -518,6 +543,8 @@ class HttpClient:
             status=response.status,
             content=response.content,
             headers=response.headers,
+            challenge=response.challenge,
+            remote=response.remote,
         )
         if cache is not None and response.status is not None and response.ok:
             await cache.put(key, response, self.settings.ttl)

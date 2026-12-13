@@ -1,34 +1,86 @@
 import json
 import logging
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 
 from deadwax.core import TRACE_ATTRIBUTE, BlockedError, NotFoundError
 from deadwax.sources import Escalation, LookupConfig
-from deadwax.sources._http import ClientSpec, HttpClient, HttpResources, Profile, ResponseCache
+from deadwax.sources._http import (
+    ClientSpec,
+    HttpClient,
+    HttpResources,
+    Profile,
+    ResponseCache,
+)
 from deadwax.sources._http.messages import TransportError
 
 _FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "trawl"
 _URL = "http://smoke.boomkat.com:8080/products/"
 _TRAWL = "http://127.0.0.1:8191/scrape"
+_SESSIONS = "http://127.0.0.1:8191/sessions"
 
 
-def _client(mock: httpx.MockTransport, *, cache: ResponseCache | None = None) -> HttpClient:
+def _client(  # noqa: PLR0913 -- the parts of one test client
+    mock: httpx.MockTransport,
+    *,
+    cache: ResponseCache | None = None,
+    source: str = "boomkat",
+    trawl: Mapping[str, object] | None = None,
+    profile: Profile = Profile.BROWSER,
+    spec_headers: Mapping[str, str] | None = None,
+) -> HttpClient:
+    source_settings: dict[str, object] = {"rate": 10000}
+    if profile is Profile.BROWSER:
+        source_settings["html_transports"] = ["browser"]
+    if trawl is not None:
+        source_settings["trawl"] = trawl
     config = LookupConfig.model_validate(
         {
             "http": {"browser_backend": "trawl", "max_response_bytes": 1024},
-            "sources": {"boomkat": {"rate": 10000}},
+            "sources": {source: source_settings},
         }
     )
-    settings = config.client_settings("boomkat")
-    assert settings.html_transports == (Escalation.TRAWL,)
+    settings = config.client_settings(source)
+    if profile is Profile.BROWSER:
+        assert settings.html_transports == (Escalation.TRAWL,)
+    headers = {"user-agent": "deadwax-test"} if spec_headers is None else spec_headers
     return HttpClient(
-        ClientSpec("boomkat", Profile.BROWSER, secret_params=frozenset({"token"})),
+        ClientSpec(source, profile, headers=headers, secret_params=frozenset({"token"})),
         settings,
         HttpResources(cache=cache, transport=mock),
     )
+
+
+def _page(**changes: object) -> httpx.Response:
+    page: dict[str, object] = {
+        "url": _URL + "html",
+        "html": "<p>Rendered page</p>",
+        "statusCode": 200,
+        "tier": 1,
+        "sessionCached": False,
+        "redirectChain": [_URL + "html"],
+    }
+    page.update(changes)
+    return httpx.Response(200, json=page)
+
+
+def _trawl_records(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
+    return [
+        getattr(record, TRACE_ATTRIBUTE) for record in caplog.records if record.msg == "http.trawl"
+    ]
+
+
+def _request_record(caplog: pytest.LogCaptureFixture) -> dict[str, Any]:
+    records = [
+        getattr(record, TRACE_ATTRIBUTE)
+        for record in caplog.records
+        if record.msg == "http.request"
+    ]
+    return next((fields for fields in records if "remote" in fields), records[-1])
 
 
 @pytest.mark.asyncio
@@ -43,6 +95,7 @@ async def test_native_redirect_diagnostics_and_positive_cache(
         page = json.loads((_FIXTURES / "redirect.json").read_bytes())
         page["cookies"] = [{"value": "test-cookie-value"}]
         page["timings"][0]["reason"] = "untested service text"
+        page["redirectChain"] = [_URL + "redirect", _URL + "html"]
         return httpx.Response(200, json=page)
 
     cache = ResponseCache(tmp_path / "cache.sqlite")
@@ -62,17 +115,322 @@ async def test_native_redirect_diagnostics_and_positive_cache(
         "url": _URL + "redirect",
         "maxTimeout": 13000,
         "solveEmbeddedCaptchas": False,
+        "blockedEvidence": True,
+        "redirectChain": True,
     }
-    (record,) = (record for record in caplog.records if record.msg == "http.trawl")
-    fields = getattr(record, TRACE_ATTRIBUTE)
+    (fields,) = _trawl_records(caplog)
+    assert fields["method"] == "GET"
     assert fields["tier"] == 1
     assert fields["fetch_method"] == "http"
+    assert fields["session"] is None
     assert fields["session_reused"] is False
     assert fields["origin_status"] == 200
     assert fields["total_ms"] >= 0
-    assert fields["timings"][0].keys() == {"tier", "status", "duration_ms"}
+    assert fields["challenge"] is None
+    assert fields["blocked_evidence"] is False
+    assert fields["redirect_chain"] == [_URL + "redirect", _URL + "html"]
+    assert fields["timings"][0] == {
+        "tier": 1,
+        "status": "success",
+        "duration_ms": 3,
+        "reason": "untested service text",
+    }
     assert "test-cookie-value" not in repr(fields)
     assert "controlled-shop-text" not in repr(fields)
+    remote = _request_record(caplog)["remote"]
+    assert isinstance(remote, dict)
+    assert (remote["tier"], remote["session_reused"]) == (1, False)
+
+
+@pytest.mark.asyncio
+async def test_native_policy_post_sends_method_body_headers_and_tier(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="deadwax")
+    sent: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return _page(tier=2, sessionCached=True)
+
+    trawl = {
+        "method": "POST",
+        "body_encoding": "utf-8",
+        "hosts": [".example.org"],
+        "headers": ["content-type", "origin"],
+        "max_tier": 3,
+        "wait_for_selector": "#results",
+        "content_wait_for_selector": "main",
+    }
+    headers = {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Origin": "https://www.example.org",
+    }
+    async with _client(httpx.MockTransport(handle), source="ra", trawl=trawl) as client:
+        response = await client.request(
+            "POST",
+            "https://www.example.org/search",
+            headers=headers,
+            body=b"q=ambient",
+        )
+
+    assert response.text == "<p>Rendered page</p>"
+    (request,) = sent
+    assert json.loads(request.content) == {
+        "url": "https://www.example.org/search",
+        "maxTimeout": 13000,
+        "solveEmbeddedCaptchas": False,
+        "blockedEvidence": True,
+        "redirectChain": True,
+        "method": "POST",
+        "body": "q=ambient",
+        "headers": headers,
+        "maxTier": 3,
+        "waitForSelector": "#results",
+        "contentWaitForSelector": "main",
+    }
+    (fields,) = _trawl_records(caplog)
+    assert fields["method"] == "POST"
+    assert fields["tier"] == 2
+    assert fields["fetch_method"] == "browser"
+
+
+@pytest.mark.asyncio
+async def test_native_policy_accepts_a_base64_body() -> None:
+    sent: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return _page()
+
+    trawl = {
+        "method": "POST",
+        "body_encoding": "base64",
+        "hosts": ["www.example.org"],
+        "headers": ["content-type"],
+    }
+    async with _client(httpx.MockTransport(handle), source="ra", trawl=trawl) as client:
+        await client.request(
+            "POST",
+            "https://www.example.org/graphql",
+            headers={"content-type": "application/json"},
+            body=b"\xff\xfe",
+            body_encoding="base64",
+        )
+
+    payload = json.loads(sent[0].content)
+    assert payload["body"] == "//4="
+    assert payload["bodyEncoding"] == "base64"
+    assert payload["maxTier"] == 4
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"method": "POST", "body": b"{}"}, "only public HTTP GET requests"),
+        (
+            {
+                "method": "POST",
+                "body": b"q=1",
+                "headers": {"content-type": "text/plain"},
+                "trawl": {
+                    "method": "POST",
+                    "hosts": ["example.org"],
+                    "headers": ["content-type"],
+                },
+                "url": "https://example.net/search",
+            },
+            "the host is not in the source's TRAWL policy",
+        ),
+        (
+            {
+                "method": "POST",
+                "body": b"q=1",
+                "headers": {"content-type": "text/plain"},
+                "trawl": {"hosts": ["example.org"], "headers": ["content-type"]},
+                "url": "https://example.org/search",
+            },
+            "the request method is not in the source's TRAWL policy",
+        ),
+        (
+            {
+                "method": "POST",
+                "body": b"q=1",
+                "headers": {"x-requested-with": "XMLHttpRequest"},
+                "trawl": {
+                    "method": "POST",
+                    "hosts": ["example.org"],
+                    "headers": ["content-type"],
+                },
+                "url": "https://example.org/search",
+            },
+            "the request has a body without a content-type header",
+        ),
+        (
+            {
+                "method": "POST",
+                "body": b"q=1",
+                "headers": {"content-type": "text/plain", "x-trace": "yes"},
+                "trawl": {
+                    "method": "POST",
+                    "hosts": ["example.org"],
+                    "headers": ["content-type"],
+                },
+                "url": "https://example.org/search",
+            },
+            "the request needs custom headers",
+        ),
+        (
+            {
+                "method": "POST",
+                "body": b"q=1",
+                "headers": {"cookie": "session=private", "content-type": "text/plain"},
+                "trawl": {
+                    "method": "POST",
+                    "hosts": ["example.org"],
+                    "headers": ["content-type"],
+                },
+                "url": "https://example.org/search",
+            },
+            "the request contains credentials",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_native_policy_rejects_ineligible_requests(
+    changes: dict[str, object], reason: str
+) -> None:
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return _page()
+
+    trawl = changes.get("trawl")
+    method = str(changes.get("method", "GET"))
+    url = str(changes.get("url", _URL + "html"))
+    body = changes.get("body")
+    headers = changes.get("headers")
+    async with _client(
+        httpx.MockTransport(handle),
+        source="ra",
+        trawl=trawl if isinstance(trawl, dict) else None,
+    ) as client:
+        with pytest.raises(TransportError, match=reason):
+            await client.request(
+                method,
+                url,
+                headers=headers if isinstance(headers, dict) else None,
+                body=body if isinstance(body, bytes) else None,
+            )
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_native_policy_rejects_a_credential_in_the_source_headers() -> None:
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return _page()
+
+    async with _client(
+        httpx.MockTransport(handle),
+        spec_headers={"authorization": "Bearer private"},
+    ) as client:
+        with pytest.raises(TransportError, match="the request contains credentials"):
+            await client.get(_URL + "html")
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_native_policy_derives_and_reuses_one_session(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="deadwax")
+    sessions: list[httpx.Request] = []
+    scrapes: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == _SESSIONS:
+            sessions.append(request)
+            return httpx.Response(201 if len(sessions) == 1 else 409, json={"id": "deadwax-ra"})
+        scrapes.append(request)
+        return _page(tier=3, sessionCached=True, statusCode=200)
+
+    trawl = {
+        "method": "POST",
+        "hosts": ["example.org"],
+        "headers": ["content-type"],
+        "session": "search",
+        "max_tier": 3,
+    }
+    async with _client(httpx.MockTransport(handle), source="ra", trawl=trawl) as client:
+        for _ in range(2):
+            await client.request(
+                "POST",
+                "https://example.org/search",
+                headers={"content-type": "text/plain"},
+                body=b"q=1",
+            )
+
+    (session,) = sessions
+    assert json.loads(session.content) == {"id": "deadwax-ra-search"}
+    assert [json.loads(scrape.content)["sessionId"] for scrape in scrapes] == [
+        "deadwax-ra-search",
+        "deadwax-ra-search",
+    ]
+    records = _trawl_records(caplog)
+    assert [record["session"] for record in records] == ["deadwax-ra-search"] * 2
+    assert [record["session_reused"] for record in records] == [True, True]
+    assert [record["origin_status"] for record in records] == [None, None]
+
+
+@pytest.mark.asyncio
+async def test_native_blocked_reply_is_classified(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="deadwax")
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            500,
+            json={
+                "error": "All tiers were blocked",
+                "timings": [
+                    {"tier": 1, "status": "blocked", "durationMs": 5, "reason": "http-403"},
+                    {
+                        "tier": 3,
+                        "status": "blocked",
+                        "durationMs": 1200,
+                        "reason": "cloudflare-persistent",
+                    },
+                ],
+                "blockedEvidence": {
+                    "tier": 3,
+                    "status": "blocked",
+                    "reason": "cloudflare-persistent",
+                    "url": _URL + "html",
+                    "statusCode": 403,
+                    "html": "<title>Just a moment...</title>",
+                },
+            },
+        )
+
+    async with _client(httpx.MockTransport(handle)) as client:
+        with pytest.raises(BlockedError, match="Cloudflare challenge"):
+            await client.get(_URL + "html")
+
+    (fields,) = _trawl_records(caplog)
+    assert fields["tier"] == 3
+    assert fields["origin_status"] == 403
+    assert fields["challenge"] == "Cloudflare challenge"
+    assert fields["challenge_reason"] == "cloudflare-persistent"
+    assert fields["blocked_evidence"] is True
+    remote = _request_record(caplog)["remote"]
+    assert isinstance(remote, dict)
+    assert remote["tier"] == 3
+    assert remote["challenge"] == "Cloudflare challenge"
+    assert remote["reason"] == "cloudflare-persistent"
+    assert remote["blocked_evidence"] is True
 
 
 @pytest.mark.parametrize(
@@ -139,6 +497,62 @@ async def test_native_socket_timeout_and_ineligible_requests() -> None:
 
 
 @pytest.mark.asyncio
+async def test_native_session_that_expired_is_recreated() -> None:
+    sessions: list[httpx.Request] = []
+    scrapes: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == _SESSIONS:
+            sessions.append(request)
+            return httpx.Response(201, json={"id": "deadwax-ra-search"})
+        scrapes.append(request)
+        if len(scrapes) == 1:
+            return httpx.Response(404, json={"error": "Session not found"})
+        return _page(tier=3)
+
+    trawl = {
+        "method": "POST",
+        "hosts": ["example.org"],
+        "headers": ["content-type"],
+        "session": "search",
+        "max_tier": 3,
+    }
+    async with _client(httpx.MockTransport(handle), source="ra", trawl=trawl) as client:
+        response = await client.request(
+            "POST",
+            "https://example.org/search",
+            headers={"content-type": "text/plain"},
+            body=b"q=1",
+        )
+
+    assert response.text == "<p>Rendered page</p>"
+    assert len(sessions) == 2
+    assert len(scrapes) == 2
+
+
+@pytest.mark.asyncio
+async def test_api_profile_never_selects_remote_html(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="deadwax")
+    sent: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"count": 0})
+
+    async with _client(
+        httpx.MockTransport(handle), source="musicbrainz", profile=Profile.API
+    ) as client:
+        response = await client.get("https://musicbrainz.org/ws/2/release", params={"query": "x"})
+
+    assert response.json() == {"count": 0}
+    (request,) = sent
+    assert str(request.url) == "https://musicbrainz.org/ws/2/release?query=x"
+    assert _trawl_records(caplog) == []
+    (record,) = (record for record in caplog.records if record.msg == "http.request")
+    assert getattr(record, TRACE_ATTRIBUTE)["fetchers"] == ["httpx"]
+
+
+@pytest.mark.asyncio
 async def test_native_browser_status_may_be_synthetic(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG, logger="deadwax")
 
@@ -159,7 +573,6 @@ async def test_native_browser_status_may_be_synthetic(caplog: pytest.LogCaptureF
 
     assert response.status is None
     assert response.text == "<p>Rendered page</p>"
-    (record,) = (record for record in caplog.records if record.msg == "http.trawl")
-    fields = getattr(record, TRACE_ATTRIBUTE)
+    (fields,) = _trawl_records(caplog)
     assert fields["fetch_method"] == "browser"
     assert fields["session_reused"] is True

@@ -18,6 +18,7 @@ from deadwax.sources import (
     TracklistsSettings,
     describe_sources,
 )
+from deadwax.sources.config import TrawlPolicy
 
 
 def test_html_transport_defaults_and_overrides() -> None:
@@ -277,3 +278,54 @@ def test_proxy_bypass_keeps_host_names_in_lower_case() -> None:
         "::1",
         "<local>",
     )
+
+
+def test_trawl_policy_is_explicit_per_source() -> None:
+    config = LookupConfig.model_validate(
+        {
+            "sources": {
+                "ra": {
+                    "trawl": {
+                        "method": "POST",
+                        "body_encoding": "base64",
+                        "hosts": [".ra.co"],
+                        "headers": "content-type, x-requested-with",
+                        "session": "search",
+                        "max_tier": 3,
+                        "skip_http": True,
+                        "wait_for_selector": "#results",
+                        "content_wait_for_selector": "main",
+                    },
+                },
+            },
+        }
+    )
+
+    assert config.client_settings("ra").trawl == TrawlPolicy(
+        method="POST",
+        body_encoding="base64",
+        hosts=(".ra.co",),
+        headers=("content-type", "x-requested-with"),
+        session="search",
+        max_tier=3,
+        skip_http=True,
+        wait_for_selector="#results",
+        content_wait_for_selector="main",
+    )
+    assert config.client_settings("phonica").trawl is None
+    assert config.sources.ra.trawl is config.client_settings("ra").trawl
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"method": "POST"},
+        {"method": "POST", "hosts": ["example.org"], "headers": ["cookie"]},
+        {"method": "POST", "hosts": ["https://example.org"]},
+        {"session": "search", "max_tier": 2},
+        {"skip_http": True, "max_tier": 1},
+    ],
+)
+def test_trawl_policy_rejects_an_unusable_grant(policy: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        SourceSettings.model_validate({"trawl": policy})

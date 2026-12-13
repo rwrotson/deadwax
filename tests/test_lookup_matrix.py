@@ -91,11 +91,20 @@ def _origin_url(request: httpx.Request) -> str:
     return str(payload["url"])
 
 
+def _native_trawl_config() -> LookupConfig:
+    return LookupConfig.model_validate(
+        {
+            "http": {
+                "browser_backend": "trawl",
+                "trawl_url": f"http://{_RPC_HOST}:8191/scrape",
+            },
+        },
+    )
+
+
 @pytest.mark.asyncio
 async def test_native_trawl_attributes_the_parsed_fact_and_origin_status() -> None:
-    config = LookupConfig.model_validate(
-        {"http": {"browser_backend": "trawl", "trawl_url": f"http://{_RPC_HOST}:8191/scrape"}}
-    )
+    config = _native_trawl_config()
 
     def respond(request: httpx.Request) -> httpx.Response:
         assert (request.method, request.url.host, request.url.path) == (
@@ -111,6 +120,8 @@ async def test_native_trawl_attributes_the_parsed_fact_and_origin_status() -> No
                 "html": _BOOMKAT_PAGE.read_text(encoding="utf-8"),
                 "statusCode": 200,
                 "tier": 1,
+                "sessionCached": False,
+                "redirectChain": [f"{_BOOMKAT}?token=private-input", _BOOMKAT_CANONICAL],
             },
         )
 
@@ -128,6 +139,51 @@ async def test_native_trawl_attributes_the_parsed_fact_and_origin_status() -> No
     assert row.flaresolverr_calls == 0
     assert attempt.responding_transport == "trawl"
     assert attempt.origin_status == 200
+    assert attempt.tier == 1
+    assert attempt.session is None
+    assert attempt.session_reused is False
+    assert attempt.challenge is None
+    assert attempt.blocked_evidence is False
+    assert attempt.redirect_chain == ("https://boomkat.com", "https://boomkat.com")
+    assert "private-" not in repr(row)
+
+
+@pytest.mark.asyncio
+async def test_native_trawl_blocked_reply_carries_remote_diagnostics() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/scrape"
+        return httpx.Response(
+            500,
+            json={
+                "error": "All tiers were blocked",
+                "timings": [
+                    {"tier": 1, "status": "blocked", "durationMs": 4, "reason": "http-403"},
+                ],
+                "blockedEvidence": {
+                    "tier": 3,
+                    "status": "blocked",
+                    "reason": "cloudflare-persistent",
+                    "url": _BOOMKAT,
+                    "statusCode": 403,
+                    "html": "<title>Just a moment...</title>",
+                },
+            },
+        )
+
+    (row,) = await run_lookup_matrix(
+        Corpus(case=(_boomkat_case(),)),
+        _native_trawl_config(),
+        [MatrixMode.REMOTE_HTML],
+        transport=httpx.MockTransport(respond),
+    )
+
+    (attempt,) = row.attempts
+    assert row.result is Outcome.BLOCKED
+    assert attempt.result is Outcome.BLOCKED
+    assert attempt.origin_status == 403
+    assert attempt.tier == 3
+    assert attempt.challenge == "Cloudflare challenge"
+    assert attempt.blocked_evidence is True
     assert "private-" not in repr(row)
 
 

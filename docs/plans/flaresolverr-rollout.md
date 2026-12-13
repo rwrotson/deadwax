@@ -1256,3 +1256,60 @@ numbering in force when it was written.
 - `uv run --offline --no-sync --group docs properdocs build --strict`
   and `git diff --check` passed. No code changed, so the test suite was
   not rerun.
+
+### 2026-12-13. Stage 9.1 verification
+
+- Added the native transport contract without a live TRAWL request:
+  `Request` carries `body_encoding`, and `TrawlFetcher` sends the
+  request method, body, allowed headers, tier cap, `skipHttp`, both
+  selectors and the derived session. The service call now requests
+  `blockedEvidence` and `redirectChain`, and the reply's `tier`,
+  `sessionCached`, `statusCode`, `blockedEvidence` and `redirectChain`
+  reach `http.trawl` and `http.request.remote`.
+- The native 2.0.0 field is `body` with `bodyEncoding: "base64"`, not
+  the plan's `postData`: `postData` belongs to the
+  FlareSolverr-compatible `/v1` adapter, which maps it to `body`
+  ([request types](https://github.com/germondai/trawl/blob/v2.0.0/packages/types/src/api.ts),
+  [native validation](https://github.com/germondai/trawl/blob/v2.0.0/apps/api/src/validation.ts)).
+  Deadwax sends the native names; this plan's field list is corrected
+  by this entry.
+- A policy session is created once with `POST /sessions` and its derived
+  ID `deadwax-<source>-<policy session>`; an existing ID (HTTP 409) is a
+  reuse, and an expired or replaced session (HTTP 404 or 410) is
+  recreated once ([browser sessions](https://github.com/germondai/trawl/blob/v2.0.0/packages/tiers/src/browserSessions.ts),
+  [session use](https://github.com/germondai/trawl/blob/v2.0.0/packages/tiers/src/orchestrator.ts)).
+  Native sessions always use a browser and require `max_tier` 3 or 4,
+  which the policy validator enforces.
+- `Ladder._remote_skip` now checks each remote step separately: bare
+  public GETs still pass for both remote services, while TRAWL additionally
+  accepts the policy's exact method with a body, a host in its allowlist,
+  a `content-type` header for that body, a matching body encoding, and
+  request headers within its allowlist. Cookies, authorization, URL
+  userinfo, secret query parameters, fragments, non-HTTP schemes and a
+  source proxy route are still refused. FlareSolverr keeps the bare-GET
+  contract.
+- A blocked or challenged reply now returns a classified `Response`
+  with the TRAWL reason mapped to Deadwax's challenge names, so the
+  ladder records the tier, challenge and whether a later step changed
+  the answer. A challenge wall is no longer flattened into an ordinary
+  transport failure.
+- `scripts/lookup_matrix.py` carries the remote diagnostics into every
+  `Attempt`: tier, served session and reuse, challenge, blocked-evidence
+  flag and sanitized redirect origins. A blocked native reply reports
+  the known origin status from `blockedEvidence.statusCode`.
+- Tests cover a POST with body and headers, a base64 body, header,
+  method, host, body-encoding and credential rejection (including a
+  credential in the source profile), malformed and oversized replies,
+  a socket timeout, session creation, reuse and recreation, the tier cap
+  and selectors, blocked-evidence classification, and the API-profile
+  invariant that TRAWL is never selected. Per-source policy validation
+  rejects a non-GET grant without hosts, an unknown header, a URL in the
+  host list, a session below tier 3 and `skip_http` at tier 1.
+- `.env.example` documents every nested TRAWL setting (297 variables);
+  `docs/sources.md` and `docs/runs.md` describe the policy and the new
+  trace fields.
+- `uv run poe check` passed: Ruff, import contracts, mypy and 1972
+  offline tests at 97.42% branch coverage. `uv run --group docs
+  properdocs build --strict` and `git diff --check` passed. No live
+  TRAWL request was made in this stage; the service and the live matrix
+  remain stages 9.2–9.7.
