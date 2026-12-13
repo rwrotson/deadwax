@@ -241,7 +241,7 @@ Commit message is `feat(sources): add the native TRAWL HTML transport`.
 
 ## Stage 6. Controlled latency and repeat-request cost
 
-Status: planned. Refusal risk: none.
+Status: complete.
 
 - On the same pinned TRAWL image, measure container start to `/health`,
   then service readiness to the first successful response on each
@@ -866,3 +866,96 @@ numbering in force when it was written.
   The offline corpus lists 33 adapters, 108 scenarios and 35
   unavailable operations. Live source checks and benchmarking belong
   to later stages.
+
+### 2026-12-13. Stage 6 verification
+
+- Starting revision `0da67c6`, Deadwax 0.6.0, Docker Engine 29.4.3,
+  Docker Desktop on macOS arm64, Linux cgroup v2, 10 VM CPUs and
+  7.75 GiB of VM memory. TRAWL used 4 CPUs, 2 GiB of RAM and no swap,
+  with the in-memory session cache, one warm browser and a 180-second
+  browser launch deadline. The probe and synthetic origin ran natively
+  on arm64 with Python 3.14.11 for both targets. Linux amd64 TRAWL ran
+  under Docker Desktop emulation.
+- Both loaded TRAWL 2.0.0 images matched the verified root filesystem
+  layer IDs of their manifests in the pinned index
+  `sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b`.
+  The arm64 manifest was
+  `sha256:b063b7d4c008cbbc6606dcb124a6c3d4ab17450b8c220a37b34159b54cc6f386`.
+  The amd64 manifest was
+  `sha256:b8e63a34a6c726866c76a0475c66b8c3ee0e78286195f9af83054c2f8ad7d3e9`.
+  The runner used preloaded images and an internal Docker network with
+  zero published ports. The fixed GeoIP input used the local database.
+  The origin accepted only the fixed HTML and iTunes fixture routes.
+- Run the benchmark from the checkout with the pinned local TRAWL images
+  and a locally built Deadwax CLI image. Each run creates a fresh TRAWL
+  container for each endpoint and removes its containers and network.
+  The output directory must be new.
+
+  ```bash
+  scripts/benchmark_trawl.sh arm64 deadwax-stage4-trawl:arm64 deadwax:stage4-smoke-arm64 /tmp/trawl-arm64
+  scripts/benchmark_trawl.sh amd64 deadwax-stage4-trawl:amd64 deadwax:stage4-smoke-arm64 /tmp/trawl-amd64
+  ```
+
+- The client polled `/health` every 250 ms and sent the first HTML POST
+  immediately after `status=ok`. Container start comes from Docker's
+  `StartedAt`. Browser launch comes from TRAWL's `launchMs` log and falls
+  within the start-to-health interval. The first-response column includes
+  client setup and validation of the origin status, final URL and body.
+
+| Platform | Endpoint | Start to health (ms) | Browser launch (ms) | Health to first response (ms) | First request (ms) | CPU through first response (s) | Peak (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux arm64 | `/v1` | 11107 | 8207 | 406 | 359 | 20.320 | 492.9 |
+| Linux arm64 | `/scrape` | 8505 | 6408 | 802 | 781 | 15.708 | 494.4 |
+| Linux amd64 | `/v1` | 22804 | 17806 | 1368 | 1335 | 41.616 | 928.4 |
+| Linux amd64 | `/scrape` | 20195 | 15458 | 737 | 690 | 36.139 | 827.4 |
+
+- Each endpoint then served two sequential series of 30 requests and
+  a separate series of 30 requests in pairs. Median and nearest-rank
+  p95 use successful client-side samples. Series wall time includes
+  all requests. CPU measures deltas of TRAWL's cgroup `usage_usec`.
+  Peak memory is the cgroup's lifetime high-water mark at the end of
+  each phase, so later rows include earlier phases on that container.
+
+| Platform | Endpoint | Series | Median (ms) | p95 (ms) | Wall (s) | CPU (s) | Peak (MiB) | Errors |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux arm64 | `/v1` | Sequential 1 | 4.7 | 8.2 | 0.26 | 0.308 | 492.9 | 0/30 |
+| Linux arm64 | `/v1` | Sequential 2 | 3.9 | 20.2 | 0.49 | 0.405 | 492.9 | 0/30 |
+| Linux arm64 | `/v1` | Concurrency 2 | 3.1 | 36.6 | 0.14 | 0.151 | 492.9 | 0/30 |
+| Linux arm64 | `/scrape` | Sequential 1 | 4.4 | 9.0 | 0.24 | 0.356 | 494.4 | 0/30 |
+| Linux arm64 | `/scrape` | Sequential 2 | 4.8 | 17.4 | 0.32 | 0.257 | 494.4 | 0/30 |
+| Linux arm64 | `/scrape` | Concurrency 2 | 3.6 | 44.0 | 0.18 | 0.167 | 494.4 | 0/30 |
+| Linux amd64 | `/v1` | Sequential 1 | 8.3 | 344.5 | 1.23 | 2.878 | 978.0 | 0/30 |
+| Linux amd64 | `/v1` | Sequential 2 | 4.0 | 56.1 | 0.38 | 1.201 | 980.0 | 0/30 |
+| Linux amd64 | `/v1` | Concurrency 2 | 4.7 | 52.3 | 0.19 | 0.330 | 980.4 | 0/30 |
+| Linux amd64 | `/scrape` | Sequential 1 | 6.8 | 32.7 | 0.39 | 2.367 | 827.4 | 0/30 |
+| Linux amd64 | `/scrape` | Sequential 2 | 5.8 | 46.8 | 0.33 | 0.463 | 827.4 | 0/30 |
+| Linux amd64 | `/scrape` | Concurrency 2 | 5.5 | 55.0 | 0.21 | 0.435 | 827.4 | 0/30 |
+
+- All 91 fetches per endpoint and platform used tier 1 HTTP with
+  `sessionCached=false`, confirmed by TRAWL request logs for both APIs
+  and by response metadata for `/scrape`. Each platform's origin logs
+  counted 182 HTML GETs. The synthetic iTunes search by Apple ID
+  produced its sourced track with one HTTPX GET per backend setting
+  and zero TRAWL request starts, with caching and retries disabled.
+
+| Platform | Backend endpoint | Lookup (ms) | HTTPX request (ms) | TRAWL calls |
+| --- | --- | ---: | ---: | ---: |
+| Linux arm64 | `/v1` | 226.4 | 59 | 0 |
+| Linux arm64 | `/scrape` | 261.4 | 71 | 0 |
+| Linux amd64 | `/v1` | 327.6 | 68 | 0 |
+| Linux amd64 | `/scrape` | 329.4 | 164 | 0 |
+
+- The warm browser cost appears in service startup. The HTML runs
+  exercised the HTTP tier and recorded no browser session use. These
+  measurements give no basis for a separate session reuse implementation
+  stage. Live per-source comparisons remain in stage 8.
+- Raw request samples, cgroup snapshots, startup and request logs,
+  and API lookup events are in
+  `/private/tmp/deadwax-stage6-final-arm64/` and
+  `/private/tmp/deadwax-stage6-final-amd64/`. Live tests were skipped
+  because stage 6 uses only controlled local traffic.
+- With uv 0.12.24 and a temporary cache, `uv run --offline --no-sync
+  poe check` passed formatting, lint, all 16 import contracts, type
+  checking and 1,952 tests with 97.57% coverage. The strict ProperDocs
+  build, `bash -n scripts/benchmark_trawl.sh` and staged whitespace
+  check passed.
