@@ -177,7 +177,7 @@ Commit message is `docs(sources): record FlareSolverr compatibility results`.
 
 ## Stage 4. TRAWL through `/v1` in Compose
 
-Status: planned. Refusal risk: none.
+Status: complete. Refusal risk: none.
 
 - Replace the `flaresolverr` service with `trawl`, using
   `ghcr.io/germondai/trawl:2.0.0` and manifest digest
@@ -756,3 +756,51 @@ numbering in force when it was written.
   passed using the existing environment and a temporary UV cache.
   `git diff --check` passed. Compose smoke and live checks are scheduled
   for the implementation stages.
+
+### 2026-12-13. Stage 4 verification
+
+- Starting revision `b0ff5fd`, Deadwax 0.6.0, Docker Engine 29.4.3
+  and Compose 5.1.3. Built the checkout with `docker build --platform`
+  for native Linux arm64 and emulated Linux amd64 on Docker Desktop.
+- Verified the TRAWL 2.0.0 index digest
+  `sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b`.
+  The arm64 manifest was
+  `sha256:b063b7d4c008cbbc6606dcb124a6c3d4ab17450b8c220a37b34159b54cc6f386`
+  and the amd64 manifest was
+  `sha256:b8e63a34a6c726866c76a0475c66b8c3ee0e78286195f9af83054c2f8ad7d3e9`.
+  Docker pulls timed out against GHCR. The smoke projects used local
+  image references after downloading and verifying the SHA-256 of both
+  platform manifests, their config objects and every layer in them.
+  The loaded images' root filesystem layer IDs matched those configs.
+- `docker compose config --quiet` passed for the base file and with
+  `-f compose.yaml -f compose.dev.yaml`. The resolved TRAWL service has
+  no host port mapping. Deadwax waits for `service_healthy` and uses
+  `http://trawl:8191/v1` through the FlareSolverr protocol.
+- The smoke projects ran `docker compose up -d --wait trawl smoke-origin`
+  and one-shot `docker compose run --rm deadwax` lookups on a disposable
+  internal network. The browser's startup GeoIP discovery requires
+  outbound DNS and HTTPS, so the smoke override supplied an IP present
+  in TRAWL's local GeoIP database via `BROWSER_GEOIP_IP`. Traffic stayed
+  on the internal network. The shorter initial health probe marked
+  amd64 unhealthy during warm-up. The final configuration uses TRAWL's
+  upstream 30-second interval, 10-second timeout and three retries.
+
+| Controlled check | Linux arm64 | Linux amd64 |
+| --- | --- | --- |
+| Readiness | `/health` returned `status=ok` and the memory cache was connected | Same under Docker Desktop emulation |
+| Boomkat HTML and redirect | Both yielded the expected album and text with Boomkat provenance through `/v1`. The redirect's final URL was `http://smoke.boomkat.com:8080/products/html` | Same |
+| Origin 404 | Origin logged 404. Deadwax recorded `status=null` and the missing-release parser error with no fact | Same |
+| Origin refusal | Origin logged 403. The compatibility client reported `FlareSolverr could not retrieve the page` with no fact | Same |
+| API-only iTunes | The synthetic API yielded the expected track via one HTTPX GET and zero TRAWL calls, both with TRAWL ready and stopped | Same |
+| Service failure and recovery | A lookup with TRAWL stopped recorded `ConnectError`. After restart the same transport returned the expected synthetic fact | Same |
+| Cache and journal | A new CLI container hit SQLite with zero requests while both services were stopped. The previous Compose revision read the same journal from the project volume | Same |
+
+- `UV_CACHE_DIR=<temporary directory> uv run --offline --no-sync poe check`
+  passed formatting, lint, all 16 import contracts, type checking and
+  1,939 tests with 97.58% coverage. The strict ProperDocs build and the
+  staged whitespace check passed. Live source tests are scheduled
+  for stages 7 and 8. The benchmark and release checks belong to later
+  stages.
+- The smoke runner, fixture and logs are under
+  `/private/tmp/deadwax-stage4-smoke.ZKfKf1/`. The disposable Compose
+  projects were removed after verification.

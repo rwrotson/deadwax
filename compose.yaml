@@ -2,11 +2,11 @@ services:
   deadwax:
     image: ghcr.io/rwrotson/deadwax:${DEADWAX_IMAGE_TAG:?set DEADWAX_IMAGE_TAG to a Deadwax image tag}
     depends_on:
-      flaresolverr:
+      trawl:
         condition: service_healthy
     environment:
       DEADWAX_HTTP__BROWSER_BACKEND: flaresolverr
-      DEADWAX_HTTP__FLARESOLVERR_URL: http://flaresolverr:8191/v1
+      DEADWAX_HTTP__FLARESOLVERR_URL: http://trawl:8191/v1
       DEADWAX_CACHE__PATH: /state/cache/responses.sqlite
       DEADWAX_RUNS__DIR: /state/journal
     volumes:
@@ -20,18 +20,19 @@ services:
     networks:
       - lookup
 
-  flaresolverr:
-    image: flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
+  trawl:
+    image: ghcr.io/germondai/trawl:2.0.0@sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b
     environment:
-      LOG_HTML: "false"
+      SESSION_CACHE_DRIVER: memory
     healthcheck:
       test:
         - CMD
-        - python3
-        - -c
-        - "import json, sys, urllib.request; sys.exit(json.load(urllib.request.urlopen('http://127.0.0.1:8191/health', timeout=2)).get('status') != 'ok')"
-      interval: 5s
-      timeout: 3s
+        - curl
+        - -sf
+        - http://127.0.0.1:8191/health
+      interval: 30s
+      timeout: 10s
+      retries: 3
       start_period: 90s
     networks:
       - lookup

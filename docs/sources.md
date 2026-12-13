@@ -272,6 +272,33 @@ Patchright and Nodriver run in one of three modes. Headless has no window; by de
 
 Browsers run headless unless a source defaults to hidden: Album of the Year, Boomkat, Norman Records, WhoSampled, and 1001Tracklists. A challenged headless page is retried once in a window (`DEADWAX_HTTP__HEADED_FALLBACK`, on by default); hidden pages are not. `--headless`, `--hidden`, and `--headed` override every source for one lookup; `DEADWAX_HTTP__BROWSER_HEADLESS`, `BROWSER_HIDDEN`, and the per-source `BROWSER_HEADLESS` and `BROWSER_HIDDEN` set the saved mode. For a run with no window and nobody solving anything, set `BROWSER_HEADLESS=false`, `BROWSER_HIDDEN=true`, `BROWSER_AUTO_SOLVE=true`, and `HEADED_FALLBACK=false` (see `.env.example`). The details of each mode are below.
 
+## TRAWL in Compose
+
+The Compose stack starts TRAWL and waits for its health check before running
+Deadwax. TRAWL listens on port 8191 on the Compose network. Deadwax selects
+the FlareSolverr protocol with `DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr`
+and sends HTML requests to `http://trawl:8191/v1`. See the
+[TRAWL compatibility API](https://github.com/germondai/trawl/blob/v2.0.0/apps/docs/integrations/prowlarr.md).
+
+TRAWL discovers its public egress IP during startup. Where automatic
+discovery is unavailable, set `BROWSER_GEOIP_IP` on the TRAWL service to
+its known public egress IP.
+
+To roll back to FlareSolverr, run these commands from the checkout. Use the
+same Compose project name, Deadwax image tag, and operator config as before.
+If you use the development override, include `-f compose.dev.yaml` after
+the base file in the last command and keep its build arguments set.
+
+```sh
+git show b0ff5fd:compose.yaml > compose.rollback.yaml
+docker compose stop trawl
+docker compose -f compose.rollback.yaml run --rm deadwax --version
+```
+
+The rollback file mounts the same project-scoped `state` volume at
+`/state`, so the cache and run journal remain available. Keep the volume
+when stopping or removing the stack.
+
 ## FlareSolverr
 
 Install Deadwax with the `cli` extra and run a separate FlareSolverr container. For
