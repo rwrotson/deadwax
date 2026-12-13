@@ -471,3 +471,23 @@ Commit message is `ci(release): publish public Deadwax container images`.
   poe check` passed with all 16 import contracts, 1,939 tests and 97.58%
   coverage. Strict docs with ProperDocs 1.6.7 and `git diff --check`
   passed. The latency benchmark and release were outside this follow-up.
+
+### 2026-12-13. Authorized Hard Wax and Soundohm replay
+
+- After the operator confirmed permission, the
+  [pilot replay](../flaresolverr-compatibility.md#authorized-pilot-replay-2026-12-13)
+  ran Hard Wax followed by Soundohm with Deadwax 0.6.0 and Python
+  3.14.8 on macOS arm64. Five corpus cases passed on eight HTTP 200
+  responses via HTTPX. No redirects, outbound holds, refusals or
+  FlareSolverr calls occurred.
+- With `PYTHONPATH="$PWD"`, `.venv/bin/python` ran
+  `/private/tmp/deadwax-public-routes-20261213/public-pilots.py
+  SOURCE CASE_ID …` in `native-http`. The reports
+  `hardwax-live.json` and `soundohm-live.json` were saved alongside
+  the runner. The allowlist covered the exact HTTPS GETs and queries
+  in the five corpus cases. It applied to redirects and used at
+  least two seconds between requests, with retries and cache disabled.
+- The stock Compose stack does not enforce a method-and-path allowlist
+  for Chromium or a stop at its first challenge. The `server` and
+  `remote-html` live comparisons were held. The API-only results and
+  existing source stops were carried forward.

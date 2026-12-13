@@ -217,8 +217,10 @@ nor the browser's outbound request set.
 | 1001Tracklists | Confirm `POST /search/result.php` separately from track and set GETs. Both forms need the set detail. No documented public grant was found for these paths. |
 
 An earlier session observed HTTP 200 on both pilot shops' robots files
-and no default-group exclusion for the pilot paths. For this follow-up,
-neither shop's live search or product endpoint was requested. No public
+and no default-group exclusion for the pilot paths. Neither shop's
+live search or product endpoint was requested during the initial pass.
+The [authorized pilot replay](#authorized-pilot-replay-2026-12-13) adds
+the later live HTTPX results. No public
 HTML browser run was eligible because site authorization and a
 route-level egress restriction for Chromium redirects and subresources
 were unconfirmed. The internal-network Compose evidence above remains
@@ -375,3 +377,27 @@ permission, auxiliary calls and redirect gates.
 | `rateyourmusic-album-url` | `Art Rock` [source](https://rateyourmusic.com/release/album/radiohead/ok-computer/) (`tags.*.name`) | `GET rateyourmusic.com/release/album/radiohead/ok-computer/` | Live held (provider authorization required) · `native-http` — fixture 200, fact via mock httpx · `remote-html` — origin unknown, fact via mock flaresolverr |
 | `whosampled-track-url` | `8` [source](https://www.whosampled.com/sample/) (`relations.*.recording_offset`) | `GET www.whosampled.com/Daft-Punk/One-More-Time/`<br>`GET www.whosampled.com/sample/` | Live held (listed route permission unconfirmed) · `native-http` — fixture 200, fact via mock httpx · `remote-html` — origin unknown, fact via mock flaresolverr |
 | `tracklists-track-url` | `Eric Hamilton` [source](https://www.1001tracklists.com/tracklist/) (`relations.*.target.artist`) | `GET www.1001tracklists.com/track/j4rvgx/daft-punk-one-more-time/index.html`<br>`GET www.1001tracklists.com/tracklist/` | Live held (listed route permission unconfirmed) · adapter fixture tests (mock HTTPX · exact matrix result unmeasured) |
+
+### Authorized pilot replay, 2026-12-13
+
+After the operator confirmed permission, Hard Wax and Soundohm ran
+sequentially in `native-http`. The allowlist covered the exact HTTPS
+GETs and queries, including a check on each redirect request. All
+eight responses were HTTP 200. No redirects, refusals or FlareSolverr
+calls were recorded.
+
+| Scenario | Requests and transport | Fact and provenance |
+| --- | --- | --- |
+| Hard Wax album search | JSON feed and card GETs via HTTPX | Shop publication `Hard Wax`. [Product card](https://hardwax.com/55357/burial/untrue/) |
+| Hard Wax album direct | Card GET via HTTPX | Shop publication `Hard Wax`. [Product card](https://hardwax.com/55357/burial/untrue/) |
+| Hard Wax track search | JSON feed and card GETs via HTTPX | *Archangel* appears on *Untrue*. [Product card](https://hardwax.com/55357/burial/untrue/) |
+| Soundohm album search | HTML search and card GETs via HTTPX | Genre `Electronic`. [Product card](https://www.soundohm.com/product/untrue) |
+| Soundohm album direct | Card GET via HTTPX | Genre `Electronic`. [Product card](https://www.soundohm.com/product/untrue) |
+
+Live `server` and `remote-html` were held. The stock Compose stack
+allows Chromium to follow redirects and fetch subresources without
+enforcing the exact request allowlist. FlareSolverr v3.5.2 also
+continues processing challenges inside its request handler. A live
+comparison requires a verified browser request guard that stops at
+the first refusal, including a challenge. The native run already
+covers the five expected facts. [FlareSolverr v3.5.2 handler](https://raw.githubusercontent.com/FlareSolverr/FlareSolverr/v3.5.2/src/flaresolverr_service.py)
