@@ -425,3 +425,49 @@ Commit message is `ci(release): publish public Deadwax container images`.
   The broad live test suite was skipped because the guarded routes were
   the authorized live scope. The latency benchmark, release work and
   platform repetition are later stages.
+
+### 2026-12-13. Public source routes
+
+- The [public route report](../flaresolverr-compatibility.md#public-source-routes-follow-up-2026-12-13)
+  covers 63 search and 45 direct URL scenarios across 33 adapters.
+  It records the methods, expected facts, provenance and observed
+  transports, with route-specific reasons for held calls. The
+  35 unavailable operations are enumerated by the corpus check.
+  Hard Wax and Soundohm were reviewed first. Their historical robots
+  results and the published policies did not establish permission for
+  either search or the selected product GETs.
+- On macOS arm64, Deadwax 0.6.0 and Python 3.14.8 ran from the working
+  tree based on `cfd63f1`, including the existing Wikimedia diagnostics
+  changes. The follow-up runners and sanitized JSON reports are in
+  `/private/tmp/deadwax-public-routes-20261213/`. The stage 3 report
+  records Docker Engine 29.4.3, Compose 5.1.3, the Deadwax image digest
+  and FlareSolverr v3.5.2 digests for the controlled Linux arm64 evidence.
+- `UV_CACHE_DIR=/private/tmp/deadwax-public-uv uv run --offline --no-sync
+  python scripts/probe_access.py lookup-matrix --check` passed. With
+  `PYTHONPATH="$PWD"`, `.venv/bin/python` ran the retained `pilots.py`
+  and `run.py` fixture harnesses from the evidence directory. The pilot
+  matrix produced 71 passes and four expected Phonica POST
+  incompatibilities. The fixture-only replay produced 28 passes in
+  native and remote modes. Its live gate held all 42 mode/case rows.
+- With `PYTHONPATH="$PWD"`, `.venv/bin/python` ran
+  `/private/tmp/deadwax-public-routes-20261213/api.py SOURCE CASE_ID …`
+  sequentially for Genius API, Wikimedia direct input, ListenBrainz
+  popularity, and YouTube search. A second ListenBrainz invocation added
+  `--supporting` for its auxiliary routes. The matrix used Deadwax
+  settings, no cache or retries, and an HTTPS route allowlist with
+  two-second spacing and source-wide stops. Eleven distinct scenario
+  facts passed on 45 HTTP 200 exchanges. Ten cases replayed the
+  MusicBrainz seed locally. Every outbound response used HTTPX, with
+  zero FlareSolverr calls. No new refusal or rate-limit signal occurred.
+- The previous MusicBrainz 503 and Discogs block remained in effect.
+  The Genius song-page GET was withheld. Last.fm requires caching
+  according to response headers, which the matrix does not implement.
+  Public HTML browser comparisons were held because provider permission
+  and Chromium route-level egress were unconfirmed. The internal-network
+  Compose result is the available real FlareSolverr evidence. The broad
+  live suite was skipped in favor of the gated API checks.
+- No new transport or parser defect was isolated in the admitted runs.
+  `UV_CACHE_DIR=/private/tmp/deadwax-public-uv uv run --offline --no-sync
+  poe check` passed with all 16 import contracts, 1,939 tests and 97.58%
+  coverage. Strict docs with ProperDocs 1.6.7 and `git diff --check`
+  passed. The latency benchmark and release were outside this follow-up.
