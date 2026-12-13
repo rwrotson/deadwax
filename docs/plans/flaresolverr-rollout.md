@@ -1313,3 +1313,119 @@ numbering in force when it was written.
   properdocs build --strict` and `git diff --check` passed. No live
   TRAWL request was made in this stage; the service and the live matrix
   remain stages 9.2–9.7.
+
+### 2026-12-13. Stage 9.2 verification
+
+- Starting revision `1053215`, Deadwax 0.6.0, macOS arm64, Docker Engine
+  29.4.3 and Compose 5.1.3. The implementation changed only
+  `compose.yaml` and `docs/sources.md`; this evidence is the third change.
+  No Deadwax `DEADWAX_*` setting, command or code changed, and the native
+  endpoint stays `http://trawl:8191/scrape`.
+- The smoke reused the locally loaded TRAWL 2.0.0 arm64 image
+  `deadwax-stage4-trawl:arm64` (`sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7e`),
+  the same image whose root filesystem layers matched the pinned arm64
+  manifest
+  `sha256:b063b7d4c008cbbc6606dcb124a6c3d4ab17450b8c220a37b34159b54cc6f386`
+  in stage 8. The amd64 image `deadwax-stage4-trawl:amd64`
+  (`sha256:e270cc032060e5d75848343017c071f4e45211d07ed34426a2e49ecf76b1f034`)
+  was available but not run; stages 4 and 6 already exercised that
+  platform.
+- Checked every name against the image source before use.
+  `/app/apps/api/src/config.ts` defines `BROWSER_POOL_SIZE`,
+  `BROWSER_HEADFUL_POOL_SIZE`, `BROWSER_VIRTUAL_DISPLAY`,
+  `BROWSER_LAUNCH_TIMEOUT_MS`, `SCRAPE_MAX_TIMEOUT_MS`,
+  `BROWSER_RECYCLE_AFTER_CONTEXTS` and `SESSION_CACHE_DRIVER`.
+  `/app/packages/tiers/src/utils/tier1Transport.ts` defines
+  `TIER1_TRANSPORT` with the `bun` and `wreq` values.
+  `/app/packages/config/src/catalog.ts` gives the recycle setting its
+  default of 8. `/app/apps/api/src/runtimeMemory.ts` sizes the memory
+  recommendation at `(1 + pool + headful pool) × 512 MiB`.
+- Compose now sets `SESSION_CACHE_DRIVER=memory`, `BROWSER_POOL_SIZE=2`,
+  `BROWSER_HEADFUL_POOL_SIZE=1`, `BROWSER_VIRTUAL_DISPLAY=true`,
+  `BROWSER_LAUNCH_TIMEOUT_MS=180000`, `SCRAPE_MAX_TIMEOUT_MS=120000`,
+  `BROWSER_RECYCLE_AFTER_CONTEXTS=8`, `TIER1_TRANSPORT=wreq`,
+  `shm_size: 1g` and `mem_limit: 3g`. The recycle value pins the image
+  default: it bounds browser memory and stale challenge state without
+  relaunching during the first requests of a challenge-heavy run. The
+  3 GiB limit is the image's 2 GiB recommendation plus room for the two
+  virtual displays and the headful browser.
+- The 90-second health start period did not cover the slowest observed
+  first healthy reply. With the final settings the first `/health` 200
+  arrived 132.24 seconds after the container started: `server.start` came
+  38.77 seconds after start, browser 1 reported `launchMs=92482`, and
+  Compose marked the service healthy at its next 30-second check. An
+  earlier run with the same service settings reached `/health` at about
+  98 seconds and all three browsers at 327 seconds, so Compose reached
+  `healthy` through its retries in both cases. The start period is now
+  210 seconds, the 180-second launch deadline plus one check interval, so
+  a successful first launch that approaches the deadline is not counted
+  as a failure.
+- Readiness comes from the first live regular browser; the second regular
+  browser and the headful browser finish warming after it. In the final
+  run browser 2 took 51113 ms, the headful browser 26782 ms, and
+  `server.ready` arrived 209.32 seconds after container start.
+- A first cold attempt on the internal network exceeded the 180-second
+  browser launch deadline and exited before health; the local origin
+  stayed up. After the image and browser caches were warm, the final smoke
+  and an earlier full run completed. The launch deadline stays at the
+  plan's value; the 210-second start period gives a slow first launch the
+  deadline plus one check interval before failures count.
+- The controlled smoke used disposable project `deadwax-stage92`, an
+  internal network, no published ports and no third-party source. A local
+  Python origin served the only routes, and `BROWSER_GEOIP_IP=8.8.8.8`
+  supplied the pinned startup GeoIP input as in stage 4. The commands
+  were:
+
+  ```sh
+  DEADWAX_IMAGE_TAG=v0.6.0 docker compose --env-file /dev/null \
+    -f compose.yaml config --quiet
+  DEADWAX_IMAGE_TAG=v0.6.0 VERSION="$(uv version --short)" \
+    REVISION="$(git rev-parse HEAD)" docker compose --env-file /dev/null \
+    -f compose.yaml -f compose.dev.yaml config --quiet
+  docker compose -p deadwax-stage92 -f compose.yaml \
+    -f <smoke>/smoke.yaml --env-file /dev/null up -d --no-deps \
+    trawl smoke-origin
+  docker exec deadwax-stage92-trawl-1 curl -sf \
+    http://127.0.0.1:8191/health
+  docker exec deadwax-stage92-trawl-1 curl -sS -X POST \
+    http://127.0.0.1:8191/scrape -H 'content-type: application/json' \
+    --data '<body below>'
+  docker compose -p deadwax-stage92 -f compose.yaml \
+    -f <smoke>/smoke.yaml --env-file /dev/null up -d --wait trawl
+  ```
+
+  Both `config --quiet` commands exited 0. The `--data` body carried
+  `{"url":"http://smoke-origin:8080/products/html","maxTimeout":30000,
+  "solveEmbeddedCaptchas":false,"blockedEvidence":true,
+  "redirectChain":true}`. `up -d --wait` reported `Healthy`.
+- The health reply reported `status=ok`, the memory cache connected,
+  `pool.total=2`, `pool.live=1`, `memory.limitBytes=3221225472`,
+  `recommendedLimitBytes=2147483648`, `underProvisioned=false` and no OOM
+  events. `docker stats` at full pool showed 818 MiB of the 3 GiB limit.
+- `POST /scrape` returned HTTP 200 with `statusCode=200`, `tier=1`,
+  `sessionCached=false`, no error and the controlled page (231 bytes
+  containing `Controlled album`). TRAWL logged tier 1 `success` at
+  `durationMs=735` and `request.success` at `totalMs=1008`, so the
+  `wreq` transport served the GET. The local origin was the only server
+  contacted.
+- The built-in CAPTCHA solvers stay enabled at the service level; no
+  `CAPTCHA_SOLVER` or `TWOCAPTCHA_API_KEY` is in Compose. `docs/sources.md`
+  documents the operator path through the service environment and an
+  untracked override. The native request body still sends
+  `solveEmbeddedCaptchas: false`, unchanged from stage 9.1. The controlled
+  origin served no CAPTCHA, so no solver ran.
+- `uv run poe check` passed Ruff format and lint, all 16 import contracts,
+  mypy over 328 files, and 1972 offline tests at 97.42% branch coverage.
+  `uv run --group docs properdocs build --strict` and `git diff --check`
+  passed.
+- Skipped: the Linux amd64 smoke (the requested run used arm64; stages 4
+  and 6 exercised the amd64 image at this digest), a browser-tier
+  challenge and the external CAPTCHA solver (the controlled origin has no
+  challenge and no key was added), and live sources (stages 9.3–9.7).
+  `SCRAPE_MAX_TIMEOUT_MS` and `BROWSER_RECYCLE_AFTER_CONTEXTS` were
+  accepted at startup and checked in the process environment; the smoke
+  request sent `maxTimeout=30000` and did not reach eight challenge
+  contexts.
+- The smoke files and logs are under
+  `/private/var/folders/my/mym_x4cx6xv37hh2_x3lr3d80000gn/T/opencode/deadwax-stage9.2-smoke/`.
+  The disposable Compose project and its volume were removed.

@@ -283,6 +283,41 @@ TRAWL discovers its public egress IP during startup. Where automatic
 discovery is unavailable, set `BROWSER_GEOIP_IP` on the TRAWL service to
 its known public egress IP.
 
+The Compose service runs two regular browsers and one headful browser:
+`BROWSER_POOL_SIZE=2`, `BROWSER_HEADFUL_POOL_SIZE=1` and
+`BROWSER_VIRTUAL_DISPLAY=true`. `SESSION_CACHE_DRIVER=memory` keeps session
+state in the one process, so a restart drops it and no Redis service is
+needed. The virtual display makes the regular pool render like a desktop
+browser, including WebGL, and serves the shops that reject a headless
+browser; the headful sub-pool serves visible-only flows.
+`BROWSER_LAUNCH_TIMEOUT_MS=180000` bounds a cold launch on a loaded host or
+an emulated architecture. `SCRAPE_MAX_TIMEOUT_MS=120000` is the service
+default for callers that send no `maxTimeout`; Deadwax sends its own
+shorter `maxTimeout` per request. `BROWSER_RECYCLE_AFTER_CONTEXTS=8` pins the
+image's default: after eight temporary challenge contexts a browser is
+replaced, which bounds memory growth and stale challenge state without
+relaunching during the first requests of a challenge-heavy run. Tier 1 uses
+the `wreq` TLS-impersonation transport (`TIER1_TRANSPORT=wreq`), which the
+service verifies at startup.
+
+The container gets `shm_size: 1g` for the browsers and `mem_limit: 3g`.
+The image recommends `(1 + pool + headful pool) × 512 MiB`, which is 2 GiB
+for this pool; 3 GiB leaves room for the virtual displays, the headful
+browser and page content. The health check has a 210-second start period:
+the 180-second launch deadline plus one 30-second check interval.
+Readiness requires one live browser in the regular pool, but the pool
+launches its browsers one at a time and the headful sub-pool starts after
+the regular pool. A successful first launch can therefore report healthy
+later than 90 seconds, and the remaining browsers continue warming after
+readiness.
+
+The service's built-in CAPTCHA solvers are enabled and need no setting;
+the native request's `solveEmbeddedCaptchas` flag controls embedded solving
+for one call. A third-party solver is an operator opt-in through the
+service environment: `CAPTCHA_SOLVER=2captcha` with `TWOCAPTCHA_API_KEY` in
+an untracked Compose override or the shell that starts the stack. The
+checked-in Compose file contains neither setting and no key.
+
 To roll back to TRAWL's compatible API for a run, pass these settings
 to the Deadwax container. The same Compose project uses the existing
 `/state` volume.

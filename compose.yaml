@@ -24,6 +24,15 @@ services:
     image: ghcr.io/germondai/trawl:2.0.0@sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b
     environment:
       SESSION_CACHE_DRIVER: memory
+      BROWSER_POOL_SIZE: "2"
+      BROWSER_HEADFUL_POOL_SIZE: "1"
+      BROWSER_VIRTUAL_DISPLAY: "true"
+      BROWSER_LAUNCH_TIMEOUT_MS: "180000"
+      SCRAPE_MAX_TIMEOUT_MS: "120000"
+      BROWSER_RECYCLE_AFTER_CONTEXTS: "8"
+      TIER1_TRANSPORT: wreq
+    shm_size: 1g
+    mem_limit: 3g
     healthcheck:
       test:
         - CMD
@@ -33,7 +42,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 90s
+      start_period: 210s
     networks:
       - lookup
 
