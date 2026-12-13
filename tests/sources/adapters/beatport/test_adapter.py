@@ -213,6 +213,24 @@ async def test_release_by_search() -> None:
     assert [link.target for link in partial.links] == [LinkTarget.ALBUM]
 
 
+def test_live_release_page_folds_remixers_into_artists() -> None:
+    # Captured from beatport.com through TRAWL on 2026-12-14 and sanitized by
+    # scripts/saved_pages.py: live release pages publish 'genres' and fold the
+    # remixer credit into 'artists' with a Remixer type.
+    page = (PAGES / "release_4075859_live.html").read_bytes()
+
+    partial = p.page_partial(page, NOTHING_LEFT)
+
+    candidate = partial.candidate
+    assert isinstance(candidate, RecordCandidate)
+    assert (candidate.artist, candidate.title) == (
+        "Everything But The Girl",
+        "Nothing Left To Lose",
+    )
+    assert [(c.name, c.scope) for c in partial.credits] == [("Four Tet", Scope.RELEASE)]
+    assert {tag.name for tag in partial.tags} == {"Electronica"}
+
+
 @pytest.mark.asyncio
 async def test_release_url_is_read_without_searching() -> None:
     adapter, seen = make()

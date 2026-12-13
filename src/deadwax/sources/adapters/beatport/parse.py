@@ -288,6 +288,9 @@ def release_partial(release: models.Release, url: str) -> Partial:
         ids={IdKind.BEATPORT_RELEASE: str(release.id)},
         url=url,
     )
+    # Live release pages fold remixers into 'artists' with a Remixer type
+    # instead of a separate list (observed 2026-12-14).
+    remixers = release.remixers or [artist for artist in release.artists if _is_remixer(artist)]
     return Partial(
         source=SOURCE,
         candidate=candidate,
@@ -296,7 +299,7 @@ def release_partial(release: models.Release, url: str) -> Partial:
             for genre in release.genre
             if genre.name
         ],
-        credits=_remixers(release.remixers, provenance, Scope.RELEASE),
+        credits=_remixers(remixers, provenance, Scope.RELEASE),
         links=[Link(service=SERVICE, url=url, target=LinkTarget.ALBUM, sources=[provenance])],
     )
 

@@ -80,7 +80,9 @@ class Track(_Model):
 class Release(_Model):
     """Release of a release page or of search results."""
 
-    renames = {"release_id": "id", "release_name": "name"}
+    # Live release pages publish their genres as 'genres' (observed 2026-12-14);
+    # older payloads and search results keep the singular name.
+    renames = {"release_id": "id", "release_name": "name", "genres": "genre"}
 
     id: int
     name: str
