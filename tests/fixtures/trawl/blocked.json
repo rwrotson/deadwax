@@ -1,0 +1,17 @@
+{
+  "timings": [
+    {
+      "tier": 1,
+      "status": "blocked",
+      "durationMs": 19,
+      "reason": "http-403"
+    },
+    {
+      "tier": 3,
+      "status": "timeout",
+      "durationMs": 12721,
+      "reason": "Scrape deadline exceeded"
+    }
+  ],
+  "error": "Scrape deadline exceeded"
+}

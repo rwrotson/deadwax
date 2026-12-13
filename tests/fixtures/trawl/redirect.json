@@ -1,0 +1,15 @@
+{
+  "url": "http://smoke.boomkat.com:8080/products/html",
+  "html": "<!doctype html><html><title>Controlled album</title><h1 class=text-2xl>Smoke Artist</h1><h2 class=text-xl>Smoke Album</h2><div class=release-review-content>controlled-shop-text</div><a href=/genres/smoke>Controlled Genre</a></html>",
+  "statusCode": 200,
+  "tier": 1,
+  "sessionCached": false,
+  "timings": [
+    {
+      "tier": 1,
+      "status": "success",
+      "durationMs": 3
+    }
+  ],
+  "totalMs": 4
+}

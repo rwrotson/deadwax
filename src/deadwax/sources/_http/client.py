@@ -46,7 +46,14 @@ from deadwax.sources._http.ratelimit import HostLimiters, Sleep
 from deadwax.sources._http.retry import RETRY_STATUSES, RetryPolicy
 from deadwax.sources._http.sessions import BrowserSessions, FetcherFactory
 from deadwax.sources._http.solve import challenge_budget
-from deadwax.sources.config import DIRECT, ClientSettings, Escalation, HttpSettings
+from deadwax.sources._http.trawl import TrawlFetcher
+from deadwax.sources.config import (
+    DIRECT,
+    REMOTE_HTML_STEPS,
+    ClientSettings,
+    Escalation,
+    HttpSettings,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +222,7 @@ class HttpResources:
     now: Callable[[], datetime] = _utcnow
     rng: random.Random = field(default_factory=random.Random)
     sessions: BrowserSessions = field(default_factory=BrowserSessions)
-    flaresolverr_slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
+    remote_html_slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,6 +330,7 @@ class HttpClient:
                 Escalation.FLARESOLVERR: lambda settings, _: FlareSolverrFetcher(
                     settings, resources.transport
                 ),
+                Escalation.TRAWL: lambda settings, _: TrawlFetcher(settings, resources.transport),
                 **resources.escalations,
             },
             sessions=resources.sessions,
@@ -430,7 +438,10 @@ class HttpClient:
                 "bytes": len(response.content),
                 "sha256": hashlib.sha256(response.content).hexdigest(),
             }
-            if (snippet := _refusal_snippet(response)) is not None:
+            if (
+                Escalation.TRAWL not in exchange.fetchers
+                and (snippet := _refusal_snippet(response)) is not None
+            ):
                 fields["snippet"] = snippet
         if error is not None:
             fields["error"] = {"type": type(error).__name__, "message": str(error)}
@@ -488,7 +499,7 @@ class HttpClient:
                 cache is not None
                 and error.url is not None
                 and not isinstance(error, OpenBlockError)
-                and Escalation.FLARESOLVERR not in exchange.fetchers
+                and REMOTE_HTML_STEPS.isdisjoint(exchange.fetchers)
             ):
                 marker = Response(
                     url=error.url,
@@ -558,8 +569,8 @@ class HttpClient:
         while True:
             self._check_request_guard()
             await limiter.acquire()
-            if step is Escalation.FLARESOLVERR:
-                async with self._resources.flaresolverr_slots:
+            if step in REMOTE_HTML_STEPS:
+                async with self._resources.remote_html_slots:
                     return await self._send(step, request, exchange)
             try:
                 response = await self._send(step, request, exchange)

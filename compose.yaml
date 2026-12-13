@@ -5,8 +5,8 @@ services:
       trawl:
         condition: service_healthy
     environment:
-      DEADWAX_HTTP__BROWSER_BACKEND: flaresolverr
-      DEADWAX_HTTP__FLARESOLVERR_URL: http://trawl:8191/v1
+      DEADWAX_HTTP__BROWSER_BACKEND: trawl
+      DEADWAX_HTTP__TRAWL_URL: http://trawl:8191/scrape
       DEADWAX_CACHE__PATH: /state/cache/responses.sqlite
       DEADWAX_RUNS__DIR: /state/journal
     volumes:

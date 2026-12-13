@@ -115,6 +115,7 @@ class Escalation(StrEnum):
     PATCHRIGHT = "patchright"
     NODRIVER = "nodriver"
     FLARESOLVERR = "flaresolverr"
+    TRAWL = "trawl"
 
 
 def _normalize_transports(value: tuple[Escalation, ...]) -> tuple[Escalation, ...]:
@@ -138,9 +139,12 @@ DEFAULT_HTML_TRANSPORTS: tuple[Escalation, ...] = (
 LOCAL_BROWSER_STEPS = frozenset({Escalation.BROWSER, Escalation.NODRIVER})
 
 
-def _check_flaresolverr_url(url: AnyHttpUrl) -> AnyHttpUrl:
+REMOTE_HTML_STEPS = frozenset({Escalation.FLARESOLVERR, Escalation.TRAWL})
+
+
+def _check_remote_url(url: AnyHttpUrl) -> AnyHttpUrl:
     if url.username or url.password or url.query is not None or url.fragment is not None:
-        raise ValueError("use a FlareSolverr API URL without credentials, query, or fragment")
+        raise ValueError("use a remote HTML API URL without credentials, query, or fragment")
     return url
 
 
@@ -167,13 +171,17 @@ class HttpSettings(_Model):
         default=(Escalation.IMPERSONATE, Escalation.BROWSER, Escalation.NODRIVER),
         description="Additional HTML transports allowed globally; source order is preserved",
     )
-    browser_backend: Literal["local", "flaresolverr"] = Field(
+    browser_backend: Literal["local", "flaresolverr", "trawl"] = Field(
         default="local",
-        description="Replace permitted local HTML browser steps with FlareSolverr when selected",
+        description="Replace permitted local HTML browser steps with the selected remote transport",
     )
-    flaresolverr_url: Annotated[AnyHttpUrl, AfterValidator(_check_flaresolverr_url)] = Field(
+    flaresolverr_url: Annotated[AnyHttpUrl, AfterValidator(_check_remote_url)] = Field(
         default=AnyHttpUrl("http://127.0.0.1:8191/v1"),
         description="Trusted FlareSolverr API endpoint, including the /v1 path",
+    )
+    trawl_url: Annotated[AnyHttpUrl, AfterValidator(_check_remote_url)] = Field(
+        default=AnyHttpUrl("http://127.0.0.1:8191/scrape"),
+        description="Trusted native TRAWL API endpoint, including the /scrape path",
     )
     browser_headless: bool = Field(
         default=True,
@@ -759,11 +767,11 @@ class LookupConfig(_Model):
         if hidden is None:
             hidden = self.http.browser_hidden
         transports = tuple(step for step in settings.html_transports if step in allowed)
-        if self.http.browser_backend == "flaresolverr":
+        if self.http.browser_backend != "local":
+            remote = Escalation(self.http.browser_backend)
             transports = tuple(
                 dict.fromkeys(
-                    Escalation.FLARESOLVERR if step in LOCAL_BROWSER_STEPS else step
-                    for step in transports
+                    remote if step in LOCAL_BROWSER_STEPS else step for step in transports
                 )
             )
         return ClientSettings(

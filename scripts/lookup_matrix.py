@@ -41,6 +41,7 @@ from deadwax import (
     parse_query,
 )
 from deadwax.sources import RequestSkippedError, guard_requests
+from deadwax.sources.config import REMOTE_HTML_STEPS
 
 RequestSkipped = RequestSkippedError
 
@@ -132,10 +133,22 @@ class LookupRow:
     transport: Outcome = Outcome.NOT_OBSERVED
     fact_attempts: tuple[int, ...] = ()
     flaresolverr_calls: int = 0
+    trawl_calls: int = 0
 
 
 _HTTP_OK = range(200, 300)
 _HTTP_STATUSES = range(100, 600)
+_REMOTE_TIMEOUT_MESSAGES = {
+    f"{name} request failed ({kind})"
+    for name in ("FlareSolverr", "TRAWL")
+    for kind in (
+        "ConnectTimeout",
+        "PoolTimeout",
+        "ReadTimeout",
+        "TimeoutError",
+        "WriteTimeout",
+    )
+}
 _REFUSAL_STATUSES = frozenset({401, 403, 451})
 _STATUS_SERVICE_UNAVAILABLE = 503
 _STATUS_LIMITED = 429
@@ -268,8 +281,9 @@ def safe_url(value: object) -> str | None:
 
 def configure_mode(config: LookupConfig, mode: MatrixMode) -> LookupConfig:
     """Disable caching and set HTML routing while preserving API clients and budgets."""
+    backend = "trawl" if config.http.browser_backend == "trawl" else "flaresolverr"
     http_changes: dict[str, object] = {
-        "browser_backend": "flaresolverr",
+        "browser_backend": backend,
         "retries": 0,
         "browser_auto_solve": False,
         "headed_fallback": False,
@@ -280,7 +294,7 @@ def configure_mode(config: LookupConfig, mode: MatrixMode) -> LookupConfig:
             step = Escalation.HTTPX
             http_changes |= {"browser_backend": "local", "escalation": ()}
         else:
-            step = Escalation.FLARESOLVERR
+            step = Escalation(backend)
             http_changes["escalation"] = (step,)
         sources = sources.model_copy(
             update={
@@ -368,22 +382,20 @@ def _error_result(
         return outcomes[str(error_type)], None
     if isinstance(message, str):
         for reason in _INCOMPATIBLE_REASONS:
-            if message == f"FlareSolverr skipped: {reason}":
+            if message in {f"FlareSolverr skipped: {reason}", f"TRAWL skipped: {reason}"}:
                 return Outcome.INCOMPATIBLE_REQUEST, reason
         if message.startswith("required page state missing"):
             return Outcome.INCOMPLETE_PAGE, "required page state missing"
         error_name = message.partition(":")[0]
-        if error_name.endswith("Timeout") or message in {
-            "FlareSolverr request failed (ConnectTimeout)",
-            "FlareSolverr request failed (PoolTimeout)",
-            "FlareSolverr request failed (ReadTimeout)",
-            "FlareSolverr request failed (TimeoutError)",
-            "FlareSolverr request failed (WriteTimeout)",
+        if error_name.endswith("Timeout") or message in _REMOTE_TIMEOUT_MESSAGES | {
             "insufficient time for FlareSolverr",
+            "insufficient time for TRAWL",
+            "TRAWL scrape timed out",
         }:
             return Outcome.TIMEOUT, None
-    if fetchers and fetchers[-1] == Escalation.FLARESOLVERR:
-        return Outcome.SERVICE_FAILURE, "FlareSolverr did not return usable HTML"
+    if fetchers and fetchers[-1] in REMOTE_HTML_STEPS:
+        service = "TRAWL" if fetchers[-1] == Escalation.TRAWL else "FlareSolverr"
+        return Outcome.SERVICE_FAILURE, f"{service} did not return usable HTML"
     return Outcome.REQUEST_FAILED, None
 
 
@@ -463,7 +475,7 @@ def _acceptable(check: RequestCheck, mode: MatrixMode, attempt: Attempt) -> bool
     if check.role == "api" or mode is MatrixMode.NATIVE_HTTP:
         return attempt.responding_transport == Escalation.HTTPX
     if mode is MatrixMode.REMOTE_HTML:
-        return attempt.responding_transport == Escalation.FLARESOLVERR
+        return attempt.responding_transport in REMOTE_HTML_STEPS
     return True
 
 
@@ -782,6 +794,7 @@ def _evaluate(case: Case, mode: MatrixMode, run: _Observation, source: SourceInf
         flaresolverr_calls=sum(
             attempt.fetchers.count(Escalation.FLARESOLVERR) for attempt in attempts
         ),
+        trawl_calls=sum(attempt.fetchers.count(Escalation.TRAWL) for attempt in attempts),
     )
 
 
@@ -872,9 +885,9 @@ def add_lookup_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPa
     )
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS, help="scenario corpus TOML")
     parser.add_argument("--config", type=Path, help="ordinary Deadwax configuration TOML")
-    parser.add_argument(
-        "--flaresolverr-url", help="override the configured FlareSolverr API endpoint"
-    )
+    remote = parser.add_mutually_exclusive_group()
+    remote.add_argument("--flaresolverr-url", help="select the FlareSolverr API endpoint")
+    remote.add_argument("--trawl-url", help="select the native TRAWL API endpoint")
     parser.add_argument(
         "--case", action="append", default=[], help="scenario ID to run (repeatable)"
     )
@@ -968,16 +981,27 @@ def _markdown(corpus: Corpus, registry: Sequence[SourceInfo], rows: Sequence[Loo
     return "\n".join(lines) + "\n"
 
 
-async def lookup_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    """Validate the corpus or execute a live matrix with an explicit opt-in."""
+def _load_matrix_config(args: argparse.Namespace) -> LookupConfig:
     from deadwax.cli.settings import load_settings  # noqa: PLC0415 -- optional cli extra
 
+    if args.trawl_url:
+        return load_settings(
+            args.config,
+            http={"browser_backend": "trawl", "trawl_url": args.trawl_url},
+        ).lookup_config()
+    if args.flaresolverr_url:
+        return load_settings(
+            args.config,
+            http={"browser_backend": "flaresolverr", "flaresolverr_url": args.flaresolverr_url},
+        ).lookup_config()
+    return load_settings(args.config).lookup_config()
+
+
+async def lookup_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    """Validate the corpus or execute a live matrix with an explicit opt-in."""
     try:
         corpus = load_corpus(args.corpus)
-        overrides = (
-            {"http": {"flaresolverr_url": args.flaresolverr_url}} if args.flaresolverr_url else {}
-        )
-        config = load_settings(args.config, **overrides).lookup_config()
+        config = _load_matrix_config(args)
         registry = describe_sources(config)
     except OSError, ValueError, DeadwaxError:
         parser.error("could not load the corpus or Deadwax settings")

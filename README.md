@@ -61,8 +61,10 @@ deadwax is installed from GitHub, for example `pip install 'deadwax[cli] @ git+h
 | `deadwax[browser]` or `deadwax[patchright]` | Patchright Chromium HTML transport (`patchright install chromium`) |
 | `deadwax[nodriver]` | Nodriver Chrome HTML transport (install Chrome separately) |
 
-For server-side HTML browsing, install `deadwax[cli]`, run FlareSolverr separately,
-and set `DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr`. See the FlareSolverr section of the Sources guide.
+For server-side HTML browsing, install `deadwax[cli]` and select
+`DEADWAX_HTTP__BROWSER_BACKEND=trawl` for native TRAWL or
+`DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr` for the compatible API.
+See the [server setup](https://rwrotson.github.io/deadwax/sources/#trawl-in-compose).
 
 ## Sources
 

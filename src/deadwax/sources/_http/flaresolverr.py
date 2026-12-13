@@ -3,12 +3,10 @@ import asyncio
 import httpx
 from pydantic import AnyHttpUrl, BaseModel, ValidationError
 
-from deadwax.core import adapter_time_left
 from deadwax.sources._http.messages import Request, Response, TransportError
+from deadwax.sources._http.remote import read_envelope, remote_budget
 from deadwax.sources.config import HttpSettings
 
-_RPC_OVERHEAD = 65_536
-_MIN_BUDGET = 0.1
 _REFUSALS = {
     "Cloudflare has blocked this request.": "Cloudflare block page",
     "Captcha detected but no automatic solver is configured.": "CAPTCHA",
@@ -42,12 +40,7 @@ class FlareSolverrFetcher:
 
     async def fetch(self, request: Request) -> Response:
         """Return the rendered HTML within the request and adapter time limits."""
-        left = adapter_time_left()
-        timeout = self._timeout if left is None else min(self._timeout, left - _MIN_BUDGET)
-        if timeout < _MIN_BUDGET:
-            raise TransportError("insufficient time for FlareSolverr")
-        # Leave time for the service to close Chromium and return the envelope.
-        max_timeout_ms = int((timeout - min(2.0, timeout / 5)) * 1000)
+        timeout, max_timeout_ms = remote_budget(self._timeout, "FlareSolverr")
         payload: dict[str, str | int] = {
             "cmd": "request.get",
             "url": request.full_url,
@@ -63,7 +56,8 @@ class FlareSolverrFetcher:
 
     async def _fetch_page(self, request: Request, payload: dict[str, str | int]) -> Response:
         async with self._client.stream("POST", self._url, json=payload) as reply:
-            result = await self._read_envelope(reply)
+            envelope = await read_envelope(reply, self._max_bytes, "FlareSolverr")
+            result = _Result.model_validate_json(envelope)
             if result.status == "error":
                 reason = result.message.removeprefix("Error: ").removeprefix(
                     "Error solving the challenge. "
@@ -81,15 +75,6 @@ class FlareSolverrFetcher:
             if len(content) > self._max_bytes:
                 raise TransportError("FlareSolverr page is too large")
             return Response(str(page.url), None, content)
-
-    async def _read_envelope(self, reply: httpx.Response) -> _Result:
-        envelope = bytearray()
-        async for chunk in reply.aiter_bytes(chunk_size=65_536):
-            # JSON escapes can encode one HTML byte as six bytes.
-            if len(envelope) + len(chunk) > 6 * self._max_bytes + _RPC_OVERHEAD:
-                raise TransportError("FlareSolverr response envelope is too large")
-            envelope.extend(chunk)
-        return _Result.model_validate_json(envelope)
 
     async def aclose(self) -> None:
         """Close the connection to the service."""

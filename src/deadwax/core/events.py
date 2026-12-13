@@ -26,6 +26,7 @@ class TraceEvent(StrEnum):
     MERGE_REFERENCE = "merge.reference"
     MERGE_JUDGE = "merge.judge"
     HTTP_REQUEST = "http.request"
+    HTTP_TRAWL = "http.trawl"
     HTTP_RETRY = "http.retry"
     HTTP_CHALLENGE = "http.challenge"
     HTTP_HEADED_FALLBACK = "http.headed_fallback"

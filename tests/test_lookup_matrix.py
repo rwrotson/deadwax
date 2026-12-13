@@ -92,6 +92,46 @@ def _origin_url(request: httpx.Request) -> str:
 
 
 @pytest.mark.asyncio
+async def test_native_trawl_attributes_the_parsed_fact_and_origin_status() -> None:
+    config = LookupConfig.model_validate(
+        {"http": {"browser_backend": "trawl", "trawl_url": f"http://{_RPC_HOST}:8191/scrape"}}
+    )
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.host, request.url.path) == (
+            "POST",
+            _RPC_HOST,
+            "/scrape",
+        )
+        assert json.loads(request.content)["url"] == f"{_BOOMKAT}?token=private-input"
+        return httpx.Response(
+            200,
+            json={
+                "url": _BOOMKAT_CANONICAL,
+                "html": _BOOMKAT_PAGE.read_text(encoding="utf-8"),
+                "statusCode": 200,
+                "tier": 1,
+            },
+        )
+
+    (row,) = await run_lookup_matrix(
+        Corpus(case=(_boomkat_case(),)),
+        config,
+        [MatrixMode.REMOTE_HTML],
+        transport=httpx.MockTransport(respond),
+    )
+
+    (attempt,) = row.attempts
+    assert row.fact == "pass"
+    assert row.fact_attempts == (attempt.number,)
+    assert row.trawl_calls == 1
+    assert row.flaresolverr_calls == 0
+    assert attempt.responding_transport == "trawl"
+    assert attempt.origin_status == 200
+    assert "private-" not in repr(row)
+
+
+@pytest.mark.asyncio
 async def test_remote_html_fetch_attributes_the_parsed_fact_and_keeps_status_unknown() -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         assert _origin_url(request) == f"{_BOOMKAT}?token=private-input"
@@ -375,7 +415,8 @@ async def test_wikidata_api_error_is_distinct_from_unreadable_search_data(
 
 
 @pytest.mark.asyncio
-async def test_api_only_server_case_stays_on_httpx() -> None:
+@pytest.mark.parametrize("backend", ["flaresolverr", "trawl"])
+async def test_api_only_server_case_stays_on_httpx(backend: str) -> None:
     case = Case.model_validate(
         {
             "id": "musicbrainz-album-url",
@@ -409,13 +450,14 @@ async def test_api_only_server_case_stays_on_httpx() -> None:
 
     (row,) = await run_lookup_matrix(
         Corpus(case=(case,)),
-        _CONFIG,
+        LookupConfig.model_validate({"http": {"browser_backend": backend}}),
         [MatrixMode.SERVER],
         transport=httpx.MockTransport(respond),
     )
 
     assert row.fact == "pass"
     assert row.flaresolverr_calls == 0
+    assert row.trawl_calls == 0
     assert all(attempt.responding_transport == "httpx" for attempt in row.attempts)
 
 

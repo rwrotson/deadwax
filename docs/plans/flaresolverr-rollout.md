@@ -207,7 +207,7 @@ Commit message is `feat(deploy): run TRAWL through the compatible API`.
 
 ## Stage 5. Native TRAWL transport through `/scrape`
 
-Status: planned. Refusal risk: none.
+Status: complete.
 
 - Add `browser_backend=trawl`, the `trawl` HTML transport,
   `http.trawl_url` (`DEADWAX_HTTP__TRAWL_URL` in the CLI), and
@@ -804,3 +804,65 @@ numbering in force when it was written.
 - The smoke runner, fixture and logs are under
   `/private/tmp/deadwax-stage4-smoke.ZKfKf1/`. The disposable Compose
   projects were removed after verification.
+
+### 2026-12-13. Stage 5 verification
+
+- Starting revision `41c4545`, Deadwax 0.6.0, Docker Engine 29.4.3 and
+  Compose 5.1.3. Reused the CLI-only stage 4 images with the stage 5 Python
+  source mounted read-only. Verified the local TRAWL 2.0.0 images against
+  the stage 4 platform manifests and root filesystem layer IDs for index
+  `sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b`.
+- Captured both endpoints on an internal Compose network with a synthetic
+  origin. The native transport tests replay the recorded redirect, 404
+  and refusal fields. Additional mocks cover invalid JSON, an oversized
+  envelope and page, ambiguous browser status, a deadline, an HTTP
+  transport timeout, credential and method eligibility, and service
+  failure. The matrix tests verify native fact attribution and HTTPX-only
+  routing for API cases. No public music sources were contacted.
+- The first emulated amd64 startup exceeded TRAWL's 90-second browser
+  deadline. The retry allowed 180 seconds in the smoke override.
+  The checked-in health configuration uses the existing interval,
+  timeout and retry count.
+
+- The final arm64 smoke used a 45-second HTTP budget after a concurrent
+  run timed out during the refusal. The successful amd64 smoke used the
+  15-second HTTP default. Both ran `/v1` and `/scrape` against the same
+  TRAWL instance on each platform.
+- Both endpoints returned the synthetic Boomkat album and text with
+  Boomkat provenance. The redirect resolved to
+  `http://smoke.boomkat.com:8080/products/html`. The 404 and 403 yielded
+  no facts. With `/v1`, Deadwax recorded unknown origin statuses and
+  reported a missing release or request failure. With `/scrape`, it
+  recorded 404 as `not_found` and reported the 403 as a block. Successful
+  native replies reported tier 1 HTTP and no session reuse.
+- The synthetic iTunes API returned its sourced track with one HTTPX
+  GET and zero remote calls, with TRAWL ready and stopped. A fresh CLI
+  container read the prior journal and served both the HTTPX and native
+  TRAWL cache entries with zero attempts while TRAWL was stopped.
+  With the cache disabled, both remote clients reported `ConnectError`.
+  After restart both returned the expected synthetic fact again.
+
+| Platform | Endpoint | HTML (ms) | Redirect (ms) | 404 (ms) | 403 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Linux arm64 | `/v1` | 1537 | 254 | 259 | 5674 |
+| Linux arm64 | `/scrape` | 187 | 500 | 193 | 20624 |
+| Linux amd64 | `/v1` | 2545 | 1563 | 2685 | 15687 |
+| Linux amd64 | `/scrape` | 1903 | 805 | 581 | 12354 |
+
+- These are individual Deadwax request durations. The native journal
+  also records the service's reported total and per-tier timings.
+  The runners `fast.sh` and `fast.py`, service logs and JSONL results
+  are in `/private/tmp/deadwax-stage5/`. The smoke projects and their
+  disposable state volumes were removed.
+- `docker compose config --quiet` passed for the base file and with
+  `compose.dev.yaml`. The base uses `trawl` and
+  `http://trawl:8191/scrape`. The Sources guide documents the two
+  stage 4 settings for rollback with the same project state.
+- With a temporary uv cache, `uv run --offline --no-sync poe check`
+  passed formatting, lint, all 16 import contracts, type checking and
+  1,952 tests with 97.57% coverage. The strict ProperDocs build,
+  staged whitespace check and
+  `lookup-matrix --check --trawl-url http://trawl:8191/scrape` passed.
+  The offline corpus lists 33 adapters, 108 scenarios and 35
+  unavailable operations. Live source checks and benchmarking belong
+  to later stages.

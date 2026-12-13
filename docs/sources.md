@@ -275,14 +275,24 @@ Browsers run headless unless a source defaults to hidden: Album of the Year, Boo
 ## TRAWL in Compose
 
 The Compose stack starts TRAWL and waits for its health check before running
-Deadwax. TRAWL listens on port 8191 on the Compose network. Deadwax selects
-the FlareSolverr protocol with `DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr`
-and sends HTML requests to `http://trawl:8191/v1`. See the
-[TRAWL compatibility API](https://github.com/germondai/trawl/blob/v2.0.0/apps/docs/integrations/prowlarr.md).
+Deadwax. TRAWL listens on port 8191 on the Compose network. The stack
+selects `DEADWAX_HTTP__BROWSER_BACKEND=trawl` and sends HTML requests to
+`http://trawl:8191/scrape`. [Native API reference](https://github.com/germondai/trawl/blob/dev/apps/docs/api-reference/native-api.md).
 
 TRAWL discovers its public egress IP during startup. Where automatic
 discovery is unavailable, set `BROWSER_GEOIP_IP` on the TRAWL service to
 its known public egress IP.
+
+To roll back to TRAWL's compatible API for a run, pass these settings
+to the Deadwax container. The same Compose project uses the existing
+`/state` volume.
+
+```sh
+docker compose run --rm \
+  -e DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr \
+  -e DEADWAX_HTTP__FLARESOLVERR_URL=http://trawl:8191/v1 \
+  deadwax "Burial - Archangel"
+```
 
 To roll back to FlareSolverr, run these commands from the checkout. Use the
 same Compose project name, Deadwax image tag, and operator config as before.
@@ -298,6 +308,26 @@ docker compose -f compose.rollback.yaml run --rm deadwax --version
 The rollback file mounts the same project-scoped `state` volume at
 `/state`, so the cache and run journal remain available. Keep the volume
 when stopping or removing the stack.
+
+## Native TRAWL
+
+Set `DEADWAX_HTTP__BROWSER_BACKEND=trawl` and point
+`DEADWAX_HTTP__TRAWL_URL` to a trusted native API endpoint. The URL
+defaults to `http://127.0.0.1:8191/scrape`.
+
+The backend replaces permitted local browser steps in the HTML chain.
+Use `--html-transport trawl` to select it explicitly for one lookup.
+Requests qualify for the remote step when they are public HTTP GETs
+without credentials, custom headers, a body, or an explicit source
+proxy route. API requests continue to use httpx.
+
+Deadwax reads the HTML and final URL. It caches eligible responses
+with a known origin status using the ordinary TTLs. TRAWL 2.0.0 can
+supply HTTP 200 for a browser page whose origin status is unknown,
+so Deadwax leaves that status unset. The run journal records the
+reported tier, fetch method, timings and session reuse as `http.trawl`
+events.
+[Native API reference](https://github.com/germondai/trawl/blob/dev/apps/docs/api-reference/native-api.md).
 
 ## FlareSolverr
 
@@ -393,9 +423,13 @@ Use `--config` for the same operator TOML as the CLI. The matrix loads
 credentials through ordinary Deadwax settings.
 
 The three lookup modes disable the response cache and retries. `native-http`
-uses httpx. `server` selects the FlareSolverr backend and keeps the
-configured HTML order. `remote-html` selects FlareSolverr as the sole
-HTML transport and keeps normal API requests on httpx. Select modes
+uses httpx. `server` uses the selected remote browser backend and keeps
+the configured HTML order. `remote-html` uses that backend as the sole
+HTML transport and keeps normal API requests on httpx. Set
+`--trawl-url http://trawl:8191/scrape` or
+`--flaresolverr-url http://trawl:8191/v1` to select a protocol and endpoint.
+Without an endpoint flag, the matrix uses TRAWL when configured and
+FlareSolverr by default. Select modes
 with repeatable `--mode` options. A refusal, challenge or rate limit stops
 the affected source across scenarios and modes. The matrix treats
 MusicBrainz HTTP 503 as throttling. Requests withheld by an access

@@ -1,0 +1,15 @@
+{
+  "url": "http://smoke.boomkat.com:8080/products/missing",
+  "html": "<!doctype html><html><title>Origin 404</title><p>controlled-missing</p></html>",
+  "statusCode": 404,
+  "tier": 1,
+  "sessionCached": false,
+  "timings": [
+    {
+      "tier": 1,
+      "status": "success",
+      "durationMs": 2
+    }
+  ],
+  "totalMs": 3
+}

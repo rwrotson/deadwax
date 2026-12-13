@@ -24,7 +24,7 @@ from deadwax.sources._http.messages import (
 )
 from deadwax.sources._http.sessions import BROWSER_STEPS, BrowserSessions, FetcherFactory
 from deadwax.sources._http.solve import renew_budget
-from deadwax.sources.config import DIRECT, Escalation, HttpSettings
+from deadwax.sources.config import DIRECT, REMOTE_HTML_STEPS, Escalation, HttpSettings
 
 logger = logging.getLogger(__name__)
 
@@ -164,8 +164,8 @@ class Ladder:
             and self._settings.headed_fallback
         )
 
-    def _flaresolverr_skip(self, request: Request, safe_url: str) -> str:
-        if Escalation.FLARESOLVERR not in self._steps:
+    def _remote_skip(self, request: Request, safe_url: str) -> str:
+        if REMOTE_HTML_STEPS.isdisjoint(self._steps):
             return ""
         if self._proxy is not None:
             return "the source has an explicit proxy route"
@@ -196,9 +196,10 @@ class Ladder:
         exchange: Exchange,
         remote_skip: str,
     ) -> Response:
-        if step is Escalation.FLARESOLVERR and remote_skip:
+        if step in REMOTE_HTML_STEPS and remote_skip:
             trace(logger, TraceEvent.HTTP_STEP_SKIPPED, step=step, reason=remote_skip)
-            raise TransportError(f"FlareSolverr skipped: {remote_skip}")
+            name = "TRAWL" if step is Escalation.TRAWL else "FlareSolverr"
+            raise TransportError(f"{name} skipped: {remote_skip}")
         return await self._attempt(step, request, safe_url, exchange)
 
     async def fetch(
@@ -215,7 +216,7 @@ class Ladder:
         challenge_reason: str | None = None
         notes: list[str] = []
         incomplete = False
-        remote_skip = self._flaresolverr_skip(request, safe_url)
+        remote_skip = self._remote_skip(request, safe_url)
         level = first = self._start_level(remote_skip)
         while (
             not (stop_on_challenge and challenge_reason)
@@ -259,7 +260,7 @@ class Ladder:
         raise self._failure(kind, challenge_reason or reason, tried, notes, safe_url)
 
     def _start_level(self, remote_skip: str) -> int:
-        if remote_skip and self._steps[self._level] is Escalation.FLARESOLVERR:
+        if remote_skip and self._steps[self._level] in REMOTE_HTML_STEPS:
             return 0
         return self._level
 
@@ -348,6 +349,4 @@ class Ladder:
             return await self._fetch_once(step, request)
         finally:
             exchange.fetchers.append(self._label(step))
-            exchange.route = (
-                str(step) if step is Escalation.FLARESOLVERR else self._route_of(request)
-            )
+            exchange.route = str(step) if step in REMOTE_HTML_STEPS else self._route_of(request)
