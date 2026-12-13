@@ -15,7 +15,12 @@ from scripts.lookup_matrix import (
 from scripts.matrix_corpus import Case, Corpus, load_corpus
 
 from deadwax import Escalation, HttpSettings, LookupConfig, PerSourceSettings, describe_sources
-from deadwax.sources import BoomkatSettings, MusicBrainzSettings, ResidentAdvisorSettings
+from deadwax.sources import (
+    BoomkatSettings,
+    DiscogsSettings,
+    MusicBrainzSettings,
+    ResidentAdvisorSettings,
+)
 
 _BOOMKAT = "https://boomkat.com/releases/untrue-c8630b"
 _BOOMKAT_CANONICAL = "https://boomkat.com/artists/burial/releases/rpwizvhj/untrue-c8630b"
@@ -691,6 +696,45 @@ async def test_resident_advisor_attributes_the_fact_to_the_review_graphql_post()
     assert native.fact is Outcome.PASS
     assert remote.result is Outcome.INCOMPATIBLE_REQUEST
     assert remote.flaresolverr_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_discogs_subresource_stays_off_the_fact_producing_exchange() -> None:
+    case = next(case for case in load_corpus().case if case.id == "discogs-artist-search")
+    recorded = json.loads(
+        (Path(__file__).parent / "fixtures" / "discogs" / "discogs_artist_search.json").read_text()
+    )
+    table = {
+        url.partition(" ")[2].partition("?")[0]: (entry["status"], entry["body"])
+        for url, entry in recorded["interactions"].items()
+    }
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        status, body = table[str(request.url.copy_with(query=None))]
+        return httpx.Response(
+            status, content=body.encode(), headers={"content-type": "application/json"}
+        )
+
+    config = _CONFIG.model_copy(
+        update={
+            "sources": PerSourceSettings(
+                discogs=DiscogsSettings.model_validate({"rate": 1_000, "token": "test"})
+            )
+        }
+    )
+    rows = await run_lookup_matrix(
+        Corpus(case=(case,)),
+        config,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(respond),
+    )
+    native = rows[0]
+
+    assert native.result is Outcome.PASS
+    assert native.fact is Outcome.PASS
+    assert native.fact_attempts == native.request_checks[1].attempts
+    assert len(native.fact_attempts) == 1
+    assert native.request_checks[2].attempts != native.fact_attempts
 
 
 @pytest.mark.asyncio

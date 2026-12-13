@@ -518,12 +518,34 @@ def _exchange(number: int, fields: dict[str, object]) -> _Exchange:
     return _Exchange(evidence, url, final_url)
 
 
-def _matching_exchanges(check: RequestCheck, exchanges: Sequence[_Exchange]) -> list[_Exchange]:
+def _most_specific(
+    check: RequestCheck, checks: Sequence[RequestCheck], exchange: _Exchange
+) -> bool:
+    """Name an exchange only for the longest declared check that matches it.
+
+    An adapter may fetch a subresource under the same path prefix as the
+    entity page (Discogs reads ``/releases`` next to the artist and label
+    profiles). The longer declaration owns that exchange, so the entity
+    check can still name the single fact-producing request.
+    """
+    return not any(
+        other is not check
+        and len(other.url_prefix) > len(check.url_prefix)
+        and other.method == check.method
+        and matches_prefix(exchange.url, other.url_prefix)
+        for other in checks
+    )
+
+
+def _matching_exchanges(
+    check: RequestCheck, exchanges: Sequence[_Exchange], checks: Sequence[RequestCheck]
+) -> list[_Exchange]:
     matched = [
         exchange
         for exchange in exchanges
         if exchange.evidence.method == check.method
         and matches_prefix(exchange.url, check.url_prefix)
+        and _most_specific(check, checks, exchange)
     ]
     if check.occurrence is not None:
         matched = matched[check.occurrence - 1 : check.occurrence]
@@ -553,8 +575,9 @@ def _check_request(
     check: RequestCheck,
     mode: MatrixMode,
     exchanges: Sequence[_Exchange],
+    checks: Sequence[RequestCheck],
 ) -> RequestResult:
-    matched = [exchange.evidence for exchange in _matching_exchanges(check, exchanges)]
+    matched = [exchange.evidence for exchange in _matching_exchanges(check, exchanges, checks)]
     outcomes = {attempt.result for attempt in matched}
     fetched = (
         Outcome.PASS if Outcome.PASS in outcomes else _precedence(outcomes, Outcome.NOT_OBSERVED)
@@ -655,7 +678,7 @@ def _fact_attempts(
     matches = [
         exchange
         for check in checks
-        for exchange in _matching_exchanges(check, exchanges)
+        for exchange in _matching_exchanges(check, exchanges, case.request)
         if _acceptable(check, mode, exchange.evidence)
         and (report_url(exchange.final_url) in exact or report_url(exchange.url) in exact)
     ]
@@ -670,7 +693,7 @@ def _fact_attempts(
         exchange.evidence.number
         for check in checks
         if check.used_by_fact and (check.role == "api" or check.method == "POST")
-        for exchange in _matching_exchanges(check, exchanges)
+        for exchange in _matching_exchanges(check, exchanges, case.request)
         if _acceptable(check, mode, exchange.evidence)
     }
     return tuple(candidates) if len(candidates) == 1 else ()
@@ -785,7 +808,9 @@ def _evaluate(case: Case, mode: MatrixMode, run: _Observation, source: SourceInf
     target_exchanges = [
         exchange for exchange in all_exchanges if exchange.evidence.source == case.source
     ]
-    checks = tuple(_check_request(check, mode, target_exchanges) for check in case.request)
+    checks = tuple(
+        _check_request(check, mode, target_exchanges, case.request) for check in case.request
+    )
 
     identity = _identity(case, run.dossier)
     extracted_fact, urls = _provenance_urls(case, run.dossier)

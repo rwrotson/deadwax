@@ -332,10 +332,12 @@ kind = "track"
 form = "search"
 query = "Radiohead - Paranoid Android"
 identity = { artist = "Radiohead", title = "Paranoid Android" }
-fact = { path = "tags.*.name", value = "Alternative Rock", url_prefix = "https://www.discogs.com/master/21491" }
+# Stage 9 restates the master from the live search result: master 97203,
+# observed on 2026-12-13, publishes the expected Alternative Rock style.
+fact = { path = "tags.*.name", value = "Alternative Rock", url_prefix = "https://www.discogs.com/master/97203" }
 request = [
   { method = "GET", url_prefix = "https://api.discogs.com/database/search", role = "api" },
-  { method = "GET", url_prefix = "https://api.discogs.com/masters/21491", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://api.discogs.com/masters/97203", role = "api", used_by_fact = true },
 ]
 
 [[case]]
@@ -374,6 +376,7 @@ fact = { path = "texts.*.kind", value = "wiki", url_prefix = "https://www.discog
 request = [
   { method = "GET", url_prefix = "https://api.discogs.com/database/search", role = "api" },
   { method = "GET", url_prefix = "https://api.discogs.com/artists/45", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://api.discogs.com/artists/45/releases", role = "api" },
 ]
 
 [[case]]
@@ -386,6 +389,7 @@ identity = { name = "Aphex Twin" }
 fact = { path = "texts.*.kind", value = "wiki", url_prefix = "https://www.discogs.com/artist/45" }
 request = [
   { method = "GET", url_prefix = "https://api.discogs.com/artists/45", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://api.discogs.com/artists/45/releases", role = "api" },
 ]
 
 [[case]]
@@ -399,6 +403,7 @@ fact = { path = "relations.*.target.name", value = "Warp Records Limited", url_p
 request = [
   { method = "GET", url_prefix = "https://api.discogs.com/database/search", role = "api" },
   { method = "GET", url_prefix = "https://api.discogs.com/labels/23528", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://api.discogs.com/labels/23528/releases", role = "api" },
 ]
 
 [[case]]
@@ -411,6 +416,7 @@ identity = { name = "Warp Records" }
 fact = { path = "relations.*.target.name", value = "Warp Records Limited", url_prefix = "https://www.discogs.com/label/23528" }
 request = [
   { method = "GET", url_prefix = "https://api.discogs.com/labels/23528", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://api.discogs.com/labels/23528/releases", role = "api" },
 ]
 
 [[skip]]
