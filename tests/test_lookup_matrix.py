@@ -5,9 +5,12 @@ from pathlib import Path
 import httpx
 import pytest
 from scripts.lookup_matrix import (
+    Attempt,
     MatrixMode,
     Outcome,
     RequestSkipped,
+    _Exchange,
+    _fact_attempts,
     _markdown,
     configure_mode,
     run_lookup_matrix,
@@ -735,6 +738,107 @@ async def test_discogs_subresource_stays_off_the_fact_producing_exchange() -> No
     assert native.fact_attempts == native.request_checks[1].attempts
     assert len(native.fact_attempts) == 1
     assert native.request_checks[2].attempts != native.fact_attempts
+
+
+def _episode_exchange(number: int, url: str) -> _Exchange:
+    return _Exchange(
+        evidence=Attempt(
+            number=number,
+            source="nts",
+            method="GET",
+            url=url,
+            final_url=url,
+            origin_status=200,
+            fetchers=("httpx",),
+            responding_transport=Escalation.HTTPX,
+            attempts=1,
+            duration_ms=10,
+            result=Outcome.PASS,
+        ),
+        url=url,
+        final_url=url,
+    )
+
+
+def _producer_case(request: list[dict[str, object]]) -> Case:
+    return Case.model_validate(
+        {
+            "id": "producer-case",
+            "source": "nts",
+            "kind": "track",
+            "form": "search",
+            "query": "Burial - Archangel",
+            "identity": {"artist": "Burial", "title": "Archangel"},
+            "fact": {
+                "path": "relations.*.kind",
+                "value": "broadcast",
+                "url_prefix": "https://www.nts.live/shows/",
+            },
+            "request": request,
+        }
+    )
+
+
+def test_one_producer_route_confirms_across_its_exchanges() -> None:
+    # NTS reads up to ten episode details under one declared producer route;
+    # every exchange publishes the same broadcast relation kind over HTTPX.
+    case = _producer_case(
+        [
+            {"method": "GET", "url_prefix": "https://www.nts.live/api/v2/search", "role": "api"},
+            {
+                "method": "GET",
+                "url_prefix": "https://www.nts.live/api/v2/shows/",
+                "role": "api",
+                "used_by_fact": True,
+            },
+        ]
+    )
+    exchanges = [
+        _episode_exchange(1, "https://www.nts.live/api/v2/search?q=archangel"),
+        _episode_exchange(2, "https://www.nts.live/api/v2/shows/in-focus/episodes/1"),
+        _episode_exchange(3, "https://www.nts.live/api/v2/shows/in-focus/episodes/2"),
+    ]
+
+    attempts = _fact_attempts(
+        case,
+        MatrixMode.NATIVE_HTTP,
+        ("https://www.nts.live/shows/in-focus/episodes/1",),
+        exchanges,
+    )
+
+    assert attempts == (2, 3)
+
+
+def test_two_producer_routes_stay_unconfirmed() -> None:
+    case = _producer_case(
+        [
+            {
+                "method": "GET",
+                "url_prefix": "https://www.nts.live/api/v2/shows/first/",
+                "role": "api",
+                "used_by_fact": True,
+            },
+            {
+                "method": "GET",
+                "url_prefix": "https://www.nts.live/api/v2/shows/second/",
+                "role": "api",
+                "used_by_fact": True,
+            },
+        ]
+    )
+    exchanges = [
+        _episode_exchange(1, "https://www.nts.live/api/v2/shows/first/episodes/1"),
+        _episode_exchange(2, "https://www.nts.live/api/v2/shows/second/episodes/1"),
+    ]
+
+    attempts = _fact_attempts(
+        case,
+        MatrixMode.NATIVE_HTTP,
+        ("https://www.nts.live/shows/in-focus/episodes/1",),
+        exchanges,
+    )
+
+    assert attempts == ()
 
 
 @pytest.mark.asyncio

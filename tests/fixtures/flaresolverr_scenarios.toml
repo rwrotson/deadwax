@@ -338,6 +338,7 @@ fact = { path = "tags.*.name", value = "Alternative Rock", url_prefix = "https:/
 request = [
   { method = "GET", url_prefix = "https://api.discogs.com/database/search", role = "api" },
   { method = "GET", url_prefix = "https://api.discogs.com/masters/97203", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://api.discogs.com/masters/97203/versions", role = "api" },
 ]
 
 [[case]]
@@ -1422,7 +1423,7 @@ query = "Radiohead - Amnesiac"
 identity = { artist = "Radiohead", title = "Amnesiac" }
 include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "Pitchfork", url_prefix = "https://pitchfork.com/reviews/albums/6659-amnesiac/" }
-live_skip = "The route is implemented. No recorded earlier-pass MusicBrainz response supplies this review link, so a live run needs a fixture."
+live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14). Live MusicBrainz carries no Pitchfork review relation for this release group (only a BBC review), and its API is throttled with HTTP 503, so the seed cannot supply this link live."
 request = [
   { method = "GET", url_prefix = "https://pitchfork.com/reviews/albums/6659-amnesiac/", role = "html", used_by_fact = true },
 ]
@@ -1437,7 +1438,7 @@ query = "Burial - Tunes 2011 to 2019"
 identity = { artist = "Burial", title = "Tunes 2011 to 2019" }
 include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "The Quietus", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/burial-tunes-2011-to-2019-review/" }
-live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14). No recorded earlier-pass MusicBrainz response supplies this review link, so a live run needs the live seed."
+live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14). Live MusicBrainz carries no review relation for this release group and its API is throttled with HTTP 503, so the seed cannot supply this link live."
 request = [
   { method = "GET", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/burial-tunes-2011-to-2019-review/", role = "html", used_by_fact = true },
 ]
@@ -1452,7 +1453,7 @@ query = "Hen Ogledd - Discombobulated"
 identity = { artist = "Hen Ogledd", title = "Discombobulated" }
 include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "The Wire", url_prefix = "https://www.thewire.co.uk/in-writing/essays/battered-but-persisting-hope-hen-ogledd-reviewed" }
-live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14; the earlier hen-ogledd-reviewed URL is a dead 404). No recorded earlier-pass MusicBrainz response supplies this review link, and TRAWL meets an hCaptcha shell on this page, so a live run needs the live seed and a cleared challenge."
+live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14; the earlier hen-ogledd-reviewed URL is a dead 404). Live MusicBrainz carries no Wire review relation for this release group, its API is throttled with HTTP 503, and TRAWL meets an hCaptcha shell on this page."
 request = [
   { method = "GET", url_prefix = "https://www.thewire.co.uk/in-writing/essays/battered-but-persisting-hope-hen-ogledd-reviewed", role = "html", used_by_fact = true },
 ]

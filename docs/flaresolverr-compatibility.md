@@ -607,3 +607,104 @@ recorded seed; its Quietus URL is the primary synthetic witness and stays
 The other 14 adapters keep their stage 7 rows and make zero TRAWL calls.
 The stage 9 main status stays planned: stages 9.5–9.7 are not part of
 this entry.
+
+## Stage 9.5 and 9.6 live verification, 2026-12-14
+
+Deadwax 0.6.0 at revision `ca9d3c4` and later, Python 3.14.8, uv 0.12.24,
+macOS arm64. TRAWL 2.0.0 ran as the local container `deadwax-stage9-trawl`
+from the verified arm64 image
+(`sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7`,
+the same manifest checked in stages 4-8), configured per stage 9.2: two warm
+browsers plus one headful, `SESSION_CACHE_DRIVER=memory`,
+`TIER1_TRANSPORT=wreq`, `SCRAPE_MAX_TIMEOUT_MS=120000`, `shm_size` 1g and a
+3g memory limit. The matrix ran one source at a time with
+`--mode trawl --trawl-url http://127.0.0.1:8191/scrape`. Browser-tier
+scenarios raised the client budget with `DEADWAX_HTTP__TIMEOUT=130` and
+per-source 150-second timeouts: the 15-second default leaves TRAWL a 13
+second service budget, while a challenge-page tier 3 fetch takes 35-90
+seconds. Credentials came from the untracked `.env`. Raw JSON reports,
+Markdown, captured pages and service logs are under
+`/private/var/folders/my/mym_x4cx6xv37hh2_x3lr3d80000gn/T/opencode/deadwax-stage9-live/`.
+
+### Parser and fact repair (stage 9.5)
+
+- Discogs: the matrix now names an exchange only for the longest declared
+  request that matches it, so the `/releases` and `/versions` subresources
+  stay off the entity checks; the artist and label rows declare their
+  subresource reads, and the track row declares `masters/97203/versions`.
+  The track witness moves from master `21491` to the live master `97203`.
+  All six restated rows then passed live through HTTPX with the operator
+  token; the track row's fact is confirmed on the live master.
+- Bleep: the live search returns release 13113, whose genre module
+  publishes `Bass`; the page was captured through TRAWL, sanitized, checked
+  in as `tests/fixtures/bleep/pages/13113.html`, and the search witness now
+  expects `Bass` at that URL. The live run passed on tier 2.
+- Beatport: live release pages publish `genres` instead of `genre` and fold
+  the remixer credit into `artists` with a Remixer type. The model renames
+  `genres`, the release parser derives remixers from the folded artists, and
+  the captured page (sanitized by `scripts/saved_pages.py`) is checked in as
+  `release_4075859_live.html` with a regression test. `Four Tet` and
+  `Electronica` then extract from the live page.
+- Juno: the live product page parses unchanged (Deep Dubstep, candidate and
+  shop text) at TRAWL tier 1, so the policy drops `skip_http` and the album
+  row passes at tier 1. The 9.4 note about refreshed selectors is disproven
+  for product pages; the search results are a client-side app instead (see
+  the obstacle table).
+- Press Reviews: the Quietus and Wire witnesses move to real pages
+  (`burial-tunes-2011-to-2019-review`, observed 2026-12-14; the earlier Wire
+  URL is a dead 404 replaced by `battered-but-persisting-hope-hen-ogledd-reviewed`).
+- The matrix confirms a fact across several exchanges of one declared
+  producer route when they share a transport (the NTS episode reads);
+  candidates spanning two producer routes stay `transport_unconfirmed`.
+
+### Live run (stage 9.6)
+
+| Adapter | Search row | Direct row | Serving tier | Result |
+| --- | --- | --- | --- | --- |
+| Hard Wax | pass | pass | 1 (HTTPX feed, TRAWL pages) | live fact, reconfirmed |
+| Soundohm | pass | pass | 1 | live fact, reconfirmed |
+| Odesli | seed blocked (MusicBrainz 503, Spotify 429) | not_found | 1 | song.link serves 200 but its SSR data answers `error 429` to our egress; parser proven on fixtures |
+| Deezer | pass (API) | pass (API) | HTTPX | live fact; the HTML fallback stays a fixture case by design |
+| Bandcamp | pass (9 cases) | pass | 1-3 | live fact |
+| Beatport | track-search pass; album-search blocked | track-url and album-url pass | 3 then 2 | live fact; the album-search hop meets a warm-session origin 304 or a cold-start tier-3 budget overrun |
+| Juno | not_found | album-url pass | 1 | live fact; the search results app never renders in the browser tiers within the 30-second goto cap |
+| Forced Exposure | pass | pass | 3 then 2 | live fact; the expected AWS WAF never appeared |
+| Bleep | pass | pass | 2-3 | live fact |
+| Phonica | blocked (Sucuri 403 on the POST) | album-url pass | 3 | live fact from the product page; the search POST stays refused |
+| Boomkat | blocked (JS shell at tier 1, goto timeout above) | album-url pass | 3 | live fact from the product page |
+| Norman Records | n/a (no search operation) | pass | 3 | live fact |
+| Genius | pass (API + song HTML) | pass | 1 | live fact |
+| AllMusic | album rows pass; track-search not_found | pass | 3 then 2 | live fact; the track search names no record |
+| Album of the Year | pass | pass | 3 then 2 | live fact |
+| Press Reviews | seed blocked | n/a | 1 (publisher pages) | Pitchfork and Quietus pages load and parse live through TRAWL; the rows need a live MusicBrainz seed whose review links live MB does not carry; The Wire page answers an hCaptcha shell |
+| Resident Advisor | pass (GraphQL POST twice) | n/a | 3 | live fact |
+| WFMU | pass (POST form, 8 playlist GETs) | n/a | 3 | live fact |
+| Rate Your Music | blocked | access skipped | 3 | 403 refusal at every tier; ladder exhausted |
+| WhoSampled | pass | pass | 3 then 2 | live fact under `--force-live` |
+| 1001Tracklists | blocked (track GET 206) | incomplete_page | 3 | set pages open at tier 1; track pages answer a 206 shell to fresh contexts, and one matured session loaded the track page once |
+
+The stage 7 holds after this run: SoundCloud passes its two track rows live
+on `api-v2` (album rows stay fixture-only); NTS passes with the producer
+attribution fix; Discogs passes six of seven rows live; MusicBrainz answers
+HTTP 503 on the first request again (sporadic single requests pass, the
+matrix burst does not) and its eight rows stay blocked; Last.fm answers
+HTTP 403 error 33 `Pro Required` on `track.getInfo` and `track.getTopTags`,
+so the provider paywall, not the caching rule, is now the recorded blocker.
+
+### Blockers carried to the operator
+
+| Route | Observed refusal | Tier evidence | Options |
+| --- | --- | --- | --- |
+| Rate Your Music search and release | Sonemic 403 refusal | tier 3 fresh browser | paid solver, residential proxy, open blocker |
+| Phonica form-search POST | Sucuri 403 | tiers 1-3 | paid solver, open blocker |
+| 1001Tracklists track pages | 206 interstitial to fresh contexts; one matured session cleared | tiers 2-3 | paid solver, session-maturity retry, open blocker |
+| Boomkat and Juno search pages | JS storefront at tier 1; `domcontentloaded` above the service's 30-second goto cap | tiers 2-3 | service-side goto cap, open blocker |
+| Odesli song.link pages | provider SSR `error 429` | tier 1 | later retry, different egress, open blocker |
+| The Wire review page | hCaptcha shell | tier 1 shell, tier 3 timeout | paid solver, open blocker |
+| Beatport album-search hop | warm-session origin 304; cold tier-3 above budget | tiers 2-3 | later retry, open blocker |
+| MusicBrainz API | HTTP 503 on the first request; single spaced requests pass | HTTPX | wait for the rolling limit, open blocker |
+| Last.fm API | HTTP 403 error 33 `Pro Required` | HTTPX | operator Pro subscription, open blocker |
+
+Nothing beyond the TRAWL ladder ran: the operator stopped the ladder after
+tier 3, so local Patchright and Nodriver attempts are excluded by decision,
+and no paid solver, proxy or partner API was configured.

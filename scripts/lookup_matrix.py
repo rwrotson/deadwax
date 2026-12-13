@@ -688,15 +688,25 @@ def _fact_attempts(
         return ()
 
     # An API or form submission can publish a canonical page URL as provenance.
-    # A declared producer may bridge that difference when exactly one exchange qualifies.
-    candidates = {
-        exchange.evidence.number
-        for check in checks
+    # A declared producer may bridge that difference. Several exchanges of one
+    # producer still name a single route when they share one transport (the
+    # NTS episode reads all publish broadcast relations); candidates spanning
+    # several producers stay unconfirmed.
+    producers = {
+        number: [
+            exchange
+            for exchange in _matching_exchanges(check, exchanges, case.request)
+            if _acceptable(check, mode, exchange.evidence)
+        ]
+        for number, check in enumerate(case.request)
         if check.used_by_fact and (check.role == "api" or check.method == "POST")
-        for exchange in _matching_exchanges(check, exchanges, case.request)
-        if _acceptable(check, mode, exchange.evidence)
     }
-    return tuple(candidates) if len(candidates) == 1 else ()
+    matched = [found for found in producers.values() if found]
+    if len(matched) == 1:
+        transports = {exchange.evidence.responding_transport for exchange in matched[0]}
+        if len(transports) == 1:
+            return tuple(sorted({exchange.evidence.number for exchange in matched[0]}))
+    return ()
 
 
 def _adapter_result(error: AdapterError) -> Outcome:

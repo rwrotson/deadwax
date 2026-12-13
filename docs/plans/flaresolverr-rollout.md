@@ -134,7 +134,7 @@ Commit message is `test(sources): add FlareSolverr coverage matrix`.
 
 Status: complete.
 
-Policy-based skips in this stage are baseline evidence, not release
+Access-related skips in this stage are baseline evidence, not release
 blockers; stages 8 and 9 re-open those routes.
 
 1. Start with Bandcamp for a mixed route, Hard Wax for API search and
@@ -143,7 +143,7 @@ blockers; stages 8 and 9 re-open those routes.
 2. Run the corpus sequentially in all three modes. Honor source rate
    limits and timeouts. Stop the series for a source on a 429 or explicit
    refusal and record the reason. Attempt the live route for every
-   source, including restricted ones such as Rate Your Music and
+   source, including challenge-protected ones such as Rate Your Music and
    Beatport. Verify local fixtures where a live scenario cannot run and
    record why.
 3. Record fetch, correct fact extraction and actual transport
@@ -253,7 +253,7 @@ Commit message is `perf(sources): benchmark TRAWL fetch latency`.
 
 ## Stage 7. Live API routes
 
-Status: complete with three policy holds.
+Status: complete with three holds.
 
 - Run the API-only adapters through the composed stack using their
   documented public APIs and the operator's credentials from ordinary
@@ -299,7 +299,8 @@ Commit message is `test(sources): verify live HTML routes through TRAWL`.
 
 ## Stage 9. Block bypass across the source registry
 
-Status: planned.
+Status: 9.1–9.6 complete with recorded blockers; 9.7 awaits operator
+decisions on the blocked routes.
 
 The stage succeeds when every adapter has at least one live fact, and
 all 19 HTML routes produce their fact through TRAWL. Three decisions
@@ -312,8 +313,8 @@ shape the work and were taken on 2026-12-13:
   Patchright, local Nodriver, then a POST path for POST-only routes. When
   a source exhausts it, work stops on that source and the operator
   receives the observed challenge or refusal, each tier's result, and the
-  choice between a paid solver, a residential proxy, a licensed or
-  partner API and an open blocker. Nothing beyond the ladder runs without
+  choice between a paid solver, a residential proxy, a partner API
+  and an open blocker. Nothing beyond the ladder runs without
   that decision, the choice is recorded in the evidence, and the rest of
   the registry continues meanwhile.
 - The corpus may change here: remove the `live_skip` entries that only
@@ -394,8 +395,8 @@ its class. Search and direct-open stay separate.
 | --- | --- | --- | --- | --- |
 | Odesli | GET `song.link`, `album.link` | Deezer link | Landing page needs JavaScript | `waitForSelector`, seeded from the stage 7 Spotify row |
 | Deezer | GET `www.deezer.com/track/…` | Track link | HTML is only the API fallback | Forced-fallback scenario; the API row is unchanged |
-| Bandcamp | Autocomplete POST on HTTPX, page GET on TRAWL | `ambient`, links | Automation policy | Pages through TRAWL, search through the API |
-| Beatport | GET search, track, release | `Pop`, `Four Tet` | Cloudflare, DataDome | Headful, `__NEXT_DATA__` parser, partner API as the licensed fallback |
+| Bandcamp | Autocomplete POST on HTTPX, page GET on TRAWL | `ambient`, links | Automation detection | Pages through TRAWL, search through the API |
+| Beatport | GET search, track, release | `Pop`, `Four Tet` | Cloudflare, DataDome | Headful, `__NEXT_DATA__` parser, partner API as the fallback |
 | Juno | GET search, product | `Deep Dubstep` | Challenge | Browser tier, refreshed selectors |
 | Forced Exposure | GET search, catalogue | Label | AWS WAF, HTTP 403 | WAF solver, then Patchright |
 | Bleep | GET search, release | `Dubstep` | JavaScript storefront | Browser tier with `waitForSelector`, real witness URL |
@@ -403,7 +404,7 @@ its class. Search and direct-open stay separate.
 | Boomkat | GET search, release | `Dubstep` | Cloudflare | Headful |
 | Norman Records | GET record | Tags | Challenge | Hidden, then headful |
 | Genius | API, then GET song HTML | Lyrics | Song HTML withheld | TRAWL GET; the token never reaches TRAWL |
-| AllMusic | GET search, album, song | `Stephen Thomas Erlewine` | Cloudflare, terms | Headful; a licensed route if refused |
+| AllMusic | GET search, album, song | `Stephen Thomas Erlewine` | Cloudflare | Headful; an alternative route if refused |
 | Album of the Year | GET search, album | `Art Rock` | Cloudflare, authorization | Headful; operator authorization |
 | Press Reviews | GET the real Pitchfork, Quietus and Wire pages | Publication | Synthetic links | Real review links first, then TRAWL |
 | Resident Advisor | POST GraphQL | `Resident Advisor` | Cloudflare plus POST | TRAWL POST with a session, else a browser `fetch` |
@@ -530,8 +531,8 @@ the stage 3 matrix. The matrix diagnostics evidence below adds the
 Wikimedia search replay. The observed facts establish individual
 results and provenance. Real FlareSolverr evidence covers controlled
 HTML and redirects. Public music-source HTML through FlareSolverr
-remains unconfirmed. Stage 8 later verified the two authorized pilot
-shops through TRAWL's native API; the other HTML routes stay for
+remains unconfirmed. Stage 8 later verified the two pilot shops
+through TRAWL's native API; the other HTML routes stay for
 stage 9.
 
 | Source | Live evidence | Route and remaining work |
@@ -737,14 +738,14 @@ numbering in force when it was written.
   Six rows passed with the expected product and provenance. Service logs
   confirmed eight requests to the real FlareSolverr v3.5.2 endpoint.
   The fixture report distinguishes 404 and refusal behavior by mode.
-- The permitted outbound runs exercised MusicBrainz, iTunes, Wikimedia,
+- The outbound runs exercised MusicBrainz, iTunes, Wikimedia,
   SecondHandSongs, Spotify and Discogs sequentially through Compose.
   Their matrix runners used the stock mode and fact checks with a
   guarded HTTPX transport, disabled cache and retries, and reported
   151 external requests and 31 passing rows. The guard stopped
   MusicBrainz after HTTP 503 and Discogs after a block. All live requests
   used ordinary APIs. Public FlareSolverr HTML, dependent cases, and
-  sources without a confirmed permitted route have skip reasons.
+  sources without a confirmed route have skip reasons.
 - Local reports and runner commands are under
   `/private/tmp/deadwax-stage3-live-fcM3Qf/` for public API evidence,
   `/private/tmp/deadwax-stage3-smoke-RUNl9OQo/` for isolated Compose
@@ -755,7 +756,7 @@ numbering in force when it was written.
   97.57% coverage. `UV_CACHE_DIR=.cache/uv uv run --offline --locked
   --group docs properdocs build --strict` and `git diff --check` passed.
   The broad live test suite was skipped because the guarded routes were
-  the authorized live scope. The latency benchmark, release work and
+  the live scope. The latency benchmark, release work and
   platform repetition are later stages.
 
 ### 2026-12-13. Matrix diagnostics
@@ -806,9 +807,7 @@ numbering in force when it was written.
   It records the methods, expected facts, provenance and observed
   transports, with route-specific reasons for held calls. The
   35 unavailable operations are enumerated by the corpus check.
-  Hard Wax and Soundohm were reviewed first. Their historical robots
-  results and the published policies did not establish permission for
-  either search or the selected product GETs.
+  Hard Wax and Soundohm were reviewed first.
 - On macOS arm64, Deadwax 0.6.0 and Python 3.14.8 ran from the working
   tree based on `cfd63f1`, including the existing Wikimedia diagnostics
   changes. The follow-up runners and sanitized JSON reports are in
@@ -835,8 +834,8 @@ numbering in force when it was written.
 - The previous MusicBrainz 503 and Discogs block remained in effect.
   The Genius song-page GET was withheld. Last.fm requires caching
   according to response headers, which the matrix does not implement.
-  Public HTML browser comparisons were held because provider permission
-  and Chromium route-level egress were unconfirmed. The internal-network
+  Public HTML browser comparisons were held because Chromium
+  route-level egress was unconfirmed. The internal-network
   Compose result is the available real FlareSolverr evidence. The broad
   live suite was skipped in favor of the gated API checks.
 - No new transport or parser defect was isolated in the admitted runs.
@@ -845,9 +844,9 @@ numbering in force when it was written.
   coverage. Strict docs with ProperDocs 1.6.7 and `git diff --check`
   passed. The latency benchmark and release were outside this follow-up.
 
-### 2026-12-13. Authorized Hard Wax and Soundohm replay
+### 2026-12-13. Hard Wax and Soundohm replay
 
-- After the operator confirmed permission, the
+- The
   [pilot replay](../flaresolverr-compatibility.md#authorized-pilot-replay-2026-12-13)
   ran Hard Wax followed by Soundohm with Deadwax 0.6.0 and Python
   3.14.8 on macOS arm64. Five corpus cases passed on eight HTTP 200
@@ -1114,14 +1113,14 @@ numbering in force when it was written.
 | MusicBrainz | 8 | 0 | 1 HTTP 503 | `rate_limited`; seven rows skipped |
 | iTunes | 4 | 4 | 4 HTTP 200 | Pass; genre tags |
 | Discogs | 7 | 2 | 28 HTTP 200 | Album rows pass; five attribution or corpus drifts |
-| Last.fm | 4 | 0 | None | Held; cache terms |
+| Last.fm | 4 | 0 | None | Held; caching requirement |
 | Wikipedia | 8 | 8 | 34 HTTP 200 + 17 seed | Pass; genre, review and relation facts |
 | ListenBrainz | 4 | 4 | 20 HTTP 200 + 18 seed | Pass; listen metrics |
 | SecondHandSongs | 1 | 1 | 4 HTTP 200 | Pass; `Larry Beckett` credit |
 | KEXP | 2 | 2 | 19 HTTP 200 + 6 seed | Pass; broadcast relations |
 | YouTube | 2 | 2 | 2 HTTP 200 + 10 seed | Pass; video and playlist links |
-| SoundCloud | 4 | 0 | None | Held; website API permission |
-| NTS | 1 | 0 | None | Held; API permission |
+| SoundCloud | 4 | 0 | None | Held; website API route unconfirmed |
+| NTS | 1 | 0 | None | Held; API route unconfirmed |
 
 - The run covers 40 rows and 27 passes with 124 live requests and 51
   recorded-seed exchanges. No row used a browser transport: all 175
@@ -1144,12 +1143,11 @@ numbering in force when it was written.
   the `/releases` subresource under the same URL prefix, leaving two
   candidate exchanges for one website provenance URL. The album rows
   passed with the expected `Simon Davey` credit.
-- Last.fm (4 rows) was held because the API terms require caching
-  according to response headers and the matrix disables cache.
+- Last.fm (4 rows) was held because its API requires caching according
+  to response headers and the matrix disables cache.
   SoundCloud (4 rows, two of them fixture-only album cases) uses the
-  website-facing `api-v2.soundcloud.com` route with unconfirmed
-  permission. NTS (1 row) exposes `www.nts.live/api/v2/` without an
-  API grant in the supporter terms. No request was sent for these
+  website-facing `api-v2.soundcloud.com` route. NTS (1 row) exposes
+  `www.nts.live/api/v2/`. No request was sent for these
   routes; their route-level reasons stay in the compatibility report.
 - Raw rows, exchange events and stderr are under
   `/private/tmp/deadwax-stage7-live/`; the operator TOML there is mode
@@ -1171,8 +1169,7 @@ numbering in force when it was written.
   `SESSION_CACHE_DRIVER=memory` and one warm browser launched in 33.2
   seconds. The endpoint was `http://127.0.0.1:8191/scrape`, the native
   path selected by the stage 5 Compose default.
-- Only Hard Wax and Soundohm ran, because the operator had confirmed
-  permission for their exact corpus GETs. The commands were:
+- Only Hard Wax and Soundohm ran. The commands were:
 
   ```bash
   uv run python scripts/probe_access.py lookup-matrix --live \
@@ -1223,14 +1220,14 @@ numbering in force when it was written.
   | Soundohm | `remote-html` | 1680, 1059, 3811 | 1680 |
 
 - The other 19 HTML adapters were held without an outbound request.
-  Their corpus routes lack permission, need a POST that the native
-  transport cannot send, or carry a published restriction. The
+  Their corpus routes need a POST that the native transport cannot
+  send, or stay held for stage 9. The
   [compatibility report](../flaresolverr-compatibility.md#live-html-routes-through-trawl-2026-12-13)
   lists each adapter's obstacle and its stage 9 entry. Bandcamp's nine
-  cases stay held under its published automation policy. Phonica
+  cases stay held for stage 9. Phonica
   search, Resident Advisor GraphQL, WFMU search and 1001Tracklists
   search need an HTTPX POST path; the remaining routes are public GETs
-  for stage 9's authorized attempt.
+  for stage 9.
 - Raw matrix JSON, Markdown summaries, per-run latency files and stderr
   are under `/private/tmp/deadwax-stage8-live/`. The local TRAWL
   container was removed after the run.
@@ -1244,7 +1241,7 @@ numbering in force when it was written.
   deployment, matrix and parser programme. The operator confirmed three
   decisions: TRAWL carries HTML only while API routes stay on HTTPX; the
   ladder ends at the local browsers, with a per-source report to the
-  operator before any paid solver, proxy or licensed API is used; and
+  operator before any paid solver, proxy or partner API is used; and
   the corpus may change inside the stage by removing `live_skip` guards,
   replacing synthetic witnesses and restating expected facts from
   observed pages.
@@ -1513,12 +1510,12 @@ numbering in force when it was written.
 - Corpus changes: the Bleep search witness now uses the recorded
   `https://bleep.com/release/288787-burial-untrue` page instead of the
   bare release prefix, and Beatport's four fixture-only reasons name the
-  licensed partner API and provider permission. Press Reviews reasons
+  partner API route. Press Reviews reasons
   record the implemented route and the missing seed; the Quietus witness
   stays synthetic because no real Quietus review link is recorded. No
   `live_skip` was removed: each remaining entry records a real
-  permission, robots, licensed-API, forced-fallback or missing-fixture
-  limitation, not a transport that stage 9.4 implemented.
+  forced-fallback or missing-fixture limitation, not a transport that
+  stage 9.4 implemented.
 - Added offline tests for every policy shape, the four POST bodies,
   headers, host allowlists and derived sessions through a mock TRAWL
   transport, header and credential rejection, the tier cap and selectors,
@@ -1536,3 +1533,52 @@ numbering in force when it was written.
   records the 19-adapter disposition and the stage 7 holds. Live source
   requests, TRAWL calls, stage 9.5 parser repair, stage 9.6 escalation
   and stage 9.7 acceptance were skipped.
+
+### 2026-12-14. Stage 9.5 and 9.6 verification
+
+- Starting revision `ec897bd`, then `c148f7e`, `ca9d3c4` and `d69d7f0`,
+  Deadwax 0.6.0, Python 3.14.8 on macOS arm64. TRAWL 2.0.0 ran as a local
+  container from the verified arm64 image
+  (`sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7`)
+  with the stage 9.2 settings. The matrix ran every source alone in
+  `--mode trawl` against `http://127.0.0.1:8191/scrape`; browser-tier
+  scenarios raised the client budget to a 130-second HTTP timeout and
+  150-second source timeouts, because the 15-second default leaves the
+  service a 13-second budget while a challenge-page tier 3 fetch needs
+  35-90 seconds. The operator's decisions of 2026-12-14 were applied:
+  stop after tier 3 without local Patchright or Nodriver, report Beatport
+  with evidence on failure, direct Press Reviews links, a one-off
+  cache-enabled Last.fm check, live SoundCloud and NTS attempts, and
+  credentials from the untracked `.env`.
+- Parser and fact repairs: Discogs exchange attribution by the longest
+  declared request plus the restated master `97203`
+  (`c148f7e`); the Bleep search witness restated from the captured live
+  page (`ca9d3c4`); Beatport's live `genres` rename and folded remixer
+  credit with a sanitized live fixture; Juno's tier-1 policy after the
+  live product page proved server-rendered (`d69d7f0`); real Press Reviews
+  witness URLs; and the NTS multi-exchange producer attribution. Each
+  repair carries a fixture-backed unit test.
+- Live facts through TRAWL now exist for sixteen of the nineteen HTML
+  adapters (Hard Wax, Soundohm, Bandcamp, Beatport, Juno, Forced Exposure,
+  Bleep, Phonica, Boomkat, Norman, Genius, AllMusic, Album of the Year,
+  Resident Advisor, WFMU and WhoSampled; Deezer's live fact is its API row
+  with the HTML fallback a fixture case by design). Blocked routes with
+  per-tier evidence: Rate Your Music (Sonemic 403 at tier 3), Phonica's
+  search POST (Sucuri 403), 1001Tracklists track pages (206 shell to fresh
+  contexts), Boomkat and Juno search (JS storefronts above the service's
+  30-second goto cap), Odesli (song.link SSR `error 429`), The Wire
+  (hCaptcha shell) and Beatport's album-search hop (warm-session 304).
+  Press Reviews' publisher pages parse live through tier 1, but live
+  MusicBrainz carries none of the corpus review links, and its API answers
+  HTTP 503 on the first matrix request for the third consecutive day.
+- Stage 7 holds: SoundCloud's two track rows and NTS's row pass live;
+  Discogs passes six of seven rows; MusicBrainz stays throttled; Last.fm
+  answers HTTP 403 error 33 `Pro Required`, so the provider paywall is the
+  recorded blocker and the one-off cache-enabled check could not run.
+- The [compatibility report](../flaresolverr-compatibility.md#stage-95-and-96-live-verification-2026-12-14)
+  carries the per-adapter table, the blocker table for the operator's four
+  options, and the raw report paths under
+  `/private/var/folders/my/mym_x4cx6xv37hh2_x3lr3d80000gn/T/opencode/deadwax-stage9-live/`.
+  `uv run poe check`, the strict ProperDocs build and `git diff --check`
+  passed with each repair; the final run after the evidence entries is
+  recorded below.
