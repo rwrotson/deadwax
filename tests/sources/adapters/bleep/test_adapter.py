@@ -27,6 +27,18 @@ def test_bleep_saved_pages() -> None:
     assert {tag.name for tag in partial.tags} == {"Bass", "Dubstep"}
 
 
+def test_bleep_live_search_result_page() -> None:
+    # Captured from https://bleep.com/release/13113-burial-untrue through TRAWL
+    # on 2026-12-14: the live search returns this release, whose genre module
+    # publishes Bass alone, unlike the 288787 page's Bass and Dubstep rows.
+    page = (FIXTURES / "bleep/pages/13113.html").read_bytes()
+    partial = bleep_page(page, "https://bleep.com/release/13113-burial-untrue", None)
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert partial.candidate.title == "Untrue"
+    assert partial.candidate.url == "https://bleep.com/release/13113-burial-untrue"
+    assert {tag.name for tag in partial.tags} == {"Bass"}
+
+
 def test_bleep_missing_page() -> None:
     with pytest.raises(SourceError):
         bleep_page(b"<html></html>", "https://bleep.com/release/missing", None)

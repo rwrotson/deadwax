@@ -1142,10 +1142,12 @@ kind = "album"
 form = "search"
 query = "Burial - Untrue"
 identity = { artist = "Burial", title = "Untrue" }
-fact = { path = "tags.*.name", value = "Dubstep", url_prefix = "https://bleep.com/release/288787-burial-untrue" }
+# Stage 9 restates the fact from the live search result observed on 2026-12-14:
+# the live query returns release 13113, whose genre module publishes Bass.
+fact = { path = "tags.*.name", value = "Bass", url_prefix = "https://bleep.com/release/13113-burial-untrue" }
 request = [
   { method = "GET", url_prefix = "https://bleep.com/search/query", role = "html" },
-  { method = "GET", url_prefix = "https://bleep.com/release/288787-burial-untrue", role = "html", used_by_fact = true },
+  { method = "GET", url_prefix = "https://bleep.com/release/13113-burial-untrue", role = "html", used_by_fact = true },
 ]
 
 [[case]]
@@ -1434,10 +1436,10 @@ form = "search"
 query = "Burial - Tunes 2011 to 2019"
 identity = { artist = "Burial", title = "Tunes 2011 to 2019" }
 include = ["musicbrainz"]
-fact = { path = "texts.*.publication", value = "The Quietus", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/example/" }
-live_skip = "The route is implemented, but this witness URL is synthetic: no real Quietus review link or earlier-pass seed is recorded, so a live run needs a fixture."
+fact = { path = "texts.*.publication", value = "The Quietus", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/burial-tunes-2011-to-2019-review/" }
+live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14). No recorded earlier-pass MusicBrainz response supplies this review link, so a live run needs the live seed."
 request = [
-  { method = "GET", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/example/", role = "html", used_by_fact = true },
+  { method = "GET", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/burial-tunes-2011-to-2019-review/", role = "html", used_by_fact = true },
 ]
 
 # See publication markup evidence in tests/sources/adapters/pressreviews/test_adapter.py.
@@ -1449,10 +1451,10 @@ form = "search"
 query = "Hen Ogledd - Discombobulated"
 identity = { artist = "Hen Ogledd", title = "Discombobulated" }
 include = ["musicbrainz"]
-fact = { path = "texts.*.publication", value = "The Wire", url_prefix = "https://www.thewire.co.uk/in-writing/essays/hen-ogledd-reviewed" }
-live_skip = "The route is implemented. No recorded earlier-pass MusicBrainz response supplies this review link, so a live run needs a fixture."
+fact = { path = "texts.*.publication", value = "The Wire", url_prefix = "https://www.thewire.co.uk/in-writing/essays/battered-but-persisting-hope-hen-ogledd-reviewed" }
+live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14; the earlier hen-ogledd-reviewed URL is a dead 404). No recorded earlier-pass MusicBrainz response supplies this review link, and TRAWL meets an hCaptcha shell on this page, so a live run needs the live seed and a cleared challenge."
 request = [
-  { method = "GET", url_prefix = "https://www.thewire.co.uk/in-writing/essays/hen-ogledd-reviewed", role = "html", used_by_fact = true },
+  { method = "GET", url_prefix = "https://www.thewire.co.uk/in-writing/essays/battered-but-persisting-hope-hen-ogledd-reviewed", role = "html", used_by_fact = true },
 ]
 
 [[skip]]
