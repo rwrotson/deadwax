@@ -275,7 +275,7 @@ Commit message is `test(sources): verify live API routes through the TRAWL stack
 
 ## Stage 8. Live HTML routes
 
-Status: planned.
+Status: complete.
 
 - Run the HTML scenarios from the corpus and the route inventory
   through the stage 5 default endpoint, starting with Hard Wax and
@@ -402,7 +402,9 @@ the stage 3 matrix. The matrix diagnostics evidence below adds the
 Wikimedia search replay. The observed facts establish individual
 results and provenance. Real FlareSolverr evidence covers controlled
 HTML and redirects. Public music-source HTML through FlareSolverr
-remains unconfirmed.
+remains unconfirmed. Stage 8 later verified the two authorized pilot
+shops through TRAWL's native API; the other HTML routes stay for
+stage 9.
 
 | Source | Live evidence | Route and remaining work |
 | --- | --- | --- |
@@ -1027,3 +1029,83 @@ numbering in force when it was written.
 - Repository checks: `uv run poe check`, the strict ProperDocs build
   and `git diff --check` passed. Live tests outside these routes were
   skipped; HTML routes belong to stage 8 and bypass to stage 9.
+
+### 2026-12-13. Stage 8 verification
+
+- Starting revision `74b69fc`, Deadwax 0.6.0 from the checkout, Python
+  3.14.8 on macOS arm64, Docker Engine 29.4.3. TRAWL 2.0.0 ran as a
+  local container from the verified arm64 image
+  `sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7e`.
+  Its root filesystem layers match the pinned index
+  `sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b`
+  and arm64 manifest
+  `sha256:b063b7d4c008cbbc6606dcb124a6c3d4ab17450b8c220a37b34159b54cc6f386`.
+  `SESSION_CACHE_DRIVER=memory` and one warm browser launched in 33.2
+  seconds. The endpoint was `http://127.0.0.1:8191/scrape`, the native
+  path selected by the stage 5 Compose default.
+- Only Hard Wax and Soundohm ran, because the operator had confirmed
+  permission for their exact corpus GETs. The commands were:
+
+  ```bash
+  uv run python scripts/probe_access.py lookup-matrix --live \
+    --trawl-url http://127.0.0.1:8191/scrape \
+    --source hardwax --mode server --mode remote-html --format json \
+    --json /private/tmp/deadwax-stage8-live/hardwax-final.json
+  uv run python scripts/probe_access.py lookup-matrix --live \
+    --trawl-url http://127.0.0.1:8191/scrape \
+    --source soundohm --mode server --mode remote-html --format json \
+    --json /private/tmp/deadwax-stage8-live/soundohm-final.json
+  ```
+
+  The matrix disabled cache and retries, sent the corpus's public GETs
+  without credentials, custom headers, bodies or source proxy routes,
+  and kept its source stop rules. No refusal, challenge or throttle
+  occurred. Every successful `/scrape` reply came from Tier 1 with
+  `sessionCached=false`; no browser subresource load or challenge solve
+  took place.
+- The final runs produced 10 passing rows. `server` made eight HTML GETs
+  through HTTPX and zero TRAWL calls. `remote-html` made three product
+  GETs through TRAWL and left Hard Wax's two feed calls on HTTPX.
+
+  | Adapter | Search rows (two modes) | Direct rows (two modes) | Expected fact | Provenance |
+  | --- | ---: | ---: | --- | --- |
+  | Hard Wax | 4 | 2 | Shop publication `Hard Wax`; release relation `Untrue` | [Product card](https://hardwax.com/55357/burial/untrue/) |
+  | Soundohm | 2 | 2 | Genre `Electronic` | [Product card](https://www.soundohm.com/product/untrue) |
+
+  All rows matched identity, fact and provenance, with origin HTTP 200
+  and the requested final URL. Search and direct cases report the same
+  totals per mode in the compatibility report.
+- TRAWL logged 20 scrape starts across the session: 19 Tier 1 successes
+  and one failure. The first combined invocation met three transient
+  timeouts. Hard Wax's feed stayed on HTTPX and took 5.0 then 6.4
+  seconds in `remote-html`; Soundohm's search timed out at TRAWL Tier 1
+  after 10.1 seconds, then at Tier 3 after 2.6 seconds with no page.
+  Repeating the three cases individually after the source rate limit
+  passed all of them at Tier 1. No source returned a refusal, challenge
+  or HTTP 429, so the retries record latency variation rather than an
+  access obstacle. TRAWL's targets were only the three corpus URLs.
+- One direct case per shop ran three times in each mode with cache and
+  retries disabled.
+
+  | Source | Mode | Runs (ms) | Median (ms) |
+  | --- | --- | --- | ---: |
+  | Hard Wax | `server` | 2055, 1365, 1991 | 1991 |
+  | Hard Wax | `remote-html` | 942, 618, 1958 | 942 |
+  | Soundohm | `server` | 1975, 1099, 701 | 1099 |
+  | Soundohm | `remote-html` | 1680, 1059, 3811 | 1680 |
+
+- The other 19 HTML adapters were held without an outbound request.
+  Their corpus routes lack permission, need a POST that the native
+  transport cannot send, or carry a published restriction. The
+  [compatibility report](../flaresolverr-compatibility.md#live-html-routes-through-trawl-2026-12-13)
+  lists each adapter's obstacle and its stage 9 entry. Bandcamp's nine
+  cases stay held under its published automation policy. Phonica
+  search, Resident Advisor GraphQL, WFMU search and 1001Tracklists
+  search need an HTTPX POST path; the remaining routes are public GETs
+  for stage 9's authorized attempt.
+- Raw matrix JSON, Markdown summaries, per-run latency files and stderr
+  are under `/private/tmp/deadwax-stage8-live/`. The local TRAWL
+  container was removed after the run.
+- `uv run poe check`, the strict ProperDocs build and `git diff --check`
+  passed. Live tests outside the two confirmed shops were skipped;
+  block bypass belongs to stage 9.

@@ -444,3 +444,97 @@ pass with an unquoted TOML value returned HTTP 401 and was a local
 credential-formatting fault. All three held adapters have a recorded
 route reason and no outbound request; they remain the only API-only
 adapters without a live stage 7 row.
+
+## Live HTML routes through TRAWL, 2026-12-13
+
+Stage 8 ran the two shops whose exact corpus GETs the operator had
+confirmed. On revision `74b69fc`, Deadwax 0.6.0 ran from the checkout
+with Python 3.14.8 on macOS arm64. TRAWL 2.0.0 used the locally loaded
+arm64 image
+`sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7e`,
+whose root filesystem layers match the pinned index
+`sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b`
+and arm64 manifest
+`sha256:b063b7d4c008cbbc6606dcb124a6c3d4ab17450b8c220a37b34159b54cc6f386`.
+It ran with `SESSION_CACHE_DRIVER=memory`, one warm browser that launched
+in 33.2 seconds, and the native endpoint
+`http://127.0.0.1:8191/scrape`. The matrix disabled cache and retries
+and sent only the corpus's public GETs. No request carried credentials,
+custom headers, a body, or an explicit source proxy route.
+
+TRAWL's log recorded 20 scrape starts. Nineteen succeeded at Tier 1 and
+reported `sessionCached=false`; one failed after a Tier 1 response
+timeout and a Tier 3 timeout without returning a page. No challenge was
+presented or solved, so every successful page came from the service's
+plain HTTP tier rather than a browser subresource load. The same case
+passed at Tier 1 when repeated. The only targets in the log were the
+three corpus URLs.
+
+The final matrix runs produced 10 passing rows in `server` and
+`remote-html`. `server` kept the shops' normal HTTPX-first order, so its
+eight HTML GETs used HTTPX and none reached TRAWL. `remote-html` made
+only the confirmed GETs eligible for the remote step. It fetched the
+three product cards through TRAWL and left Hard Wax's two JSON feed
+calls on HTTPX.
+
+| Adapter | Corpus cases | Mode and passing rows | Requests and transport | Expected fact and provenance |
+| --- | --- | --- | --- | --- |
+| Hard Wax | 2 search, 1 direct | `server` 3/3; `remote-html` 3/3 | `server`: 5 HTTP 200 HTTPX. `remote-html`: 2 feed HTTPX + 3 product TRAWL | Shop publication `Hard Wax` and release relation `Untrue`, [product card](https://hardwax.com/55357/burial/untrue/) |
+| Soundohm | 1 search, 1 direct | `server` 2/2; `remote-html` 2/2 | `server`: 3 HTTP 200 HTTPX. `remote-html`: 3 HTML TRAWL | Genre `Electronic`, [product card](https://www.soundohm.com/product/untrue) |
+
+All ten rows matched identity, expected fact and provenance. Every
+origin status was HTTP 200 and every final URL equalled the requested
+URL. The first combined invocation met three transient timeouts: the
+Hard Wax feed through HTTPX at 5.0 and 6.4 seconds in `remote-html`, and
+Soundohm's search where TRAWL Tier 1 timed out at 10.1 seconds and Tier 3
+at 2.6 seconds. Repeating those three cases individually, with the
+source rate limit and added spacing, passed. No source returned a
+refusal, challenge or HTTP 429; the retries isolate latency variation,
+not an access obstacle.
+
+One representative direct case per shop ran three times in each mode.
+Cache and retries stayed disabled, and each run used one lookup.
+
+| Source | Mode | Runs (ms) | Median (ms) | Responding transport |
+| --- | --- | --- | ---: | --- |
+| Hard Wax | `server` | 2055, 1365, 1991 | 1991 | HTTPX |
+| Hard Wax | `remote-html` | 942, 618, 1958 | 942 | TRAWL |
+| Soundohm | `server` | 1975, 1099, 701 | 1099 | HTTPX |
+| Soundohm | `remote-html` | 1680, 1059, 3811 | 1680 | TRAWL |
+
+The remaining 19 HTML adapters were held at the request boundary. Their
+listed routes lack provider permission for automated access, need a
+POST the native transport cannot send, or explicitly restrict
+catalogue scraping. Stage 9 owns the live attempt for each route and
+its observed obstacle. Search and direct-open coverage stays separate
+in the corpus.
+
+| Adapter | HTML cases | Stage 8 result | Observed obstacle and stage 9 entry |
+| --- | ---: | --- | --- |
+| Odesli | 4 | Held | `song.link` and `album.link` landing-page permission unconfirmed; the public API was retired |
+| Deezer | 1 | Held | Storefront HTML fallback permission unconfirmed; the API route is separate |
+| Bandcamp | 9 | Held | Published policy restricts automated scraping; no permission for autocomplete, mobile details or storefront HTML |
+| Beatport | 4 | Held | Approved route needs the partner API; HTML search and release access unconfirmed |
+| Juno | 3 | Held | Shop documented to challenge automated requests; permitted route unconfirmed |
+| Forced Exposure | 2 | Held | Documented AWS WAF challenge or HTTP 403 |
+| Bleep | 2 | Held | Store HTML permission unconfirmed |
+| Phonica | 3 | Held | Search POST is unsupported by the HTML transport and was previously refused; product GET permission unconfirmed |
+| Boomkat | 2 | Held | Storefront has a documented challenge; permission unconfirmed. Controlled HTML used a synthetic origin |
+| Norman Records | 1 | Held | Storefront has a documented challenge; permission unconfirmed |
+| Genius | 1 | Held | Song HTML route withheld; the API route passed in stage 7 |
+| AllMusic | 3 | Held | Terms restrict automated catalogue access; a licensed route is required |
+| Album of the Year | 3 | Held | Written authorization is required |
+| Press Reviews | 3 | Held | Pitchfork restricts scraping; The Quietus and The Wire publisher access unconfirmed; each case needs an earlier-pass link |
+| Resident Advisor | 1 | Held | Search and review require GraphQL POST; authorization and a POST-capable transport are required |
+| WFMU | 1 | Held | Playlist search requires a form POST; permission unconfirmed |
+| Rate Your Music | 2 | Held | Express permission is required |
+| WhoSampled | 2 | Held | Robots rules exclude site search; track and sample detail permission unconfirmed |
+| 1001Tracklists | 2 | Held | Search POST and documented page gating; permission unconfirmed |
+
+These 19 routes need no new corpus case; each already has a scenario ID
+and request selectors. Stage 9 will attempt every eligible public GET
+through the same endpoint regardless of the provider's automated-access
+statement, then record the challenge type or other obstacle. The four
+POST-dependent cases (Phonica search, Resident Advisor GraphQL, WFMU
+search and 1001Tracklists search) need an HTTPX request path and stay
+distinct from TRAWL's GET-only HTML transport.
