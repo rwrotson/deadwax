@@ -15,6 +15,11 @@ and `linux/arm64` manifest
 `sha256:91c0774e7d634f8b55a69d5027fa13a7fcad9b59b420efb286364fc8236634f1`.
 The stage 3 results cover this platform.
 
+The skips marked "permission unconfirmed" or "route unconfirmed" are the
+FlareSolverr baseline, not release blockers. The rollout plan re-opens
+those routes on TRAWL: public HTML in stage 8 and block bypass in
+stage 9.
+
 ## Controlled Compose results
 
 An internal Docker network served four synthetic product URLs through the

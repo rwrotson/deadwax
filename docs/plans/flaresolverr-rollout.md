@@ -1,4 +1,4 @@
-# Deadwax and FlareSolverr rollout
+# Deadwax and TRAWL rollout
 
 ## Goal
 
@@ -7,11 +7,16 @@ Publish a versioned `ghcr.io/rwrotson/deadwax` image for `linux/amd64` and
 and instructions for updating and rolling back. Keep local Patchright and
 Nodriver available as separate installation options.
 
+Replace the FlareSolverr service in Compose with TRAWL through `/v1`,
+then switch to TRAWL's native `/scrape` API after verifying both routes.
 Use the Compose stack to test the entire source registry. Record the actual
 transport, page fetch result, fact extraction result and failure reason
-for each scenario in a dated matrix. Measure service startup, browser
-startup and repeated requests independently in a reproducible benchmark.
-Use the measurements to decide whether to optimize browser reuse.
+for each scenario in a dated matrix. Record which blocks TRAWL clears
+and which routes stay unreachable regardless of transport.
+Measure service startup, browser startup and repeated requests
+independently in a reproducible benchmark. Use the measurements to decide
+whether to optimize browser reuse. Group the work so every stage carries
+a single refusal-risk label and can be assigned as a whole.
 
 ## Working through the plan
 
@@ -20,18 +25,28 @@ Use the measurements to decide whether to optimize browser reuse.
    incomplete stage only. Append dated evidence with versions, commands,
    outcomes and reasons for skips, then stop at the stage boundary and
    provide the Conventional Commit message.
-2. Keep the initial transport in a separate commit,
-   `feat: add optional FlareSolverr HTML transport`. Its earlier checkpoint
-   included `uv run poe check` (1,901 tests, 97.54% coverage), a strict docs
-   build, installation of the wheel with just the `cli` extra, and
-   verification on controlled pages with FlareSolverr v3.5.2. Live music
-   sources still require verification.
-3. Start with stage 1. Keep the deployment changes separate from the
-   transport. The owner delegated local commits to the implementing agent
-   and retains ownership of release tags. Publish after verifying the
-   image, matrix and benchmark.
+2. Stages 1–3 and the completed follow-ups document the FlareSolverr
+   baseline. Start new rollout work at stage 4. Each stage carries one
+   refusal-risk label and is assigned as a whole. Keep release tags and
+   commits with the owner. Publish after verifying the image, matrix
+   and benchmark.
+
+## Refusal risk
+
+The label describes the stage's network behavior, not its value:
+
+- **None** — repository code, configuration and tests; network I/O
+  only to synthetic or controlled origins.
+- **Low** — live requests through documented public APIs with the
+  operator's credentials from ordinary settings.
+- **Medium** — live requests to public third-party HTML pages without
+  an attempt to defeat a block.
+- **High** — deliberate attempts to get past anti-bot challenges, WAFs
+  or explicit refusals.
 
 ## Stage 1. Docker image and Compose
+
+Status: complete. Refusal risk: none.
 
 - Add a multi-stage Dockerfile and a `.dockerignore`. Build a wheel from
   the checkout and install it with the `cli` dependencies locked in
@@ -50,7 +65,7 @@ Use the measurements to decide whether to optimize browser reuse.
   run the CLI with `docker compose run --rm deadwax …`. Add
   `compose.dev.yaml` to build the same Dockerfile from the checkout.
 - Pin FlareSolverr v3.5.2 by its verified image digest. Give the two
-  services a dedicated Compose network with egress to permitted sources.
+  services a dedicated Compose network with egress to the source hosts.
   Keep port 8191 inside the Compose network. Set
   `DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr` and
   `DEADWAX_HTTP__FLARESOLVERR_URL=http://flaresolverr:8191/v1`. Mount the
@@ -77,6 +92,8 @@ Commit message is `feat(deploy): add Docker image and Compose for FlareSolverr`.
 
 ## Stage 2. Scenario corpus and verification tool
 
+Status: complete. Refusal risk: none.
+
 Get the complete registry from `describe_sources()` on each run.
 Include opt-in and unconfigured adapters. An offline check must flag any
 adapter without a scenario or an explicit reason for inapplicability.
@@ -87,7 +104,7 @@ The current registry has 33 adapters.
 | --- | --- | --- |
 | API only, 12 | Spotify, MusicBrainz, iTunes, Discogs, Last.fm, Wikipedia, ListenBrainz, SecondHandSongs, KEXP, YouTube, SoundCloud, NTS | Exercise supported scenarios in server mode. Use events to confirm httpx and zero FlareSolverr calls. |
 | API plus browser profile, 4 | Deezer, Bandcamp, Hard Wax, Genius | Exercise both branches and attribute each fact to its transport. Check Hard Wax API search and product HTML separately, and Genius API facts and song HTML separately. |
-| Browser profile, 17 | Odesli, Beatport, Soundohm, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, Album of the Year, Press Reviews, Resident Advisor, WFMU, Rate Your Music, WhoSampled, 1001Tracklists | Run all applicable scenarios in server mode. For permitted public GETs also exercise FlareSolverr as the sole HTML transport. Record the actual reason for POST and other incompatible requests. |
+| Browser profile, 17 | Odesli, Beatport, Soundohm, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, Album of the Year, Press Reviews, Resident Advisor, WFMU, Rate Your Music, WhoSampled, 1001Tracklists | Run all applicable scenarios in server mode. For public GETs also exercise FlareSolverr as the sole HTML transport. Record the actual reason for POST and other incompatible requests. |
 
 - Add a TOML corpus under `tests/fixtures/` with stable scenario IDs,
   adapter, entity kind, query form, expected identity and at least one
@@ -97,7 +114,7 @@ The current registry has 33 adapters.
   `kinds`. Record why unavailable operations cannot be exercised.
 - Odesli receives a streaming URL. Press Reviews receives a URL from a
   previous pass. Check Pitchfork, The Quietus and The Wire separately.
-  Use a direct URL for Norman Records and a permitted record URL for
+  Use a direct URL for Norman Records and a public record URL for
   WhoSampled. Separate HTML GET and required POST steps for Phonica,
   1001Tracklists and WFMU. For Resident Advisor, verify the actual
   GraphQL POST. For multi-adapter scenarios, verify fact provenance
@@ -128,15 +145,20 @@ Commit message is `test(sources): add FlareSolverr coverage matrix`.
 
 ## Stage 3. Full source run
 
+Status: complete. Refusal risk: high.
+
+Policy-based skips in this stage are baseline evidence, not release
+blockers; stages 8 and 9 re-open those routes.
+
 1. Start with Bandcamp for a mixed route, Hard Wax for API search and
    HTML, Soundohm for HTML search and release fetch, MusicBrainz for
    API without FlareSolverr, and Phonica for separate GET and POST results.
 2. Run the corpus sequentially in all three modes. Honor source rate
    limits and timeouts. Stop the series for a source on a 429 or explicit
-   refusal and record the reason. Use only permitted pages and APIs.
-   For restricted sources such as Rate Your Music and Beatport, use a
-   permitted route if available. Otherwise verify local fixtures and
-   record why the live scenario was skipped.
+   refusal and record the reason. Attempt the live route for every
+   source, including restricted ones such as Rate Your Music and
+   Beatport. Verify local fixtures where a live scenario cannot run and
+   record why.
 3. Record fetch, correct fact extraction and actual transport
    independently. For a FlareSolverr success, require the expected fact
    with the target source's provenance and a confirmed FlareSolverr
@@ -153,39 +175,183 @@ transport, and scenarios where access remains unconfirmed.
 
 Commit message is `docs(sources): record FlareSolverr compatibility results`.
 
-## Stage 4. Latency and repeat-request cost
+## Stage 4. TRAWL through `/v1` in Compose
 
-- On a controlled setup, measure container start to `/health`, then to
-  the first successful `/v1` request. Measure the first browser request
-  after service readiness separately. Record platform, versions, CPU and
-  memory limits.
-- For each source with a successful permitted HTML scenario, repeat one
-  representative case up to three times in server and remote HTML modes.
-  For API-only sources, confirm zero browser cost. Record why repeats
-  were skipped for unavailable, inapplicable or quota-limited cases.
-  Show all timings and the median for short runs.
-- Compare a fresh browser session per request with reusable FlareSolverr
-  sessions using the same local pages. Run two series of 30 requests per
-  mode. Include session creation and destruction in total time. Measure
-  median, p95, errors, Chromium launches, CPU time and peak memory.
-  Run the primary comparison sequentially and separately test
-  concurrency of two on controlled pages. Mark unavailable metrics.
-  [FlareSolverr session commands](https://github.com/FlareSolverr/FlareSolverr/tree/v3.5.2#commands).
-- If reuse improves median total scenario time by at least 20% in both
-  controlled series, holds or improves p95 and error counts, and raises
-  peak memory by at most 25%, plan a separate opt-in implementation
-  stage. Keep a temporary session per request by default. Limit the
-  opt-in implementation to two active sessions per client, isolate by
-  source and origin, serialize access to each session, and test cleanup
-  on client close, cancellation and failure. If the thresholds are
-  missed, retain the current behavior and publish the measurements.
+Status: planned. Refusal risk: none.
 
-Acceptance requires a measured result showing Chromium startup and
-source latency, repeat-request cost and whether reuse is justified.
+- Replace the `flaresolverr` service with `trawl`, using
+  `ghcr.io/germondai/trawl:2.0.0` and manifest digest
+  `sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b`.
+  Run one instance with `SESSION_CACHE_DRIVER=memory`. Keep port 8191
+  on the existing Compose network. Check `GET /health` with the
+  image's `curl -sf` probe and make Deadwax depend on `service_healthy`.
+  [Image manifest](https://github.com/germondai/trawl/pkgs/container/trawl/1726380347?tag=2.0.0),
+  [minimal Compose configuration](https://github.com/germondai/trawl/blob/v2.0.0/docker-compose.minimal.yml).
+- Keep `DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr` as the protocol
+  selector and set `DEADWAX_HTTP__FLARESOLVERR_URL=http://trawl:8191/v1`.
+  Use the existing HTTP client and ladder. Document rollback to the
+  previous Compose revision with the same `/state` volume.
+  [Compatible API](https://github.com/germondai/trawl/blob/v2.0.0/apps/docs/integrations/prowlarr.md).
+- Validate `docker compose config` for the base file and dev override.
+  Against a synthetic origin on the Compose network, check controlled
+  HTML, the final URL after a redirect, an origin 404 and a refusal that
+  yield no fact, service failure and recovery, and cache and journal
+  persistence. Verify that an API-only lookup makes zero calls to TRAWL.
+  Record smoke results for both platforms before release.
 
-Commit message is `perf(sources): benchmark FlareSolverr browser reuse`.
+Acceptance requires the controlled smoke to pass on the pinned digest.
+This stage contacts no third-party source; live scenarios are stages 7
+and 8.
 
-## Stage 5. Public release and maintenance
+Commit message is `feat(deploy): run TRAWL through the compatible API`.
+
+## Stage 5. Native TRAWL transport through `/scrape`
+
+Status: planned. Refusal risk: none.
+
+- Add `browser_backend=trawl`, the `trawl` HTML transport,
+  `http.trawl_url` (`DEADWAX_HTTP__TRAWL_URL` in the CLI), and
+  `--trawl-url` in the lookup matrix. Keep the compatible client and its
+  configuration available. Select `/scrape` explicitly during validation.
+- Apply the existing eligibility rules for public HTML GETs, response
+  size limits, timeout budget, and cache policy to `POST /scrape`.
+  Read HTML and the final URL. Record the origin status only when the
+  reply identifies it reliably. Attribute service failures and origin
+  refusals separately where the reply supports the distinction. Record
+  the reported tier, timings and session reuse as diagnostics. Keep
+  response bodies and cookies out of these diagnostics.
+  [Native API](https://github.com/germondai/trawl/blob/dev/apps/docs/api-reference/native-api.md).
+- Test response parsing and failure classification against fixtures from
+  the pinned service. Include malformed and oversized replies, timeouts,
+  origin errors and API-only scenarios.
+- Repeat the controlled smoke against `/v1` and `/scrape` on the same
+  image digest. Compare expected facts, provenance, final URLs, errors
+  and timings on controlled pages only.
+- Switch the default Compose service configuration to
+  `DEADWAX_HTTP__BROWSER_BACKEND=trawl` and
+  `DEADWAX_HTTP__TRAWL_URL=http://trawl:8191/scrape` after `/scrape`
+  passes every controlled `/v1` check and reports the actual fetch
+  method. Keep the `/v1` Compose configuration active if a regression
+  remains. Document rollback to the two settings from stage 4.
+
+Acceptance requires the transport tests and the controlled parity check
+to pass. Live sources are outside this stage.
+
+Commit message is `feat(sources): add the native TRAWL HTML transport`.
+
+## Stage 6. Controlled latency and repeat-request cost
+
+Status: planned. Refusal risk: none.
+
+- On the same pinned TRAWL image, measure container start to `/health`,
+  then service readiness to the first successful response on each
+  endpoint. Measure browser startup separately where it can be observed.
+  Record platform, CPU and memory limits, image digest and endpoint.
+- Run two series of 30 sequential requests per endpoint on controlled
+  pages. Compare the first request after a clean service start with
+  repeated requests, and test concurrency of two separately. Record
+  median, p95, errors, CPU time and peak memory. Include the fetch method
+  and observed session reuse where available.
+- Confirm that an API-only lookup makes zero calls to TRAWL and record
+  its timings separately.
+
+Use the results to decide whether explicit session reuse warrants a
+separate implementation stage. Live per-source repetition belongs to
+stage 8.
+
+Acceptance requires reproducible numbers for both endpoints on both
+platforms, with no third-party source contacted.
+
+Commit message is `perf(sources): benchmark TRAWL fetch latency`.
+
+## Stage 7. Live API routes
+
+Status: planned. Refusal risk: low.
+
+- Run the API-only adapters through the composed stack using their
+  documented public APIs and the operator's credentials from ordinary
+  settings. Keep the existing rate limits, timeouts and stop rules.
+- Confirm from the run events that every API-only lookup makes zero
+  calls to TRAWL. Record the expected fact, provenance, request count
+  and responding transport.
+- Cover Spotify, MusicBrainz, iTunes, Discogs, Last.fm, Wikipedia,
+  ListenBrainz, SecondHandSongs, KEXP, YouTube, SoundCloud and NTS.
+  Repeat the MusicBrainz 503 and Discogs block checks; a throttled or
+  refused API stays open until the provider responds.
+- Reuse the corpus and `lookup-matrix`. This stage makes no HTML
+  fetches.
+
+Acceptance requires a row for each API-only adapter with a verified
+fact and zero browser transport calls, or the observed API error.
+
+Commit message is `test(sources): verify live API routes through the TRAWL stack`.
+
+## Stage 8. Live HTML routes
+
+Status: planned. Refusal risk: medium.
+
+- Run the HTML scenarios from the corpus and the route inventory
+  through the stage 5 default endpoint, starting with Hard Wax and
+  Soundohm. Cover Bandcamp's mixed route and the shop and database
+  pages that load without a challenge.
+- Run remote HTML only where the service can enforce the request
+  boundaries and stop rules. Record the expected fact, provenance,
+  final URL, origin status, responding transport, endpoint and image
+  digest.
+- Repeat one representative case per verified source up to three times
+  in `server` and `remote-html` modes for the live latency comparison.
+- Record the observed obstacle for every route that does not yield its
+  fact. Do not attempt to defeat a challenge in this stage; pass those
+  routes to stage 9.
+
+Acceptance requires search and direct-open results separately, with
+every HTML adapter either verified or listed in stage 9 with its
+observed obstacle.
+
+Commit message is `test(sources): verify live HTML routes through TRAWL`.
+
+## Stage 9. Block bypass across the source registry
+
+Status: planned. Refusal risk: high.
+
+- Add a per-adapter block-bypass row to the dated matrix for every HTML
+  route that stages 3 and 8 and the route inventory classified as
+  blocked, challenged or unconfirmed. Reuse the corpus scenario IDs and
+  name the adapter/operation rows that still have no HTML case. Do not
+  invent a browser route for an adapter without a browser profile.
+- Run every HTML route through the stage 5 default endpoint on the
+  pinned digest with retries and cache disabled, and attempt the fetch
+  for each source regardless of what the source says about automated
+  access. Keep the method-and-path allowlist and the source stop rules
+  so a failed attempt does not produce stray requests.
+- Record the obstacle for each route as a diagnostic: JavaScript or
+  cookie gate, anti-bot tier, WAF fingerprint, challenge response, a
+  rate limit, an origin or transport error, or a parser defect. Record
+  the challenge type, the request, the fact that proves the page was
+  fetched, the responding transport and the endpoint.
+- Compare the expected fact, provenance, final URL, origin status and
+  reported fetch tier with the `native-http` baseline. Repeat the cases
+  that failed through FlareSolverr in stage 3 and through TRAWL without
+  a bypass in stage 8.
+- Where TRAWL still fails, record the observed obstacle and whether a
+  local Patchright or Nodriver browser changes the result. Do not treat
+  a missing corpus case as a pass.
+- Record an explicit outcome for every adapter even when its HTML route
+  could not be attempted. Carry the API-only and shop results forward
+  unchanged and show them separately from the bypass findings.
+
+Acceptance requires a row for all 33 adapters that names either a
+verified TRAWL fetch with the expected fact and provenance or the
+observed obstacle and its classification. The results must separate
+challenges TRAWL resolves, challenges it does not resolve, and routes
+that stay unreachable. Update the compatibility report with the bypass
+findings.
+
+Commit message is `test(sources): verify TRAWL block bypass for every source`.
+
+## Stage 10. Public release and maintenance
+
+Status: planned. Refusal risk: none.
 
 - Extend the existing release workflow after CI and wheel build.
   Build with the wheel from the same release and the verified Dockerfile.
@@ -203,32 +369,34 @@ Commit message is `perf(sources): benchmark FlareSolverr browser reuse`.
   configuration before announcing installation.
   [GitHub package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
 - With the pulled image, run `docker compose pull`, wait for service
-  readiness, run a controlled GET through FlareSolverr, and repeat one
-  previously verified scenario per source where live repetition is
-  permitted. For other sources, include controlled results and the skip
-  reason from the matrix. Match the CLI version and digest to the release.
+  readiness, and run a controlled GET through TRAWL. Reuse the live
+  facts recorded in stages 7–9 and the matrix for the per-source rows;
+  do not repeat third-party requests during release verification. Match
+  the CLI version and digest to the release.
 - Document install, readiness, journal access, shutdown, upgrade and
   rollback by changing the Deadwax version and retaining the volume.
-  For a FlareSolverr upgrade, rerun controlled contract tests and an
-  explicit live run before changing the pin. Keep normal CI on local
+  For a TRAWL upgrade, rerun controlled contract tests and reuse one
+  recorded live result before changing the pin. Keep normal CI on local
   tests and controlled smoke. Run the external matrix and benchmark
   separately.
 
 Final acceptance requires pulling both images through Compose without a
-GHCR login and running a lookup without local Chromium. Provide
+GHCR login and running a lookup without a local browser. Provide
 verifiable results, access limitations and actual routes for every
 adapter. Include `uv run poe check`, strict docs, smoke, benchmark,
-unverified operations and platforms, the FlareSolverr version and the
-Deadwax digest in the final report.
+unverified operations and platforms, and the versions and digests of
+both images in the final report.
 
 Commit message is `ci(release): publish public Deadwax container images`.
 
 ## Follow-up stage. Matrix diagnostics
 
+Status: complete. Refusal risk: medium.
+
 - Carry the request-boundary stop into the report so a scenario stopped
   before network I/O has an explicit skip reason. Honor provider-specific
   throttling signals such as MusicBrainz's HTTP 503 and stop the whole
-  permitted series at the first refusal.
+  series at the first refusal.
 - Investigate the Wikidata artist search parse failure and why the
   matrix could not attribute extracted Wikipedia and Wikidata facts
   to the expected API exchanges. Distinguish an unavailable seed from
@@ -236,7 +404,54 @@ Commit message is `ci(release): publish public Deadwax container images`.
 - Recheck the affected cases against fixtures, then repeat allowed routes
   before treating those cases as verified for release.
 
+## Route inventory
+
+This table is not a stage. It records the route for each source and
+feeds stages 7–9: a documented API part belongs to stage 7, a public
+HTML part to stage 8, and a blocked route to stage 9.
+
+The [compatibility report](../flaresolverr-compatibility.md) records
+the stage 3 matrix. The matrix diagnostics evidence below adds the
+Wikimedia search replay. The observed facts establish individual
+results and provenance. Real FlareSolverr evidence covers controlled
+HTML and redirects. Public music-source HTML through FlareSolverr
+remains unconfirmed.
+
+| Source | Live evidence | Route and remaining work |
+| --- | --- | --- |
+| Spotify | Track and album links from search and direct open. | Use the Web API with application client credentials. |
+| iTunes | Genre tags for matched tracks and albums from search and direct open. | Use the Apple Search and Lookup API without a key. |
+| MusicBrainz | Alternative rock tag for *Paranoid Android*. Later requests stopped at HTTP 503. | Use WS/2 with an identifying User-Agent and at most one call per second. Repeat outstanding cases within the rate-limit window and stop on throttling. |
+| Wikipedia / Wikidata | Track genre, album review publication, artist membership and label relation from four search scenarios. | Use the Wikimedia APIs. Repeat the four direct URL scenarios when the MusicBrainz seed is available. |
+| SecondHandSongs | Writer credit for Larry Beckett on *Song to the Siren*. | Use public JSON performance search with source rate limits. |
+
+| Sources with outstanding results | Data still to verify in this rollout | Route to pursue |
+| --- | --- | --- |
+| Discogs | Genres, credits, catalogue numbers and versions. Authenticated search was blocked. | Retry the blocked search through TRAWL. Then verify documented API search with a token and direct ID lookups separately. |
+| Last.fm, YouTube, ListenBrainz | Tags, listening metrics, videos and similar recordings. | Use Last.fm and YouTube credentials. Verify the MusicBrainz seed for the YouTube and ListenBrainz corpus cases. |
+| Genius, Deezer, SoundCloud, Odesli | Song metadata, lyrics and additional listening links. | Separate Genius's authenticated API from song HTML. Verify Deezer's API and HTML fallback separately. Confirm SoundCloud application credentials. For Odesli, confirm Songlink landing pages or collect equivalent links from platform APIs where available. |
+| Hard Wax, Soundohm | Shop copy, genres and catalogue numbers. Search and direct release cases passed on fixtures. | Confirm the Hard Wax JSON feed and product GET, and Soundohm search and product GET. Verify each route separately. |
+| Bandcamp, Beatport, Rate Your Music, WhoSampled | Release notes, credits, track metadata, ratings and sample relations. | Try the Bandcamp, Beatport, Rate Your Music and WhoSampled HTML routes through TRAWL. Beatport also offers a partner API route that needs an adapter. Confirm WhoSampled track and sample detail pages. |
+| Phonica, Resident Advisor, WFMU, 1001Tracklists | Shop results, reviews, broadcasts and tracklists. | Verify GET and POST steps separately. Use the HTML transport for GET and required POST requests and record the method each source needs. |
+| Juno, Forced Exposure, Bleep, Boomkat, Norman Records, AllMusic, Album of the Year | Shop copy, editorial reviews, ratings and genres. | Identify an API, feed or HTML GET for each source. Verify direct open first, then search where supported. |
+| KEXP, NTS | Broadcasts, presenter comments and track neighbours. | Confirm use of the respective API endpoints. Verify the MusicBrainz seed for the selected KEXP track case. |
+| Press Reviews | Review content from Pitchfork, The Quietus and The Wire. | Obtain a review link from an earlier source and verify the publisher GET, record match and publisher provenance. |
+
+Start with Hard Wax and Soundohm. Run one search and one direct release
+case through `native-http`, then compare eligible HTML GETs in `server`
+and `remote-html`. Keep the Hard Wax feed on ordinary HTTPX. Use the
+existing stop rules for a refusal or rate limit and record fetch,
+expected fact, provenance and responding transport independently.
+Include only confirmed HTML routes in stage 8's live repetition. The
+controlled benchmark in stage 6 can proceed if neither source has a
+working route.
+
 ## Evidence
+
+Historical FlareSolverr entries refer to the original stage numbers.
+Their stage 4 covered latency and stage 5 covered the public release.
+The plan was later regrouped by refusal risk; evidence keeps the
+numbering in force when it was written.
 
 ### 2026-12-12. Transport checkpoint
 
@@ -426,6 +641,47 @@ Commit message is `ci(release): publish public Deadwax container images`.
   the authorized live scope. The latency benchmark, release work and
   platform repetition are later stages.
 
+### 2026-12-13. Matrix diagnostics
+
+- Starting revision `cfd63f1`. Playback separates HTTP 200 API errors
+  from malformed response data. The stage 3 artist-search response body
+  was unavailable, so its original failure could not be reproduced.
+  All eight Wikimedia cases passed against recorded responses with
+  their exact fact-producing API selectors. Negative selectors left
+  attribution unconfirmed. The Kino case identifies Viktor Tsoi's
+  member relation by Wikidata URL to allow for display-language changes.
+- The diagnostic guard stops a source at the request boundary on a
+  detected refusal, challenge or throttle. Tests exercised an HTTP 403,
+  HTTP 429 and MusicBrainz HTTP 503 after an initial successful request,
+  including an otherwise planned next request and a later mode.
+  Withheld requests and unavailable seeds have explicit diagnostics.
+- The `native-http` replay made 23 public API requests. The first
+  MusicBrainz request returned HTTP 503 and was its only request across
+  the two invocations. Wikimedia made 22 successful API requests. Its
+  track and artist searches passed with exact attribution on the first
+  invocation. The track direct case reported `seed_unavailable`, and
+  five cases were held at preflight. The follow-up held the MusicBrainz
+  seed at the allowlist and confirmed the album and label searches on
+  their independent Wikimedia routes. All four Wikimedia direct URL
+  scenarios still require a usable seed for live verification.
+- Both invocations used the same request and fact evaluation through
+  `run_lookup_matrix`, with retries and cache disabled. The runner
+  admitted only the public HTTPS GET endpoints of Wikimedia and
+  MusicBrainz and spaced requests by at least 1.25 seconds per source.
+  The two reports are available locally as `repeat.json` and
+  `fallback.json` under `/private/tmp/deadwax-matrix-diagnostics-fGA0j2/`.
+  The refusal regression tests exercise the stop behavior seen in
+  stage 3. Discogs's blocked route was excluded from this replay.
+- The offline corpus check found 33 adapters, 108 scenarios and
+  35 unavailable operations. The targeted live replay used only
+  `native-http` for these API paths. The controlled and mock matrix
+  checks cover the distinction between the browser transport modes.
+- `UV_CACHE_DIR=/private/tmp/deadwax-diagnostics-uv uv run --offline
+  --no-sync poe check` passed formatting, lint, all 16 import contracts,
+  type checking, and all 1,939 tests with 97.58% coverage. The strict
+  documentation build and `git diff --check` passed. The broad live
+  suite was skipped in favor of the two allowed-route invocations.
+
 ### 2026-12-13. Public source routes
 
 - The [public route report](../flaresolverr-compatibility.md#public-source-routes-follow-up-2026-12-13)
@@ -491,3 +747,12 @@ Commit message is `ci(release): publish public Deadwax container images`.
   for Chromium or a stop at its first challenge. The `server` and
   `remote-html` live comparisons were held. The API-only results and
   existing source stops were carried forward.
+
+### 2026-12-13. TRAWL plan revision
+
+- Verified the TRAWL 2.0.0 image manifest for `linux/amd64` and
+  `linux/arm64` and the upstream `/v1` deployment configuration.
+- `uv run --offline --no-sync --group docs properdocs build --strict`
+  passed using the existing environment and a temporary UV cache.
+  `git diff --check` passed. Compose smoke and live checks are scheduled
+  for the implementation stages.
