@@ -31,22 +31,9 @@ a single refusal-risk label and can be assigned as a whole.
    commits with the owner. Publish after verifying the image, matrix
    and benchmark.
 
-## Refusal risk
-
-The label describes the stage's network behavior, not its value:
-
-- **None** — repository code, configuration and tests; network I/O
-  only to synthetic or controlled origins.
-- **Low** — live requests through documented public APIs with the
-  operator's credentials from ordinary settings.
-- **Medium** — live requests to public third-party HTML pages without
-  an attempt to defeat a block.
-- **High** — deliberate attempts to get past anti-bot challenges, WAFs
-  or explicit refusals.
-
 ## Stage 1. Docker image and Compose
 
-Status: complete. Refusal risk: none.
+Status: complete.
 
 - Add a multi-stage Dockerfile and a `.dockerignore`. Build a wheel from
   the checkout and install it with the `cli` dependencies locked in
@@ -92,7 +79,7 @@ Commit message is `feat(deploy): add Docker image and Compose for FlareSolverr`.
 
 ## Stage 2. Scenario corpus and verification tool
 
-Status: complete. Refusal risk: none.
+Status: complete.
 
 Get the complete registry from `describe_sources()` on each run.
 Include opt-in and unconfigured adapters. An offline check must flag any
@@ -145,7 +132,7 @@ Commit message is `test(sources): add FlareSolverr coverage matrix`.
 
 ## Stage 3. Full source run
 
-Status: complete. Refusal risk: high.
+Status: complete.
 
 Policy-based skips in this stage are baseline evidence, not release
 blockers; stages 8 and 9 re-open those routes.
@@ -177,7 +164,7 @@ Commit message is `docs(sources): record FlareSolverr compatibility results`.
 
 ## Stage 4. TRAWL through `/v1` in Compose
 
-Status: complete. Refusal risk: none.
+Status: complete.
 
 - Replace the `flaresolverr` service with `trawl`, using
   `ghcr.io/germondai/trawl:2.0.0` and manifest digest
@@ -266,7 +253,7 @@ Commit message is `perf(sources): benchmark TRAWL fetch latency`.
 
 ## Stage 7. Live API routes
 
-Status: planned. Refusal risk: low.
+Status: complete with three policy holds.
 
 - Run the API-only adapters through the composed stack using their
   documented public APIs and the operator's credentials from ordinary
@@ -288,7 +275,7 @@ Commit message is `test(sources): verify live API routes through the TRAWL stack
 
 ## Stage 8. Live HTML routes
 
-Status: planned. Refusal risk: medium.
+Status: planned.
 
 - Run the HTML scenarios from the corpus and the route inventory
   through the stage 5 default endpoint, starting with Hard Wax and
@@ -312,7 +299,7 @@ Commit message is `test(sources): verify live HTML routes through TRAWL`.
 
 ## Stage 9. Block bypass across the source registry
 
-Status: planned. Refusal risk: high.
+Status: planned.
 
 - Add a per-adapter block-bypass row to the dated matrix for every HTML
   route that stages 3 and 8 and the route inventory classified as
@@ -351,7 +338,7 @@ Commit message is `test(sources): verify TRAWL block bypass for every source`.
 
 ## Stage 10. Public release and maintenance
 
-Status: planned. Refusal risk: none.
+Status: planned.
 
 - Extend the existing release workflow after CI and wheel build.
   Build with the wheel from the same release and the verified Dockerfile.
@@ -391,7 +378,7 @@ Commit message is `ci(release): publish public Deadwax container images`.
 
 ## Follow-up stage. Matrix diagnostics
 
-Status: complete. Refusal risk: medium.
+Status: complete.
 
 - Carry the request-boundary stop into the report so a scenario stopped
   before network I/O has an explicit skip reason. Honor provider-specific
@@ -959,3 +946,84 @@ numbering in force when it was written.
   checking and 1,952 tests with 97.57% coverage. The strict ProperDocs
   build, `bash -n scripts/benchmark_trawl.sh` and staged whitespace
   check passed.
+
+### 2026-12-13. Stage 7 verification
+
+- Starting revision `d6d1255`, Deadwax 0.6.0. The `deadwax:local`
+  image
+  (`sha256:09a68078327feee750b9987b29c438c08d52fb327d14aa488ed9955979c7c3c3`)
+  built from this checkout ran as a CLI-only container with Python
+  3.14.11 as UID 10001 and without curl_cffi, Patchright or Nodriver.
+  TRAWL was `ghcr.io/germondai/trawl:2.0.0` at
+  `sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b`
+  (revision `310df19`), healthy with one warm browser. The stock
+  `server` mode selected `DEADWAX_HTTP__BROWSER_BACKEND=trawl` and
+  `DEADWAX_HTTP__TRAWL_URL=http://trawl:8191/scrape`.
+- Each source ran alone through `lookup-matrix --live --mode server
+  --source SOURCE --format json` with the adapter stop rules, cache and
+  retries disabled. Credentials came from a private operator TOML
+  mounted through `DEADWAX_OPERATOR_CONFIG` at the ordinary settings
+  path; no value is in the repository or this evidence.
+- The Docker Desktop embedded resolver returned no answer for API
+  hosts, so a temporary Compose override pinned the host-resolved IPv4
+  addresses in `extra_hosts`. With that override the container reached
+  the APIs; no repository file records the workaround. Direct requests
+  to `www.wikidata.org` and `en.wikipedia.org` then returned HTTP 200.
+- The MusicBrainz-dependent cases (six Wikipedia forms, all
+  ListenBrainz cases, KEXP and YouTube) replayed the recorded WS/2
+  fixtures from `tests/fixtures/musicbrainz/` inside the container and
+  forwarded every other request live. The local route allowed only the
+  target source's HTTPS method and path allowlist, spaced requests by
+  at least two seconds per source, and stopped at the first refusal,
+  challenge or throttle. These rows say "with recorded seed" below;
+  their target API responses and facts are live.
+
+| Adapter | Rows | Passing | Requests | Result |
+| --- | ---: | ---: | --- | --- |
+| Spotify | 4 | 4 | 12 HTTP 200 | Pass; track and album link URLs |
+| MusicBrainz | 8 | 0 | 1 HTTP 503 | `rate_limited`; seven rows skipped |
+| iTunes | 4 | 4 | 4 HTTP 200 | Pass; genre tags |
+| Discogs | 7 | 2 | 28 HTTP 200 | Album rows pass; five attribution or corpus drifts |
+| Last.fm | 4 | 0 | None | Held; cache terms |
+| Wikipedia | 8 | 8 | 34 HTTP 200 + 17 seed | Pass; genre, review and relation facts |
+| ListenBrainz | 4 | 4 | 20 HTTP 200 + 18 seed | Pass; listen metrics |
+| SecondHandSongs | 1 | 1 | 4 HTTP 200 | Pass; `Larry Beckett` credit |
+| KEXP | 2 | 2 | 19 HTTP 200 + 6 seed | Pass; broadcast relations |
+| YouTube | 2 | 2 | 2 HTTP 200 + 10 seed | Pass; video and playlist links |
+| SoundCloud | 4 | 0 | None | Held; website API permission |
+| NTS | 1 | 0 | None | Held; API permission |
+
+- The run covers 40 rows and 27 passes with 124 live requests and 51
+  recorded-seed exchanges. No row used a browser transport: all 175
+  attempts report HTTPX, `trawl_calls` is 0 and `flaresolverr_calls` is
+  0. The TRAWL container log contains no scrape request. All observed
+  origins were API hosts; the run made no HTML fetch.
+- MusicBrainz again returned HTTP 503 `rate_limited` on the first
+  search; the source stopped and the other seven rows were
+  `access_skipped`. Discogs, previously blocked, returned HTTP 200 on
+  all 28 requests once the operator token was supplied. A first pass
+  with an unquoted TOML value returned HTTP 401; quoting the value
+  restored the credential, so the 401 was local formatting, not a
+  provider refusal.
+- The Discogs track row found `Alternative Rock` on master `97203`
+  instead of the corpus's `21491`, so its provenance check reported
+  `provenance_mismatch`; the live master does publish the expected
+  style. The artist and label rows extracted their `wiki` text and
+  `Warp Records Limited` relation through HTTP 200, but the matrix
+  reported `transport_unconfirmed` because the adapter also fetches
+  the `/releases` subresource under the same URL prefix, leaving two
+  candidate exchanges for one website provenance URL. The album rows
+  passed with the expected `Simon Davey` credit.
+- Last.fm (4 rows) was held because the API terms require caching
+  according to response headers and the matrix disables cache.
+  SoundCloud (4 rows, two of them fixture-only album cases) uses the
+  website-facing `api-v2.soundcloud.com` route with unconfirmed
+  permission. NTS (1 row) exposes `www.nts.live/api/v2/` without an
+  API grant in the supporter terms. No request was sent for these
+  routes; their route-level reasons stay in the compatibility report.
+- Raw rows, exchange events and stderr are under
+  `/private/tmp/deadwax-stage7-live/`; the operator TOML there is mode
+  600 and lies outside the repository.
+- Repository checks: `uv run poe check`, the strict ProperDocs build
+  and `git diff --check` passed. Live tests outside these routes were
+  skipped; HTML routes belong to stage 8 and bypass to stage 9.

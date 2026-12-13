@@ -406,3 +406,41 @@ continues processing challenges inside its request handler. A live
 comparison requires a verified browser request guard that stops at
 the first refusal, including a challenge. The native run already
 covers the five expected facts. [FlareSolverr v3.5.2 handler](https://raw.githubusercontent.com/FlareSolverr/FlareSolverr/v3.5.2/src/flaresolverr_service.py)
+
+## Live API routes through TRAWL, 2026-12-13
+
+Stage 7 ran the API-only adapters in the composed stack on revision
+`d6d1255` with TRAWL 2.0.0 at
+`sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b`.
+The CLI-only Deadwax image was
+`sha256:09a68078327feee750b9987b29c438c08d52fb327d14aa488ed9955979c7c3c3`.
+Every lookup used the stock `server` mode, cache and retries disabled,
+one source at a time. All rows report HTTPX and zero TRAWL calls; the
+TRAWL log contains no scrape request. A temporary Compose override
+pinned host-resolved IPv4 addresses because the Docker Desktop embedded
+resolver did not answer for these hosts; no repository file records
+that workaround. Rows marked with a seed replay the recorded
+`tests/fixtures/musicbrainz/` WS/2 responses and forward the target
+source live.
+
+| Adapter | Rows | Passing | Requests and transport | Fact and provenance |
+| --- | ---: | ---: | --- | --- |
+| Spotify | 4 | 4 | 12 HTTP 200, HTTPX | Track and album link URLs, e.g. [track](https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq) (`links.*.url`) |
+| MusicBrainz | 8 | 0 | 1 HTTP 503, HTTPX | `rate_limited` on the track search; seven rows skipped by the source stop |
+| iTunes | 4 | 4 | 4 HTTP 200, HTTPX | Genre tags such as `Rock`, `Alternative` and `Electronic` (`tags.*.name`) |
+| Discogs | 7 | 2 | 28 HTTP 200, HTTPX | Album credit `Simon Davey` [release](https://www.discogs.com/release/8541536) passed twice. Track style `Alternative Rock` appears on live master `97203` rather than the corpus's `21491`; artist `wiki` text and label relation `Warp Records Limited` extracted but two exchanges share the `/releases` prefix, so the matrix reported `transport_unconfirmed` |
+| Last.fm | 4 | 0 | None | Held: API terms require caching per response headers, while the matrix disables cache. Expected `wiki`, `ambient` and `idm` facts |
+| Wikipedia | 8 | 8 | 34 HTTP 200 + 17 seed, HTTPX | `art rock`, `Metacritic`, [Q487125](https://www.wikidata.org/wiki/Q487125), `ambient techno` and `Disciples` |
+| ListenBrainz | 4 | 4 | 20 HTTP 200 + 18 seed, HTTPX | `listens` metric on recordings and release groups |
+| SecondHandSongs | 1 | 1 | 4 HTTP 200, HTTPX | `Larry Beckett` credit (`credits.*.name`) |
+| KEXP | 2 | 2 | 19 HTTP 200 + 6 seed, HTTPX | `broadcast` relation (`relations.*.kind`) |
+| YouTube | 2 | 2 | 2 HTTP 200 + 10 seed, HTTPX | [Video](https://www.youtube.com/watch?v=Lt8AfIeJOxw) and [playlist](https://www.youtube.com/playlist?list=PLPbXOk5vElef0sE3WqT9M0ul5AEI_eENC) links |
+| SoundCloud | 4 | 0 | None | Held: the adapter's website-facing `api-v2.soundcloud.com` route has unconfirmed permission; two album cases are fixture-only. Expected track and album links |
+| NTS | 1 | 0 | None | Held: the supporter terms do not grant `www.nts.live/api/v2/` access. Expected `broadcast` relation |
+
+The MusicBrainz 503 repeats the stage 3 stop. Discogs is no longer
+blocked: the operator token produced 28 HTTP 200 responses. A first
+pass with an unquoted TOML value returned HTTP 401 and was a local
+credential-formatting fault. All three held adapters have a recorded
+route reason and no outbound request; they remain the only API-only
+adapters without a live stage 7 row.
