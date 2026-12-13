@@ -301,38 +301,166 @@ Commit message is `test(sources): verify live HTML routes through TRAWL`.
 
 Status: planned.
 
-- Add a per-adapter block-bypass row to the dated matrix for every HTML
-  route that stages 3 and 8 and the route inventory classified as
-  blocked, challenged or unconfirmed. Reuse the corpus scenario IDs and
-  name the adapter/operation rows that still have no HTML case. Do not
-  invent a browser route for an adapter without a browser profile.
-- Run every HTML route through the stage 5 default endpoint on the
-  pinned digest with retries and cache disabled, and attempt the fetch
-  for each source regardless of what the source says about automated
-  access. Keep the method-and-path allowlist and the source stop rules
-  so a failed attempt does not produce stray requests.
-- Record the obstacle for each route as a diagnostic: JavaScript or
-  cookie gate, anti-bot tier, WAF fingerprint, challenge response, a
-  rate limit, an origin or transport error, or a parser defect. Record
-  the challenge type, the request, the fact that proves the page was
-  fetched, the responding transport and the endpoint.
-- Compare the expected fact, provenance, final URL, origin status and
-  reported fetch tier with the `native-http` baseline. Repeat the cases
-  that failed through FlareSolverr in stage 3 and through TRAWL without
-  a bypass in stage 8.
-- Where TRAWL still fails, record the observed obstacle and whether a
-  local Patchright or Nodriver browser changes the result. Do not treat
-  a missing corpus case as a pass.
-- Record an explicit outcome for every adapter even when its HTML route
-  could not be attempted. Carry the API-only and shop results forward
-  unchanged and show them separately from the bypass findings.
+The stage succeeds when every adapter has at least one live fact, and
+all 19 HTML routes produce their fact through TRAWL. Three decisions
+shape the work and were taken on 2026-12-13:
 
-Acceptance requires a row for all 33 adapters that names either a
-verified TRAWL fetch with the expected fact and provenance or the
-observed obstacle and its classification. The results must separate
-challenges TRAWL resolves, challenges it does not resolve, and routes
-that stay unreachable. Update the compatibility report with the bypass
-findings.
+- TRAWL carries HTML routes only, GET and POST through an explicit
+  per-source policy. API routes stay on HTTPX, because a browser around a
+  JSON API breaks transport attribution and slows every lookup.
+- The ladder is TRAWL Tier 1, TRAWL headless, TRAWL headful, local
+  Patchright, local Nodriver, then a POST path for POST-only routes. When
+  a source exhausts it, work stops on that source and the operator
+  receives the observed challenge or refusal, each tier's result, and the
+  choice between a paid solver, a residential proxy, a licensed or
+  partner API and an open blocker. Nothing beyond the ladder runs without
+  that decision, the choice is recorded in the evidence, and the rest of
+  the registry continues meanwhile.
+- The corpus may change here: remove the `live_skip` entries that only
+  guard the live run, replace synthetic or stale witnesses, and restate
+  an expected fact only from content observed on the page.
+
+### 9.1. Transport contract
+
+`TrawlFetcher` in `src/deadwax/sources/_http/trawl.py` sends only `url`,
+`maxTimeout` and `solveEmbeddedCaptchas`, and `Ladder._remote_skip` in
+`src/deadwax/sources/_http/ladder.py` refuses any request that is not a
+bare public GET. Extend both behind an explicit per-source policy:
+
+- `Request` in `src/deadwax/sources/_http/messages.py` carries the
+  method, the body and its encoding, and the service call sends `method`,
+  `postData`, `headers`, `maxTier`, `skipHttp`, `waitForSelector`,
+  `contentWaitForSelector` and `sessionId`. The reply's `tier`,
+  `sessionCached`, `statusCode`, `blockedEvidence` and `redirectChain`
+  reach the trace and the matrix row.
+- A `sources.<name>.trawl` policy in `src/deadwax/sources/config.py`
+  names the method, the exact body encoding, the allowed headers
+  (`content-type`, `x-requested-with`, `accept-language`, `origin`,
+  `referer`), an optional session name and a tier cap. Nothing is global,
+  so a new POST route cannot inherit another source's grant.
+- `_remote_skip` moves from "GET only, no headers, no body" to "GET or
+  the policy's exact method, no credentials, no fragment, host in the
+  policy's allowlist, headers a subset of the policy's set". `cookie`,
+  `authorization` and `proxy-authorization` stay forbidden, as do URL
+  userinfo and non-HTTP schemes.
+- One TRAWL session per source is reused between search and the detail
+  hop so a clearance cookie survives. The session ID is derived, not
+  random, and appears in the trace event.
+- A blocked or challenged reply is classified rather than raised as an
+  ordinary transport error, so the ladder records the tier, the challenge
+  type and whether a later step changed the answer.
+- Tests cover a POST with body and headers, header rejection, credential
+  rejection, malformed and oversized replies, a timeout, session reuse
+  and the tier cap, and they keep the invariant that an API adapter never
+  selects TRAWL.
+
+### 9.2. Service deployment
+
+The deployed service keeps the stage 5–8 digest and adds environment
+settings only:
+
+- `BROWSER_POOL_SIZE=2`, `BROWSER_HEADFUL_POOL_SIZE=1`,
+  `BROWSER_VIRTUAL_DISPLAY=true` for the shops that reject headless,
+  `BROWSER_LAUNCH_TIMEOUT_MS=180000`, `SCRAPE_MAX_TIMEOUT_MS=120000`,
+  `BROWSER_RECYCLE_AFTER_CONTEXTS` and `SESSION_CACHE_DRIVER=memory`.
+- `TIER1_TRANSPORT=wreq` for TLS impersonation, `shm_size: 1g` and 2–3 GB
+  of memory.
+- The built-in CAPTCHA solvers stay enabled. A third-party solver is
+  configured through the environment only when the operator supplies a
+  key.
+
+Compose keeps the native `/scrape` endpoint and the `deadwax` command
+unchanged; the settings live in the Compose file or an untracked
+override.
+
+### 9.3. Matrix runner
+
+`scripts/lookup_matrix.py` gains `MatrixMode.TRAWL`, which sends every
+HTML request through TRAWL and every API request through HTTPX, and
+`configure_mode` wires it through `HttpSettings.browser_backend` and
+`trawl_url`. Rows report the method, tier, session reuse, final URL,
+origin status, challenge and responding transport. Cache and retries
+stay disabled, the source stop rules stay in force, and `--force-live`
+lets Rate Your Music, WhoSampled, Beatport and Press Reviews run at all.
+One source runs at a time, with at least two seconds between requests and
+a cooldown after a refusal.
+
+### 9.4. Routes and adapter work
+
+Every row ends with a live fact through TRAWL or a recorded blocker and
+its class. Search and direct-open stay separate.
+
+| Adapter | Live route | Expected fact | Main obstacle | Work |
+| --- | --- | --- | --- | --- |
+| Odesli | GET `song.link`, `album.link` | Deezer link | Landing page needs JavaScript | `waitForSelector`, seeded from the stage 7 Spotify row |
+| Deezer | GET `www.deezer.com/track/…` | Track link | HTML is only the API fallback | Forced-fallback scenario; the API row is unchanged |
+| Bandcamp | Autocomplete POST on HTTPX, page GET on TRAWL | `ambient`, links | Automation policy | Pages through TRAWL, search through the API |
+| Beatport | GET search, track, release | `Pop`, `Four Tet` | Cloudflare, DataDome | Headful, `__NEXT_DATA__` parser, partner API as the licensed fallback |
+| Juno | GET search, product | `Deep Dubstep` | Challenge | Browser tier, refreshed selectors |
+| Forced Exposure | GET search, catalogue | Label | AWS WAF, HTTP 403 | WAF solver, then Patchright |
+| Bleep | GET search, release | `Dubstep` | JavaScript storefront | Browser tier with `waitForSelector`, real witness URL |
+| Phonica | POST form search, GET product | `Phonica`, `Truant` | Sucuri 403 on the POST | TRAWL POST, then a Patchright form submit, then GET search |
+| Boomkat | GET search, release | `Dubstep` | Cloudflare | Headful |
+| Norman Records | GET record | Tags | Challenge | Hidden, then headful |
+| Genius | API, then GET song HTML | Lyrics | Song HTML withheld | TRAWL GET; the token never reaches TRAWL |
+| AllMusic | GET search, album, song | `Stephen Thomas Erlewine` | Cloudflare, terms | Headful; a licensed route if refused |
+| Album of the Year | GET search, album | `Art Rock` | Cloudflare, authorization | Headful; operator authorization |
+| Press Reviews | GET the real Pitchfork, Quietus and Wire pages | Publication | Synthetic links | Real review links first, then TRAWL |
+| Resident Advisor | POST GraphQL | `Resident Advisor` | Cloudflare plus POST | TRAWL POST with a session, else a browser `fetch` |
+| WFMU | GET, POST, GET playlists | `broadcast` | Form POST | TRAWL POST |
+| Rate Your Music | GET search, release | `Art Rock` | Sonemic challenge | Headful; the highest risk |
+| WhoSampled | GET track, sample | Offset `8` | Cloudflare | Headful |
+| 1001Tracklists | POST search, GET track and set | `Eric Hamilton` | Cloudflare plus POST | TRAWL POST, headful |
+
+The other 14 adapters keep their stage 7 rows, and an API-only adapter
+must show zero TRAWL calls. The stage 7 holds that are still open
+(Last.fm, SoundCloud, NTS, the MusicBrainz 503 and part of Discogs) are
+closed here too, or recorded with a blocker, so "every adapter" stays
+literal.
+
+### 9.5. Parser and fact repair
+
+Each source that returns HTML without its fact needs a live fixture
+captured without cookies or secrets, then repaired selectors, JSON-LD,
+`__NEXT_DATA__` or fallback markup, unit tests against that fixture, and
+a rerun until the fact appears or the blocker is recorded. Provenance
+stays on the original page.
+
+### 9.6. Live run and escalation
+
+The order per source is TRAWL Tier 1, TRAWL headless, TRAWL headful,
+local Patchright, local Nodriver, and for a POST-only route TRAWL POST
+then a Patchright form submit. Rules: one source at a time, two seconds
+between requests, stop after the first 403, 429 or challenge, no retry
+hammering, and every attempt written to JSONL with the adapter, scenario,
+method, sanitized URL, tier, session, status, challenge, duration and
+fact.
+
+A source that exhausts the ladder stops and is reported to the operator
+with the evidence before anything beyond the ladder runs. The report
+names the challenge or refusal as observed, each tier's result and the
+four options, and the operator decides per source.
+
+### 9.7. Acceptance
+
+Acceptance requires a live fact through TRAWL for all 19 HTML adapters
+and a live fact for the other 14, with zero TRAWL calls from the
+API-only ones. Specifically:
+
+- Search and direct-open rows stay separate where the adapter supports
+  both.
+- No `fact_missing` or `blocked` row remains among the 19; any remaining
+  `unavailable` names a real unsupported operation.
+- A source that exhausted the ladder carries the operator's decision next
+  to its result.
+- The compatibility report has one row per adapter with its transport,
+  method, tier, final URL and obstacle, and splits the challenges TRAWL
+  resolves, the challenges it does not resolve and the unreachable
+  routes.
+- `uv run poe check`, the strict ProperDocs build and `git diff --check`
+  pass. Coverage thresholds, import contracts and suppressions are not
+  relaxed, and tests stay offline except `tests/integration/` under
+  `--live`.
 
 Commit message is `test(sources): verify TRAWL block bypass for every source`.
 
@@ -1109,3 +1237,22 @@ numbering in force when it was written.
 - `uv run poe check`, the strict ProperDocs build and `git diff --check`
   passed. Live tests outside the two confirmed shops were skipped;
   block bypass belongs to stage 9.
+
+### 2026-12-13. Stage 9 plan revision
+
+- Expanded stage 9 from a single live-attempt pass into a transport,
+  deployment, matrix and parser programme. The operator confirmed three
+  decisions: TRAWL carries HTML only while API routes stay on HTTPX; the
+  ladder ends at the local browsers, with a per-source report to the
+  operator before any paid solver, proxy or licensed API is used; and
+  the corpus may change inside the stage by removing `live_skip` guards,
+  replacing synthetic witnesses and restating expected facts from
+  observed pages.
+- Added the per-source TRAWL POST policy, shared sessions and challenge
+  classification, the service settings for challenge-heavy shops,
+  `MatrixMode.TRAWL`, the 19-row route table, the parser-repair path and
+  the literal acceptance of 19/19 HTML adapters through TRAWL and 33/33
+  adapters with a live fact.
+- `uv run --offline --no-sync --group docs properdocs build --strict`
+  and `git diff --check` passed. No code changed, so the test suite was
+  not rerun.
