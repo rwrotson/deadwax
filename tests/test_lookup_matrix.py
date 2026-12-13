@@ -3,11 +3,11 @@ from pathlib import Path
 
 import httpx
 import pytest
-from scripts.lookup_matrix import MatrixMode, Outcome, run_lookup_matrix
+from scripts.lookup_matrix import MatrixMode, Outcome, RequestSkipped, run_lookup_matrix
 from scripts.matrix_corpus import Case, Corpus, load_corpus
 
-from deadwax import HttpSettings, LookupConfig, PerSourceSettings
-from deadwax.sources import MusicBrainzSettings, ResidentAdvisorSettings
+from deadwax import Escalation, HttpSettings, LookupConfig, PerSourceSettings
+from deadwax.sources import BoomkatSettings, MusicBrainzSettings, ResidentAdvisorSettings
 
 _BOOMKAT = "https://boomkat.com/releases/untrue-c8630b"
 _BOOMKAT_CANONICAL = "https://boomkat.com/artists/burial/releases/rpwizvhj/untrue-c8630b"
@@ -216,6 +216,162 @@ async def test_explicit_refusal_or_rate_limit_halts_remaining_cases(
     assert skipped.result is Outcome.ACCESS_SKIPPED
     assert skipped.reason == f"boomkat stopped after {outcome}"
     assert not skipped.attempts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [403, 429, 503])
+async def test_musicbrainz_stops_at_secondary_refusal_across_modes(status: int) -> None:
+    cases = {case.id: case for case in load_corpus().case}
+    seen: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        if len(seen) == 1:
+            album = _release_group().json()
+            album["id"] = request.url.path.rsplit("/", 1)[-1]
+            album["releases"] = [{"id": _ALBUM_ID}]
+            return httpx.Response(200, json=album)
+        assert len(seen) == 2, seen
+        return httpx.Response(status, json={})
+
+    first, seed_skipped, skipped, next_seed_skipped = await run_lookup_matrix(
+        Corpus(case=(cases["musicbrainz-album-url"], cases["wikipedia-album-url"])),
+        _CONFIG.model_copy(update={"http": HttpSettings()}),
+        [MatrixMode.NATIVE_HTTP, MatrixMode.SERVER],
+        transport=httpx.MockTransport(respond),
+    )
+
+    outcome = Outcome.ACCESS_REFUSED if status == 403 else Outcome.RATE_LIMITED
+    assert len(seen) == 2
+    assert first.result is outcome
+    assert first.attempts[1].origin_status == status
+    assert first.attempts[1].result is outcome
+    assert [attempt.result for attempt in first.attempts[2:]] == [Outcome.ACCESS_SKIPPED]
+    assert first.attempts[2].attempts == 0
+    assert skipped.result is Outcome.ACCESS_SKIPPED
+    assert not skipped.attempts
+    for row in (seed_skipped, next_seed_skipped):
+        assert row.result is Outcome.SEED_UNAVAILABLE
+        assert row.reason == f"seed musicbrainz stopped after {outcome}"
+        assert not row.attempts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("challenge", [True, False])
+async def test_server_matrix_records_a_stop_without_sending_the_next_page(
+    challenge: bool,
+) -> None:
+    config = LookupConfig(
+        http=HttpSettings.model_validate(
+            {
+                "flaresolverr_url": f"http://{_RPC_HOST}:8191/v1",
+                "escalation": (Escalation.FLARESOLVERR,),
+            },
+        ),
+        sources=PerSourceSettings(
+            boomkat=BoomkatSettings(html_transports=(Escalation.HTTPX, Escalation.FLARESOLVERR))
+        ),
+    )
+    requests: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.host)
+        if request.url.host == _RPC_HOST:
+            assert not challenge
+            raise RequestSkipped(after_stop=True)
+        if challenge:
+            return httpx.Response(200, headers={"cf-mitigated": "challenge"})
+        raise httpx.ReadTimeout("offline timeout", request=request)
+
+    rows = await run_lookup_matrix(
+        Corpus(case=(_boomkat_case(),)),
+        config,
+        [MatrixMode.SERVER, MatrixMode.REMOTE_HTML] if challenge else [MatrixMode.SERVER],
+        transport=httpx.MockTransport(respond),
+    )
+
+    first = rows[0]
+    assert first.attempts[0].fetchers == ("httpx",)
+    assert first.attempts[0].attempts == 1
+    assert first.flaresolverr_calls == 0
+    if challenge:
+        assert requests == ["boomkat.com"]
+        assert first.result is Outcome.BLOCKED
+        assert rows[1].result is Outcome.ACCESS_SKIPPED
+    else:
+        assert requests == ["boomkat.com", _RPC_HOST]
+        assert first.result is Outcome.ACCESS_SKIPPED
+        assert first.reason == "request withheld after the series stopped"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider_status", "target_result", "seed_result"),
+    [
+        (None, Outcome.ACCESS_SKIPPED, Outcome.SEED_UNAVAILABLE),
+        (404, Outcome.NOT_FOUND, Outcome.NOT_FOUND),
+        (500, Outcome.REQUEST_FAILED, Outcome.SEED_UNAVAILABLE),
+    ],
+)
+async def test_withheld_requests_and_unavailable_seeds_have_distinct_results(
+    provider_status: int | None, target_result: Outcome, seed_result: Outcome
+) -> None:
+    cases = {case.id: case for case in load_corpus().case}
+    seen: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.host)
+        if provider_status is None:
+            raise RequestSkipped()
+        return httpx.Response(provider_status, json={})
+
+    target, seeded = await run_lookup_matrix(
+        Corpus(case=(cases["wikipedia-track-search"], cases["wikipedia-track-url"])),
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(respond),
+    )
+
+    assert seen == ["www.wikidata.org", "musicbrainz.org"]
+    assert target.result is target_result
+    assert seeded.result is seed_result
+    assert target.parse is Outcome.NOT_OBSERVED
+    assert seeded.parse is Outcome.NOT_OBSERVED
+    if provider_status is None:
+        (attempt,) = target.attempts
+        assert target.reason == attempt.reason == "request outside the permitted routes"
+        assert attempt.attempts == 0
+        assert not attempt.fetchers
+        assert seeded.reason == "seed unavailable from musicbrainz"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "result", "parse"),
+    [
+        ({"error": {"code": "internal_api_error"}}, Outcome.REQUEST_FAILED, Outcome.NOT_OBSERVED),
+        ({"query": {"search": None}}, Outcome.PARSE_FAILED, Outcome.PARSE_FAILED),
+    ],
+)
+async def test_wikidata_api_error_is_distinct_from_unreadable_search_data(
+    body: dict[str, object], result: Outcome, parse: Outcome
+) -> None:
+    case = next(case for case in load_corpus().case if case.id == "wikipedia-artist-search")
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["action"] == "query"
+        return httpx.Response(200, json=body)
+
+    (row,) = await run_lookup_matrix(
+        Corpus(case=(case,)),
+        _CONFIG,
+        [MatrixMode.NATIVE_HTTP],
+        transport=httpx.MockTransport(respond),
+    )
+
+    assert row.attempts[0].origin_status == 200
+    assert row.parse is parse
+    assert row.result is result
 
 
 @pytest.mark.asyncio

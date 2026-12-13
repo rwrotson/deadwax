@@ -201,7 +201,9 @@ class Ladder:
             raise TransportError(f"FlareSolverr skipped: {remote_skip}")
         return await self._attempt(step, request, safe_url, exchange)
 
-    async def fetch(self, request: Request, exchange: Exchange) -> Response:
+    async def fetch(
+        self, request: Request, exchange: Exchange, *, stop_on_challenge: bool = False
+    ) -> Response:
         """Return the first usable response, trying the transports in order.
 
         Raises `BlockedError` (`OpenBlockError` when some transport did not meet the
@@ -215,7 +217,10 @@ class Ladder:
         incomplete = False
         remote_skip = self._flaresolverr_skip(request, safe_url)
         level = first = self._start_level(remote_skip)
-        while (step := self._next_step(level, first, notes)) is not None:
+        while (
+            not (stop_on_challenge and challenge_reason)
+            and (step := self._next_step(level, first, notes)) is not None
+        ):
             try:
                 response = await self._try_step(step, request, safe_url, exchange, remote_skip)
             except TransportError as error:
@@ -243,13 +248,13 @@ class Ladder:
                 return response
             reason, challenge = problem
             challenge_reason = reason if challenge else challenge_reason
-            if challenge and self._falls_back(step, reason):
+            if challenge and not stop_on_challenge and self._falls_back(step, reason):
                 self._mode = BrowserMode.HEADED
                 renew_budget()
                 trace(logger, TraceEvent.HTTP_HEADED_FALLBACK, url=safe_url, fetcher=label)
                 continue
             level += 1
-        incomplete |= level < len(self._steps)  # a step was skipped for time
+        incomplete |= not (stop_on_challenge and challenge_reason) and level < len(self._steps)
         kind = _failure_type(challenge_reason is not None, incomplete)
         raise self._failure(kind, challenge_reason or reason, tried, notes, safe_url)
 
@@ -291,6 +296,7 @@ class Ladder:
                 logger,
                 TraceEvent.HTTP_CHALLENGE,
                 url=safe_url,
+                status=response.status,
                 challenge=challenge,
                 fetcher=label,
                 route=route_name,

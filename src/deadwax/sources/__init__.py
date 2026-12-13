@@ -1,5 +1,6 @@
 """Source adapters, HTTP stack and lookup composition."""
 
+from ._http import RequestSkippedError, guard_requests
 from .client import Deadwax
 from .config import (
     DEFAULT_CONTACT,
@@ -80,6 +81,7 @@ __all__ = [
     "PhonicaSettings",
     "PressReviewsSettings",
     "RateYourMusicSettings",
+    "RequestSkippedError",
     "ResidentAdvisorSettings",
     "SecondHandSongsSettings",
     "SoundCloudSettings",
@@ -93,6 +95,7 @@ __all__ = [
     "YouTubeSettings",
     "build_adapters",
     "describe_sources",
+    "guard_requests",
     "lookup",
     "parse_query",
 ]

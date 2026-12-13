@@ -602,7 +602,7 @@ query = "Radiohead - Reckoner"
 identity = { artist = "Radiohead", title = "Reckoner" }
 fact = { path = "tags.*.name", value = "art rock", url_prefix = "https://www.wikidata.org/wiki/Q2314974" }
 request = [
-  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q2314974&props=labels%7Cclaims%7Csitelinks", role = "api", used_by_fact = true },
 ]
 
 # Wikidata IDs for URL input come from the earlier MusicBrainz pass. The adapter does not resolve a bare Wikidata URL.
@@ -616,7 +616,7 @@ identity = { artist = "Radiohead", title = "Reckoner" }
 include = ["musicbrainz"]
 fact = { path = "tags.*.name", value = "art rock", url_prefix = "https://www.wikidata.org/wiki/Q2314974" }
 request = [
-  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q2314974&props=labels%7Cclaims%7Csitelinks", role = "api", used_by_fact = true },
 ]
 
 [[case]]
@@ -629,7 +629,7 @@ identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And
 include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "Metacritic", url_prefix = "https://en.wikipedia.org/wiki/For_Those_of_You_Who_Have_Never" }
 request = [
-  { method = "GET", url_prefix = "https://en.wikipedia.org/w/api.php", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://en.wikipedia.org/w/api.php?action=parse&page=For+Those+of+You+Who+Have+Never+%28And+Also+Those+Who+Have%29", role = "api", used_by_fact = true },
 ]
 
 # Wikidata IDs for URL input come from the earlier MusicBrainz pass. The adapter does not resolve a bare Wikidata URL.
@@ -643,7 +643,7 @@ identity = { artist = "Huerco S.", title = "For Those of You Who Have Never (And
 include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "Metacritic", url_prefix = "https://en.wikipedia.org/wiki/For_Those_of_You_Who_Have_Never" }
 request = [
-  { method = "GET", url_prefix = "https://en.wikipedia.org/w/api.php", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://en.wikipedia.org/w/api.php?action=parse&page=For+Those+of+You+Who+Have+Never+%28And+Also+Those+Who+Have%29", role = "api", used_by_fact = true },
 ]
 
 [[case]]
@@ -653,9 +653,9 @@ kind = "artist"
 form = "search"
 query = "Кино"
 identity = { name = "Кино" }
-fact = { path = "relations.*.target.name", value = "Виктор Цой", url_prefix = "https://www.wikidata.org/wiki/Q650555" }
+fact = { path = "relations.*.target.url", value = "https://www.wikidata.org/wiki/Q487125", url_prefix = "https://www.wikidata.org/wiki/Q650555" }
 request = [
-  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php?action=wbgetentities&props=labels%7Caliases%7Cclaims%7Csitelinks", role = "api", used_by_fact = true },
 ]
 
 # Wikidata IDs for URL input come from the earlier MusicBrainz pass. The adapter does not resolve a bare Wikidata URL.
@@ -669,7 +669,7 @@ identity = { name = "Aphex Twin" }
 include = ["musicbrainz"]
 fact = { path = "tags.*.name", value = "ambient techno", url_prefix = "https://www.wikidata.org/wiki/Q223161" }
 request = [
-  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q223161&props=labels%7Caliases%7Cclaims%7Csitelinks", role = "api", used_by_fact = true },
 ]
 
 [[case]]
@@ -682,7 +682,7 @@ identity = { name = "Warp" }
 include = ["musicbrainz"]
 fact = { path = "relations.*.target.name", value = "Disciples", url_prefix = "https://www.wikidata.org/wiki/Q543707" }
 request = [
-  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php?action=wbgetentities&props=labels%7Caliases%7Cclaims%7Csitelinks", role = "api", used_by_fact = true },
 ]
 
 # Wikidata IDs for URL input come from the earlier MusicBrainz pass. The adapter does not resolve a bare Wikidata URL.
@@ -696,7 +696,7 @@ identity = { name = "Warp" }
 include = ["musicbrainz"]
 fact = { path = "relations.*.target.name", value = "Disciples", url_prefix = "https://www.wikidata.org/wiki/Q543707" }
 request = [
-  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php", role = "api", used_by_fact = true },
+  { method = "GET", url_prefix = "https://www.wikidata.org/w/api.php?action=wbgetentities&props=labels%7Caliases%7Cclaims%7Csitelinks", role = "api", used_by_fact = true },
 ]
 
 # MusicBrainz supplies the identifiers used by the ListenBrainz API.

@@ -40,6 +40,9 @@ from deadwax import (
     describe_sources,
     parse_query,
 )
+from deadwax.sources import RequestSkippedError, guard_requests
+
+RequestSkipped = RequestSkippedError
 
 
 class MatrixMode(StrEnum):
@@ -67,6 +70,7 @@ class Outcome(StrEnum):
     RATE_LIMITED = "rate_limited"
     ACCESS_REFUSED = "access_refused"
     ACCESS_SKIPPED = "access_skipped"
+    SEED_UNAVAILABLE = "seed_unavailable"
     PARSE_FAILED = "parse_failed"
     FACT_MISSING = "fact_missing"
     PROVENANCE_MISMATCH = "provenance_mismatch"
@@ -133,6 +137,7 @@ class LookupRow:
 _HTTP_OK = range(200, 300)
 _HTTP_STATUSES = range(100, 600)
 _REFUSAL_STATUSES = frozenset({401, 403, 451})
+_STATUS_SERVICE_UNAVAILABLE = 503
 _STATUS_LIMITED = 429
 _STATUS_NOT_FOUND = 404
 _QUOTA_MARKERS = ("quotaexceeded", "dailylimitexceeded", "quota has been exceeded")
@@ -154,6 +159,13 @@ _INCOMPATIBLE_REASONS = (
     "the request contains credentials",
     "the request needs custom headers",
 )
+_WIKIMEDIA_ERROR_CODES = {
+    "ratelimited": Outcome.RATE_LIMITED,
+    "maxlag": Outcome.RATE_LIMITED,
+    "blocked": Outcome.ACCESS_REFUSED,
+    "permissiondenied": Outcome.ACCESS_REFUSED,
+    "readonly": Outcome.ACCESS_REFUSED,
+}
 _FAILURE_ORDER = (
     Outcome.RATE_LIMITED,
     Outcome.QUOTA,
@@ -164,9 +176,10 @@ _FAILURE_ORDER = (
     Outcome.TIMEOUT,
     Outcome.SERVICE_FAILURE,
     Outcome.INCOMPLETE_PAGE,
+    Outcome.ACCESS_SKIPPED,
+    Outcome.SEED_UNAVAILABLE,
     Outcome.RECORD_MISMATCH,
     Outcome.NOT_FOUND,
-    Outcome.ACCESS_SKIPPED,
     Outcome.PARSE_FAILED,
     Outcome.REQUEST_FAILED,
     Outcome.TRANSPORT_UNCONFIRMED,
@@ -197,7 +210,17 @@ class _Event:
     fields: dict[str, object]
 
 
-_capture: ContextVar[list[_Event] | None] = ContextVar("lookup_matrix_events", default=None)
+@dataclass(slots=True)
+class _Capture:
+    events: list[_Event]
+    halted: dict[str, Outcome]
+
+    def check(self, source: str) -> None:
+        if source in self.halted:
+            raise RequestSkipped(after_stop=True)
+
+
+_capture: ContextVar[_Capture | None] = ContextVar("lookup_matrix_events", default=None)
 
 
 class _Collector(logging.Handler):
@@ -207,21 +230,27 @@ class _Collector(logging.Handler):
             return
         raw = getattr(record, TRACE_ATTRIBUTE, None)
         if isinstance(raw, dict):
-            capture.append(_Event(record.msg, cast(dict[str, object], raw)))
+            event = _Event(record.msg, cast(dict[str, object], raw))
+            capture.events.append(event)
+            source = event.fields.get("source")
+            if isinstance(source, str) and (outcome := _stop_reason(event)) is not None:
+                capture.halted.setdefault(source, outcome)
 
 
 @contextmanager
-def _collect_trace() -> Iterator[list[_Event]]:
+def _collect_trace(halted: dict[str, Outcome]) -> Iterator[list[_Event]]:
     logger = logging.getLogger("deadwax")
     events: list[_Event] = []
-    token = _capture.set(events)
+    capture = _Capture(events, halted)
+    token = _capture.set(capture)
     handler = _Collector(logging.DEBUG)
     level, propagate = logger.level, logger.propagate
     logger.addHandler(handler)
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
     try:
-        yield events
+        with guard_requests(capture.check):
+            yield events
     finally:
         logger.setLevel(level)
         logger.propagate = propagate
@@ -239,7 +268,12 @@ def safe_url(value: object) -> str | None:
 
 def configure_mode(config: LookupConfig, mode: MatrixMode) -> LookupConfig:
     """Disable caching and set HTML routing while preserving API clients and budgets."""
-    http_changes: dict[str, object] = {"browser_backend": "flaresolverr"}
+    http_changes: dict[str, object] = {
+        "browser_backend": "flaresolverr",
+        "retries": 0,
+        "browser_auto_solve": False,
+        "headed_fallback": False,
+    }
     sources = config.sources
     if mode is not MatrixMode.SERVER:
         if mode is MatrixMode.NATIVE_HTTP:
@@ -258,6 +292,7 @@ def configure_mode(config: LookupConfig, mode: MatrixMode) -> LookupConfig:
         update={
             "http": config.http.model_copy(update=http_changes),
             "cache": config.cache.model_copy(update={"enabled": False, "path": None}),
+            "concurrency": 1,
             "sources": sources,
         },
     )
@@ -295,7 +330,7 @@ def _precedence(outcomes: Collection[Outcome], default: Outcome) -> Outcome:
 def _status_outcome(fields: dict[str, object], status: int | None) -> Outcome:
     if status is None or status in _HTTP_OK:
         return Outcome.PASS
-    if status == _STATUS_LIMITED:
+    if _is_throttled(fields, status):
         return Outcome.RATE_LIMITED
     if _quota_evidence(fields):
         return Outcome.QUOTA
@@ -303,6 +338,12 @@ def _status_outcome(fields: dict[str, object], status: int | None) -> Outcome:
         _STATUS_NOT_FOUND: Outcome.NOT_FOUND,
         **dict.fromkeys(_REFUSAL_STATUSES, Outcome.ACCESS_REFUSED),
     }.get(status, Outcome.REQUEST_FAILED)
+
+
+def _is_throttled(fields: dict[str, object], status: int | None) -> bool:
+    return status == _STATUS_LIMITED or (
+        status == _STATUS_SERVICE_UNAVAILABLE and fields.get("source") == "musicbrainz"
+    )
 
 
 def _quota_evidence(fields: dict[str, object]) -> bool:
@@ -358,9 +399,26 @@ def _exchange(number: int, fields: dict[str, object]) -> _Exchange:
     url = url if isinstance(url, str) else ""
     final_url = final_url if isinstance(final_url, str) else ""
     fetchers, status = _fetchers(fields.get("fetchers")), _origin_status(fields)
-    result, reason = (
-        (_status_outcome(fields, status), None) if final_url else _error_result(fields, fetchers)
-    )
+    error = _fields(fields.get("error"))
+    skipped = error.get("type") == RequestSkipped.__name__
+    reason: str | None
+    if skipped:
+        result, reason = (
+            Outcome.ACCESS_SKIPPED,
+            (
+                RequestSkipped.AFTER_STOP
+                if error.get("message") == RequestSkipped.AFTER_STOP
+                else RequestSkipped.OUTSIDE_SCOPE
+            ),
+        )
+    else:
+        result, reason = (
+            (_status_outcome(fields, status), None)
+            if final_url
+            else _error_result(fields, fetchers)
+        )
+    if _is_throttled(fields, status) and status == _STATUS_SERVICE_UNAVAILABLE:
+        reason = "MusicBrainz returned HTTP 503"
     method = fields.get("method")
     source = fields.get("source")
     evidence = Attempt(
@@ -540,6 +598,11 @@ def _adapter_result(error: AdapterError) -> Outcome:
     reason = error.reason.lower()
     if any(marker in reason for marker in _QUOTA_MARKERS):
         return Outcome.QUOTA
+    category = reason.partition(":")[0]
+    if category in {"validationerror", "jsondecodeerror"}:
+        return Outcome.PARSE_FAILED
+    if error.source == "wikipedia" and category in _WIKIMEDIA_ERROR_CODES:
+        return _WIKIMEDIA_ERROR_CODES[category]
     if error.kind == "skipped" and reason.startswith("search needs sources.discogs.token"):
         return Outcome.MISSING_KEY
     return {
@@ -557,12 +620,12 @@ def _parse_result(
     events: Sequence[_Event],
     fact: Outcome,
     outcomes: Collection[Outcome],
-    *,
-    fetched: bool,
 ) -> Outcome:
     if fact is Outcome.PASS:
         return Outcome.PASS
-    if any(event.name == TraceEvent.PARSE_UNRECOGNIZED for event in events):
+    if Outcome.PARSE_FAILED in outcomes or any(
+        event.name == TraceEvent.PARSE_UNRECOGNIZED for event in events
+    ):
         return Outcome.PARSE_FAILED
     parsed = any(
         event.fields.get("candidate") is not None
@@ -572,8 +635,6 @@ def _parse_result(
     )
     if parsed:
         return Outcome.PASS
-    if fetched and Outcome.REQUEST_FAILED in outcomes:
-        return Outcome.PARSE_FAILED
     return Outcome.NOT_OBSERVED
 
 
@@ -584,17 +645,18 @@ def _route_result(outcomes: set[Outcome]) -> Outcome:
 
 
 def _stop_reason(event: _Event) -> Outcome | None:
-    if _origin_status(event.fields) == _STATUS_LIMITED:
+    status = _origin_status(event.fields)
+    if _is_throttled(event.fields, status):
         return Outcome.RATE_LIMITED
     if _quota_evidence(event.fields):
         return Outcome.QUOTA
-    if _origin_status(event.fields) in _REFUSAL_STATUSES:
-        return Outcome.ACCESS_REFUSED
-    if _fields(event.fields.get("error")).get("type") == "RateLimitedError":
+    error = _fields(event.fields.get("error")).get("type")
+    if error == "RateLimitedError":
         return Outcome.RATE_LIMITED
-    challenge = event.fields.get("challenge")
-    if isinstance(challenge, str) and ("block" in challenge.lower() or challenge == "CAPTCHA"):
+    if event.name == TraceEvent.HTTP_CHALLENGE or error in {"BlockedError", "OpenBlockError"}:
         return Outcome.BLOCKED
+    if status in _REFUSAL_STATUSES:
+        return Outcome.ACCESS_REFUSED
     return None
 
 
@@ -603,6 +665,29 @@ class _Observation:
     events: Sequence[_Event]
     dossier: Dossier
     duration_ms: int
+
+
+def _unavailable_seeds(
+    case: Case, exchanges: Sequence[_Exchange], errors: set[tuple[Outcome, str]]
+) -> str | None:
+    if any(
+        exchange.evidence.source == case.source
+        and exchange.evidence.result is not Outcome.ACCESS_SKIPPED
+        for exchange in exchanges
+    ):
+        return None
+    unavailable = {
+        exchange.evidence.source
+        for exchange in exchanges
+        if exchange.evidence.result is Outcome.ACCESS_SKIPPED
+    }
+    unavailable.update(
+        name
+        for outcome, name in errors
+        if outcome not in {Outcome.NOT_FOUND, Outcome.RECORD_MISMATCH}
+    )
+    seeds = [name for name in case.include if name in unavailable]
+    return f"seed unavailable from {', '.join(seeds)}" if seeds else None
 
 
 def _evaluate(case: Case, mode: MatrixMode, run: _Observation, source: SourceInfo) -> LookupRow:
@@ -643,12 +728,7 @@ def _evaluate(case: Case, mode: MatrixMode, run: _Observation, source: SourceInf
             target_errors & {Outcome.TIMEOUT, Outcome.RATE_LIMITED, Outcome.BLOCKED},
             fetch,
         )
-    parse = _parse_result(
-        target_events,
-        fact,
-        target_errors,
-        fetched=any(exchange.evidence.result is Outcome.PASS for exchange in target_exchanges),
-    )
+    parse = _parse_result(target_events, fact, target_errors)
     if fact is Outcome.PASS and (identity is not Outcome.PASS or not fact_attempts):
         fact = (
             Outcome.RECORD_MISMATCH
@@ -657,16 +737,29 @@ def _evaluate(case: Case, mode: MatrixMode, run: _Observation, source: SourceInf
         )
 
     outcomes = {fetch, parse, fact, identity, transport}
+    seed_reason = _unavailable_seeds(case, all_exchanges, errors)
     if outcomes != {Outcome.PASS}:
-        outcomes.update(outcome for outcome, name in errors if name in sources)
-    outcomes.update(outcome for event in events if (outcome := _stop_reason(event)))
+        outcomes.update(
+            outcome
+            for outcome, name in errors
+            if name in sources and (name == case.source or seed_reason is None)
+        )
+        if seed_reason:
+            outcomes.add(Outcome.SEED_UNAVAILABLE)
+        if any(exchange.evidence.result is Outcome.ACCESS_SKIPPED for exchange in target_exchanges):
+            outcomes.add(Outcome.ACCESS_SKIPPED)
+    outcomes.update(
+        outcome
+        for event in (target_events if seed_reason else events)
+        if (outcome := _stop_reason(event))
+    )
     result = _precedence(
         outcomes, Outcome.PASS if outcomes == {Outcome.PASS} else Outcome.NOT_OBSERVED
     )
     attempts = tuple(exchange.evidence for exchange in all_exchanges)
     reason = next(
         (attempt.reason for attempt in attempts if attempt.result is result and attempt.reason),
-        _RESULT_REASONS.get(result),
+        seed_reason if result is Outcome.SEED_UNAVAILABLE else _RESULT_REASONS.get(result),
     )
     return LookupRow(
         case_id=case.id,
@@ -706,7 +799,9 @@ def _skip(
             break
         source = registry[name]
         if name in halted:
-            reason = f"{name} stopped after {halted[name]}"
+            result = Outcome.ACCESS_SKIPPED if name == case.source else Outcome.SEED_UNAVAILABLE
+            stopped = name if name == case.source else f"seed {name}"
+            reason = f"{stopped} stopped after {halted[name]}"
         elif source.status.state is SourceState.MISSING_CREDENTIAL:
             result = Outcome.MISSING_KEY
             requirements = ", ".join(requirement.setting for requirement in source.requires)
@@ -749,24 +844,17 @@ async def run_lookup_matrix(  # noqa: PLR0913 -- filters and injectable HTTP tra
                     continue
                 names = {case.source, *case.include}
                 started = time.monotonic()
-                with _collect_trace() as events:
+                with _collect_trace(halted) as events:
                     dossier = await client.lookup(parse_query(case.query, case.kind), include=names)
                 run = _Observation(events, dossier, round((time.monotonic() - started) * 1000))
                 rows.append(_evaluate(case, mode, run, registry[case.source]))
-                for event in events:
-                    source = event.fields.get("source")
-                    if (
-                        isinstance(source, str)
-                        and source in names
-                        and (reason := _stop_reason(event))
-                    ):
-                        halted[source] = reason
                 for error in dossier.errors:
                     if error.source in names and (result := _adapter_result(error)) in {
                         Outcome.RATE_LIMITED,
                         Outcome.QUOTA,
+                        Outcome.ACCESS_REFUSED,
                     }:
-                        halted[error.source] = result
+                        halted.setdefault(error.source, result)
     return rows
 
 

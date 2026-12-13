@@ -55,11 +55,9 @@ def matches_prefix(url: str, prefix: str) -> bool:
     )
 
 
-def _url_prefix(value: str, *, allow_query: bool = False) -> str:
-    if not allow_query and "?" in value:
-        raise ValueError("use an origin and path for request selectors")
+def _url_prefix(value: str) -> str:
     safe = report_url(value)
-    base = value.partition("?")[0] if allow_query else value
+    base = value.partition("?")[0]
     if not safe or base.rstrip("/") != safe.rstrip("/") or "#" in value:
         raise ValueError("use an HTTP(S) URL prefix without credentials or fragments")
     return value
@@ -89,7 +87,7 @@ class ExpectedFact(_CorpusModel):
     @field_validator("url_prefix")
     @classmethod
     def _validate_url_prefix(cls, value: str) -> str:
-        return _url_prefix(value, allow_query=True)
+        return _url_prefix(value)
 
     @model_validator(mode="after")
     def _validate_fact(self) -> ExpectedFact:

@@ -365,14 +365,22 @@ adapters and scenarios with repeatable `--source` and `--case` options.
 Use `--config` for the same operator TOML as the CLI. The matrix loads
 credentials through ordinary Deadwax settings.
 
-The three lookup modes disable the response cache. `native-http`
+The three lookup modes disable the response cache and retries. `native-http`
 uses httpx. `server` selects the FlareSolverr backend and keeps the
 configured HTML order. `remote-html` selects FlareSolverr as the sole
 HTML transport and keeps normal API requests on httpx. Select modes
-with repeatable `--mode` options. The Markdown summary shows fetch,
-parse and fact results separately. `--format json` includes the
+with repeatable `--mode` options. A refusal, challenge or rate limit stops
+the affected source across scenarios and modes. The matrix treats
+MusicBrainz HTTP 503 as throttling. Requests withheld by an access
+guard appear as `access_skipped`, with zero network attempts if the
+guard intervened before the first send. A failed
+or halted seed that prevents the target lookup appears as
+`seed_unavailable`. The Markdown summary shows fetch, parse and fact
+results separately. `--format json` includes the
 request sequence, responding transport, timings and provenance
-attribution for each case. Unknown origin statuses are `null`.
+attribution for each case. Request selectors can match public API query
+parameters internally. Reports omit those parameters. Unknown origin
+statuses are `null`.
 `--json PATH` and `--markdown PATH` write either report to disk.
 
 The [FlareSolverr compatibility results](flaresolverr-compatibility.md)

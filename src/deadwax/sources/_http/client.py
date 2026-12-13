@@ -5,7 +5,9 @@ import logging
 import random
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,6 +49,31 @@ from deadwax.sources._http.solve import challenge_budget
 from deadwax.sources.config import DIRECT, ClientSettings, Escalation, HttpSettings
 
 logger = logging.getLogger(__name__)
+
+_request_guard: ContextVar[Callable[[str], None] | None] = ContextVar(
+    "deadwax_request_guard", default=None
+)
+
+
+class RequestSkippedError(SourceError):
+    """Signal that a diagnostic guard withheld a request before network I/O."""
+
+    OUTSIDE_SCOPE = "request outside the permitted routes"
+    AFTER_STOP = "request withheld after the series stopped"
+
+    def __init__(self, *, after_stop: bool = False) -> None:
+        super().__init__(self.AFTER_STOP if after_stop else self.OUTSIDE_SCOPE)
+
+
+@contextmanager
+def guard_requests(check: Callable[[str], None]) -> Iterator[None]:
+    """Run a diagnostic check before each outbound transport attempt."""
+    token = _request_guard.set(check)
+    try:
+        yield
+    finally:
+        _request_guard.reset(token)
+
 
 _NOT_FOUND = 404
 
@@ -453,7 +480,9 @@ class HttpClient:
 
         try:
             with challenge_budget(challenge_seconds(self._settings)):
-                response = await self._ladder.fetch(request, exchange)
+                response = await self._ladder.fetch(
+                    request, exchange, stop_on_challenge=_request_guard.get() is not None
+                )
         except BlockedError as error:
             if (
                 cache is not None
@@ -499,6 +528,20 @@ class HttpClient:
             return False
         return detect_challenge(response.status, response.headers, response.content) is None
 
+    def _check_request_guard(self) -> None:
+        if (guard := _request_guard.get()) is not None:
+            guard(self.spec.source)
+
+    async def _send(self, step: Escalation, request: Request, exchange: Exchange) -> Response:
+        self._check_request_guard()
+        exchange.attempts += 1
+        try:
+            return await self._ladder.send(step, request, exchange)
+        except RequestSkippedError:
+            exchange.attempts -= 1
+            exchange.fetchers.pop()
+            raise
+
     async def _attempt(
         self,
         step: Escalation,
@@ -513,13 +556,13 @@ class HttpClient:
         attempt = 0
 
         while True:
+            self._check_request_guard()
             await limiter.acquire()
-            exchange.attempts += 1
             if step is Escalation.FLARESOLVERR:
                 async with self._resources.flaresolverr_slots:
-                    return await self._ladder.send(step, request, exchange)
+                    return await self._send(step, request, exchange)
             try:
-                response = await self._ladder.send(step, request, exchange)
+                response = await self._send(step, request, exchange)
             except TransportError as error:
                 if attempt >= self._policy.retries:
                     raise
