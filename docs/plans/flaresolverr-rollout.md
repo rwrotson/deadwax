@@ -470,7 +470,10 @@ Commit message is `test(sources): verify TRAWL block bypass for every source`.
 
 ## Stage 10. Public release and maintenance
 
-Status: planned.
+Status: complete. The release published `ghcr.io/rwrotson/deadwax:v0.7.0`
+for both platforms after one latent pydantic-floor fix that the release run
+itself surfaced; both images were then pulled anonymously through Compose
+and a controlled lookup ran without a local browser on each platform.
 
 - Extend the existing release workflow after CI and wheel build.
   Build with the wheel from the same release and the verified Dockerfile.
@@ -1806,3 +1809,95 @@ numbering in force when it was written.
   `deadwax 0.6.0` output matched and `sources --format json` exited 0.
 - The release run itself, the package visibility step and the Compose
   verification with the pulled image are recorded below.
+
+### 2026-12-14. Stage 10 release verification
+
+- Release commits: `94ff656` (workflow and docs), `ab17bd8` (cz bump
+  0.6.0 → 0.7.0, CHANGELOG) and `c94b517` (a fix the release itself
+  surfaced). The first tag run `49211738344` failed at `ci / lowest` and
+  published nothing: pydantic 2.12.0, the direct floor, eagerly evaluates
+  validator return annotations at class creation, so the unquoted
+  self-references `-> ExpectedFact` and `-> Case` inside their own class
+  bodies in `scripts/matrix_corpus.py` raised `NameError` at import —
+  invisible in the locked environment because Python 3.14 defers
+  annotations. Both became `-> Self`; an AST scan of every
+  `model_validator`/`field_validator` annotation in `src/`, `scripts/`
+  and `tests/` against the binding order found no further instance, and
+  the lowest job replicated locally (`uv pip install --resolution
+  lowest-direct --group dev -e ".[cli,stealth,browser]"`, then pytest)
+  passed all 2,016 tests at pydantic 2.12.0 before re-tagging. The tag
+  moved from the bump commit to `c94b517`; nothing had been published
+  from the first attempt, so the move was safe.
+- Local pre-tag artifact check: the workflow's exact build commands with
+  `VERSION=0.7.0` and `REVISION=c94b517` built linux/arm64 (native) and
+  linux/amd64 (emulated); both images printed `deadwax 0.7.0` and
+  `sources --format json` exited 0.
+- The release run `49212724237` passed every job: CI (quality, tests on
+  Ubuntu and macOS, lowest, build with the wheel smoke, strict docs and
+  audit), `build`, `docs` (Pages deployed) and `image` (2m5s). The image
+  job built both platforms, asserted the CLI version in both, published
+  and recorded the digest.
+- Published `ghcr.io/rwrotson/deadwax:v0.7.0`: index
+  `sha256:efd7164e312962557f78a1c79537c355b448b91363bcc6268427169a2af586c3`,
+  `linux/amd64`
+  `sha256:9a9b90d2292dfa29632e236d39bb594dd1c610ac7f69d590bc6b25895fdebfd7`,
+  `linux/arm64`
+  `sha256:ac876d1f0355132afeed8777066d67f6d11fa30d8f15fcd8ca837855e8c2952d`;
+  OCI labels version `0.7.0`, revision
+  `c94b517590b4b933cab9873ef93a0de0fa982ffc`, source
+  `https://github.com/rwrotson/deadwax`.
+- The `GITHUB_TOKEN` push from this public repository created the package
+  public and linked, so the plan's owner visibility step needed no
+  action; verified without signing in: a full `docker pull` under an
+  empty `DOCKER_CONFIG` and the package page rendered signed-out with
+  both platform digests. `docs/notes.md` now states the inherited default
+  instead of the private-first instruction.
+- Compose acceptance with the pulled image on both platforms (arm64
+  native, amd64 under Docker Desktop QEMU), on a disposable internal
+  network with the stage 9.2 GeoIP pin: anonymous `docker compose pull`
+  fetched `ghcr.io/rwrotson/deadwax:v0.7.0` and the pinned TRAWL image,
+  `up -d --wait trawl smoke-origin` reached healthy, and the run
+  container printed `deadwax 0.7.0`. The controlled GET returned the
+  album identity `Smoke Artist - Smoke Album`, the tag `Controlled
+  Genre` and the shop text `controlled-shop-text` (`Boomkat`) with the
+  controlled page's provenance, through the native endpoint at tier 3
+  (`fetch_method=browser`), one attempt: 4.4 s on arm64 and 10.9 s on
+  amd64, with `route: trawl`, tier, session and redirect chain recorded
+  in the run journal. The origin 404 classified `not_found` on amd64 and
+  a service retrieval failure on arm64 (no fact either way); the origin
+  403 classified `blocked` (`TRAWL origin refusal (tried trawl)`) on
+  both. The journal was read back through the same image (`deadwax
+  runs`, `deadwax runs <id>`).
+- Three harness defects were repaired during the smoke and are recorded
+  for honesty: the bare `smoke-origin` host is outside Boomkat's URL
+  patterns, so the first attempt inferred no kind and made no request;
+  `up -d --wait trawl` alone does not start the synthetic origin, so the
+  browser tier answered `NS_ERROR_UNKNOWN_HOST` for a name with no
+  container behind it; and the default 15-second HTTP budget leaves the
+  service 13 seconds, too little for the browser tiers under QEMU — the
+  stage 9.5 budget (`DEADWAX_HTTP__TIMEOUT=130` and `--timeout 150`)
+  applies to browser-tier smoke. The stage 4 command shape
+  (`up -d --wait trawl smoke-origin` plus the `smoke.boomkat.com`
+  network alias) is the correct one.
+- No third-party source was contacted during release verification. The
+  per-adapter rows are the stage 9.7 acceptance table in the
+  [compatibility report](../flaresolverr-compatibility.md#stage-97-acceptance-2026-12-14):
+  31 of 33 adapters hold a live fact; Rate Your Music and Last.fm stay
+  the operator's open blockers and 1001Tracklists carries its recorded
+  recipe. The offline corpus check from stage 9.7 stands (33 adapters,
+  109 scenarios, 35 unavailable operations); no corpus row changed in
+  this stage.
+- The benchmark was not rerun: the stage 6 numbers for the pinned TRAWL
+  image stand, and the external matrix and benchmark stay outside CI
+  per the plan.
+- Checks: `uv run poe check` passed on the touched tree twice (2,016
+  tests at 97.45% coverage, before and after the pydantic-floor fix); the
+  strict ProperDocs build, `pre-commit run actionlint --all-files`,
+  `docker compose config` for the base file and the dev override, and
+  `git diff --check` passed. Skipped: the live matrix on linux/amd64
+  (stage 9 ran arm64; the amd64 image was verified at the same digests
+  by the workflow's native runner check, the local emulated build and
+  this stage's emulated compose smoke), and external matrix and
+  benchmark reruns (recorded above). The smoke harness, lookups,
+  timelines and journal reads are under
+  `/private/var/folders/my/mym_x4cx6xv37hh2_x3lr3d80000gn/T/opencode/deadwax-stage10-release/`.
