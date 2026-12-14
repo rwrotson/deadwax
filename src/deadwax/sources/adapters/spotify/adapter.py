@@ -111,8 +111,7 @@ class SpotifyAdapter(HttpAdapter):
         return {"authorization": f"Bearer {self._token}"}
 
     async def _get[M: models.ApiModel](self, model: type[M], url: str, **params: str) -> M:
-        headers = await self._authorization()
-        response = await self.client.get(url, params=params or None, headers=headers)
+        response = await self.client.get(url, params=params or None, authorize=self._authorization)
         return model.model_validate_json(response.content)
 
     @property

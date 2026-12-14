@@ -5,10 +5,10 @@ import logging
 import random
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
@@ -56,6 +56,8 @@ from deadwax.sources.config import (
 )
 
 logger = logging.getLogger(__name__)
+
+type Authorization = Callable[[], Awaitable[Mapping[str, str]]]
 
 _request_guard: ContextVar[Callable[[str], None] | None] = ContextVar(
     "deadwax_request_guard", default=None
@@ -371,6 +373,7 @@ class HttpClient:
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
         required_marker: bytes | None = None,
+        authorize: Authorization | None = None,
     ) -> Response:
         """Send a GET request; see `request`."""
         return await self.request(
@@ -379,6 +382,7 @@ class HttpClient:
             params=params,
             headers=headers,
             required_marker=required_marker,
+            authorize=authorize,
         )
 
     async def request(  # noqa: PLR0913 -- the parts of one HTTP call
@@ -391,6 +395,7 @@ class HttpClient:
         body: bytes | None = None,
         body_encoding: Literal["utf-8", "base64"] = "utf-8",
         required_marker: bytes | None = None,
+        authorize: Authorization | None = None,
     ) -> Response:
         """Return a 2xx response from the cache or the source.
 
@@ -399,6 +404,8 @@ class HttpClient:
         a non-GET body. Raises `NotFoundError` on 404, `RateLimitedError` when the source
         keeps refusing, `BlockedError` when every transport meets a challenge, and
         `SourceError` otherwise.
+
+        `authorize` supplies request headers when the cache cannot serve the request.
         """
         request = Request(
             method=method,
@@ -414,7 +421,7 @@ class HttpClient:
         exchange = Exchange(cache="off" if self._resources.cache is None else "miss")
         started = time.monotonic()
         try:
-            response = await self._request(request, exchange)
+            response = await self._request(request, exchange, authorize)
         except SourceError as error:
             self._trace(request, exchange, started, None, error)
             raise
@@ -511,7 +518,9 @@ class HttpClient:
             exchange.cache = "miss"
         return None
 
-    async def _request(self, request: Request, exchange: Exchange) -> Response:
+    async def _request(
+        self, request: Request, exchange: Exchange, authorize: Authorization | None
+    ) -> Response:
         """Return the response from the cache or the source, without checking its status."""
         cache = self._resources.cache
         if (
@@ -520,6 +529,10 @@ class HttpClient:
         ):
             return hit
         key = cache_key(self.spec.source, request, self.spec.secret_params)
+        if authorize is not None:
+            self._check_request_guard()
+            authorization = await authorize()
+            request = replace(request, headers=(*request.headers, *authorization.items()))
 
         try:
             with challenge_budget(challenge_seconds(self._settings)):

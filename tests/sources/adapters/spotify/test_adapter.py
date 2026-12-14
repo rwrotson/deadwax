@@ -350,23 +350,37 @@ async def test_missing_token_endpoint_is_not_found() -> None:
 
 
 @pytest.mark.asyncio
-async def test_token_is_never_cached(tmp_path: Path) -> None:
+async def test_only_cache_misses_fetch_a_token_and_tokens_stay_off_disk(tmp_path: Path) -> None:
     settings = config(cache={"path": str(tmp_path / "cache.sqlite")})
     cache = open_cache(CacheSettings(path=tmp_path / "cache.sqlite"))
     assert cache is not None
     server = Server()
     found = context("Radiohead - Paranoid Android", EntityKind.TRACK)
 
-    for _ in range(2):
+    async def look_up(found: LookupContext) -> None:
         resources = HttpResources(cache=cache, transport=httpx.MockTransport(server))
         adapter = SpotifyAdapter(settings, resources)
-        await adapter.lookup(found.query, found)
-        await adapter.aclose()
-    cache.close()
+        try:
+            await adapter.lookup(found.query, found)
+        finally:
+            await adapter.aclose()
 
-    hosts = [r.url.host for r in server.requests]
-    assert hosts.count("accounts.spotify.com") == 2
-    assert hosts.count("api.spotify.com") == 3
+    try:
+        await look_up(found)
+        assert [request.url.host for request in server.requests].count("accounts.spotify.com") == 1
+        server.requests.clear()
+        server.token_status = 401
+        await look_up(found)
+        assert not server.requests
+
+        server.token_status = 200
+        await look_up(context("https://open.spotify.com/track/t2", EntityKind.TRACK))
+        assert [request.url.host for request in server.requests] == [
+            "accounts.spotify.com",
+            "api.spotify.com",
+        ]
+    finally:
+        cache.close()
 
 
 def test_missing_credentials_skip_the_source() -> None:
