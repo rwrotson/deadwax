@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.7.0 (2026-12-14)
+
+### Feat
+
+- **sources**: search publication reviews by name
+- **sources**: wait out the 1001Tracklists track-page challenge
+- **sources**: add explicit TRAWL route policies for HTML sources
+- **deploy**: configure TRAWL browser pools and service limits
+- **sources**: extend the native TRAWL transport contract
+- **sources**: add the native TRAWL HTML transport
+- **deploy**: run TRAWL through the compatible API
+- **sources**: add request-boundary guards for the lookup matrix
+- **deploy**: add Docker image and Compose for FlareSolverr
+- add optional FlareSolverr HTML transport
+
+### Fix
+
+- **sources**: use song.link's canonical page URLs
+- **sources**: read Beatport's live release payload
+- **sources**: let TRAWL tier 1 serve Juno product pages
+
+### Perf
+
+- **sources**: benchmark TRAWL fetch latency
+
 ## v0.6.0 (2026-12-11)
 
 ### Feat
