@@ -1060,3 +1060,49 @@ with no TRAWL endpoint configured at all, and today's Discogs rerun. No
 decision or a genuine `not_found` recorded next to it, and no coverage
 threshold, import contract or suppression was relaxed: this stage changed
 documentation and evidence only.
+
+### Press reviews split into Pitchfork and The Quietus sources, 2026-12-14
+
+The operator's follow-up decision after stage 9.8: the Press Reviews facade
+became two independent sources, `pitchfork` and `quietus`, each registered,
+configured and verified on its own, and The Wire was dropped entirely - every
+page of the site answers an hCaptcha shell to this profile, an open blocker
+that no longer warrants a parser. The `pressreviews` source name is removed
+(a breaking change to `--sources`, `DEADWAX_DEFAULT_SOURCES` and the corpus
+IDs); both new sources take its place in the default set, which now numbers
+21 sources.
+
+What each source does:
+
+- `pitchfork` (group `press`, links pass, tier-1 GETs): reads a Pitchfork
+  review link from earlier passes, else searches the server-rendered
+  `/search/?q=` page and reads the picked review. Its own
+  `PitchforkSettings` (rate 0.5) and `TrawlPolicy(max_tier=3)`.
+- `quietus` (group `press`, links pass): reads a Quietus review link from
+  earlier passes, else POSTs the publication's own Algolia backend through
+  the plain-HTTP API client and reads the picked review on tier 1. Its own
+  `QuietusSettings` and `TrawlPolicy(max_tier=3)`.
+
+The corpus rows became `pitchfork-album-search` (search GET plus review GET,
+the Amnesiac witness) and `quietus-album-search` (Algolia POST plus review
+GET, the Burial *Tunes* witness); the Wire row was deleted, and the matrix
+now runs each row with its own source alone, so the Quietus row's identity
+is the Quietus page's own spelling ("Tunes, 2011 to 2019") rather than the
+merged-dossier restatement of stage 9.8. Six explicit skip rows document the
+per-source operations the corpus does not carry a witness for (track
+searches and URL forms; the Pitchfork track-review rows were observed live
+but no track review page was recorded).
+
+Live verification on 2026-12-14 (matrix, `--mode trawl`; the TRAWL
+container had been removed and was recreated with the stage 9.2 settings;
+raw report `9.9-pitchfork-quietus.json` under
+`/private/var/.../T/opencode/deadwax-stage9-live/`):
+
+| Row | Result | Serving |
+| --- | --- | --- |
+| `pitchfork-album-search` | pass | search GET and review GET on TRAWL tier 1 (7.2 s, 5.9 s) |
+| `quietus-album-search` | pass | Algolia POST on HTTPX (819 ms), review GET on TRAWL tier 1 (1.8 s) |
+
+The offline corpus check now validates 34 adapters, 108 scenarios and 38
+unavailable operations. `uv run poe check` passes 2021 tests at 97.43%
+coverage, the strict docs build passes, and `git diff --check` is clean.

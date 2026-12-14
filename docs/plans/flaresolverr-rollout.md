@@ -1901,3 +1901,30 @@ numbering in force when it was written.
   benchmark reruns (recorded above). The smoke harness, lookups,
   timelines and journal reads are under
   `/private/var/folders/my/mym_x4cx6xv37hh2_x3lr3d80000gn/T/opencode/deadwax-stage10-release/`.
+
+### 2026-12-14. Stage 9.9. Press reviews split into two sources
+
+- The operator decided after stage 9.8 that the facade should become two
+  independent sources: `pitchfork` and `quietus`, each with its own settings
+  section, TRAWL policy, adapter package and corpus rows; `pressreviews` is
+  removed (breaking: `--sources`, `DEADWAX_DEFAULT_SOURCES` - now 21 sources -
+  and the corpus IDs) and The Wire is dropped entirely, its hCaptcha blocker
+  no longer warranting a parser.
+- Each source reads the review links earlier passes found on its own domain
+  and otherwise searches by name: Pitchfork through its server-rendered
+  search page on tier 1, The Quietus through the publication's own Algolia
+  backend on the plain-HTTP API client. The corpus rows run per source now,
+  so the Quietus row's identity is the Quietus page's spelling; the stage
+  9.8 merged-dossier restatement ("Tunes, 2011 to 2019", read last) stayed
+  correct for the split by coincidence of the same page.
+- Live matrix (`--mode trawl`, both sources): `pitchfork-album-search` and
+  `quietus-album-search` pass (tier 1 for the Pitchfork search and both
+  review pages, HTTPX for the Algolia POST). The offline check validates 34
+  adapters, 108 scenarios and 38 unavailable operations; the Wire row is
+  deleted with the source. The TRAWL container had been removed between runs
+  and was recreated with the stage 9.2 settings before the verification.
+- `uv run poe check` passes 2021 tests at 97.43% coverage, the strict docs
+  build passes, and `git diff --check` is clean. Evidence and the raw
+  report: `docs/flaresolverr-compatibility.md` "Press reviews split into
+  Pitchfork and The Quietus sources, 2026-12-14" and
+  `/private/var/.../T/opencode/deadwax-stage9-live/9.9-pitchfork-quietus.json`.
