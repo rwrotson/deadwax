@@ -20,7 +20,7 @@ from deadwax.sources import LookupConfig, parse_query
 from deadwax.sources._http import HttpResources
 from deadwax.sources.adapters.odesli import OdesliAdapter
 from deadwax.sources.adapters.odesli.models import PageData
-from deadwax.sources.adapters.odesli.parse import page_data, partial, service_name
+from deadwax.sources.adapters.odesli.parse import page_data, page_url, partial, service_name
 
 SPOTIFY = "https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq"
 AMAZON = "https://music.amazon.com/albums/B01"
@@ -90,7 +90,9 @@ async def test_links_on_every_platform_from_a_curated_link() -> None:
 
     found = await adapter(requests).lookup(query, LookupContext(query=query, links=[spotify]))
 
-    assert str(requests[0].url) == f"https://song.link/{quote(SPOTIFY, safe='')}"
+    # song.link's canonical Spotify track page; the embedded-URL form redirects
+    # to /not-found (observed live on 2026-12-14).
+    assert str(requests[0].url) == "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq"
     assert "Mozilla" in requests[0].headers["user-agent"]
     assert isinstance(found.candidate, RecordCandidate)
     assert (found.candidate.title, found.candidate.isrcs) == ("Paranoid Android", ["GBAYE9701376"])
@@ -115,7 +117,7 @@ async def test_query_url_is_the_seed_and_albums_have_album_links() -> None:
         LookupContext(query=query),
     )
 
-    assert str(requests[0].url).endswith("open.spotify.com%2Falbum%2F6dVIqQ8qmQ5GBnJ9shOYGE")
+    assert str(requests[0].url) == "https://album.link/s/6dVIqQ8qmQ5GBnJ9shOYGE"
     assert isinstance(found.candidate, RecordCandidate)
     assert (found.candidate.kind, found.candidate.upcs) == (EntityKind.ALBUM, ["634904078164"])
     assert {link.target for link in found.links} == {LinkTarget.ALBUM}
@@ -190,6 +192,21 @@ def test_ready_without_a_key() -> None:
     query = parse_query(SPOTIFY)
     assert adapter([]).resolves(query)
     assert not adapter([]).resolves(parse_query("Radiohead - Creep", EntityKind.TRACK))
+
+
+def test_page_url_uses_the_canonical_spotify_page() -> None:
+    # Live evidence from 2026-12-14: the embedded-URL path redirects tracks to
+    # /not-found, song.link/s/<id> serves tracks and album.link/s/<id> serves
+    # albums, and other services keep the quoted-URL form.
+    track = "https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq"
+    intl = "https://open.spotify.com/intl-de/track/6LgJvl0Xdtc73RJ1mmpotq"
+    album = "https://open.spotify.com/album/6dVIqQ8qmQ5GBnJ9shOYGE"
+    apple = "https://geo.music.apple.com/de/album/_/5027229?i=5027215&mt=1&app=music"
+
+    assert page_url(track) == "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq"
+    assert page_url(intl) == "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq"
+    assert page_url(album) == "https://album.link/s/6dVIqQ8qmQ5GBnJ9shOYGE"
+    assert page_url(apple) == f"https://song.link/{quote(apple, safe='')}"
 
 
 @pytest.mark.parametrize(

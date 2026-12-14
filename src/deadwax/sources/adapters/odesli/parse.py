@@ -1,4 +1,5 @@
 import re
+from urllib.parse import quote
 
 from pydantic import ValidationError
 
@@ -20,6 +21,15 @@ from deadwax.sources.services import service_for_url
 
 SOURCE = "odesli"
 SITE = "https://song.link/"
+
+# song.link's own canonical page URL. Since 2026-12 the path form that embeds a
+# whole streaming URL redirects track lookups to /not-found, while the
+# per-entity domain serves the record's page directly (observed live on
+# 2026-12-14): song.link for tracks, album.link for albums.
+_SPOTIFY_SEED = re.compile(
+    r"^https?://open\.spotify\.com/(?:intl-[a-z]{2}/)?(track|album)/([A-Za-z0-9]+)"
+)
+_SPOTIFY_PAGES = {"track": "https://song.link/s/", "album": "https://album.link/s/"}
 
 # Services whose URLs Odesli accepts as a starting point, best matches first: a Spotify seed
 # finds the most platforms.
@@ -123,3 +133,19 @@ def seed(query: Query, context: LookupContext) -> str | None:
         if urls:
             return urls[0]
     return None
+
+
+def page_url(seed: str) -> str:
+    """Return the song.link page URL that serves the seed's record.
+
+    A Spotify seed uses the canonical per-entity page, ``song.link/s/<id>``
+    for tracks and ``album.link/s/<id>`` for albums; the path form that
+    embeds the whole URL redirects tracks to song.link's not-found page and
+    albums answer it with one redirect. Other services keep the quoted-URL
+    form, which song.link answers with one redirect (Apple's track ``?i=``
+    survives the encoding).
+    """
+    spotify = _SPOTIFY_SEED.match(seed)
+    if spotify is not None:
+        return f"{_SPOTIFY_PAGES[spotify.group(1)]}{spotify.group(2)}"
+    return f"{SITE}{quote(seed, safe='')}"

@@ -1,5 +1,3 @@
-from urllib.parse import quote
-
 from deadwax.core import (
     Capability,
     IdKind,
@@ -42,7 +40,8 @@ class OdesliAdapter(HttpAdapter):
         seed = parse.seed(query, context)
         if seed is None:
             raise NotFoundError("no streaming URL to start from")
-        # Encoded, the seed keeps its own query (Apple's track `?i=`) and song.link answers
-        # with one redirect to the record's page instead of normalizing the path first.
-        response = await self.client.get(f"{parse.SITE}{quote(seed, safe='')}")
+        # The canonical page keeps Apple's track `?i=` encoded for services
+        # song.link resolves by URL, and serves Spotify records directly
+        # instead of the not-found redirect the embedded path returns.
+        response = await self.client.get(parse.page_url(seed))
         return parse.partial(parse.page_data(response.content, response.url))

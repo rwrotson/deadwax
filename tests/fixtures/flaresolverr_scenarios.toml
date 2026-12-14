@@ -196,7 +196,7 @@ identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And
 include = ["spotify"]
 fact = { path = "links.*.url", value = "https://www.deezer.com/album/13058972", url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" }
 request = [
-  { method = "GET", url_prefix = "https://song.link/", role = "html", used_by_fact = true, final_url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" },
+  { method = "GET", url_prefix = "https://album.link/", role = "html", used_by_fact = true, final_url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" },
 ]
 
 # The input is a streaming URL, which redirects to the fact-producing page.
@@ -209,7 +209,7 @@ query = "https://open.spotify.com/album/57o6rhS5v8qPeRPzrNRWF9"
 identity = { artist = "Huerco S.", title = "For Those Of You Who Have Never (And Also Those Who Have)" }
 fact = { path = "links.*.url", value = "https://www.deezer.com/album/13058972", url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" }
 request = [
-  { method = "GET", url_prefix = "https://song.link/", role = "html", used_by_fact = true, final_url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" },
+  { method = "GET", url_prefix = "https://album.link/", role = "html", used_by_fact = true, final_url_prefix = "https://album.link/s/57o6rhS5v8qPeRPzrNRWF9" },
 ]
 
 [[case]]
