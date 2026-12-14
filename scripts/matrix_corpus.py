@@ -3,7 +3,7 @@ import tomllib
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from pydantic import (
@@ -90,7 +90,7 @@ class ExpectedFact(_CorpusModel):
         return _url_prefix(value)
 
     @model_validator(mode="after")
-    def _validate_fact(self) -> ExpectedFact:
+    def _validate_fact(self) -> Self:
         if not _PATH.fullmatch(self.path) or self.path.endswith(".*"):
             raise ValueError("fact path must address a field, with * for list items")
         if self.match == "contains" and not isinstance(self.value, str):
@@ -129,7 +129,7 @@ class Case(_CorpusModel):
     live_skip: Text | None = None
 
     @model_validator(mode="after")
-    def _validate_case(self) -> Case:
+    def _validate_case(self) -> Self:
         if self.kind in _NAME_KINDS:
             if not self.identity.name or self.identity.artist or self.identity.title:
                 raise ValueError("artist and label cases require an expected name")
