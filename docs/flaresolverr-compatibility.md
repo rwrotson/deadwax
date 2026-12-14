@@ -916,3 +916,147 @@ and its request check attributed, so both seed branches of the Odesli route -
 the canonical Spotify page and the quoted-URL redirect - now carry live
 evidence. The offline corpus check lists 109 scenarios; no test pins the
 scenario count.
+
+## Stage 9.7 acceptance, 2026-12-14
+
+Deadwax 0.6.0 at revision `2376035`, Python 3.14.8 on macOS arm64. TRAWL
+2.0.0 ran as the local container `deadwax-stage9-trawl` from the verified
+arm64 image
+(`sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7e`,
+the manifest pinned since stage 4) with the stage 9.2 settings against
+`http://127.0.0.1:8191/scrape`. Three acceptance runs were made in this
+window and are recorded as `9.7-tracklists.json`, `9.7-musicbrainz.json` and
+`9.7-discogs-track.json` next to the earlier raw reports.
+
+- **1001Tracklists, the operator-authorized matured-session retry** (the
+  third window of the day after 00:47 and 00:53 UTC): the search POST
+  cleared at tier 3 with HTTP 200 in 28.6 seconds, one clearance cookie and
+  the `deadwax-tracklists-search` session created; the track page's 206
+  shell again did not resolve within the service's 128-second scrape
+  deadline ("Scrape deadline exceeded" at 137 seconds), and the deadline
+  cleanup destroyed the session before the direct row could reuse it
+  ("Session not found; create a new session", browser 0's session-context
+  cleanup timed out). Both rows timed out and, per the no-hammering rule,
+  no further attempt was made. The operator recorded the route as an open
+  blocker: the recipe is proven (the 00:33-00:40 UTC capture parsed end to
+  end - the candidate, fifteen set links, the `Eric Hamilton` relation),
+  and a later window can rerun the two rows with no code or corpus change.
+- **MusicBrainz, the operator's quieter-window option** (03:38 UTC): the
+  WS/2 search and the recording entity exchanges answered HTTP 200 and the
+  expected `alternative rock` fact was confirmed on the live recording
+  page; the third exchange answered HTTP 503, so the source stopped and
+  its seven other rows stayed blocked by the egress rolling budget. The
+  run configured no TRAWL endpoint at all, so the API-only invariant is
+  proven in its strongest form: zero TRAWL calls, no endpoint to call.
+- **Discogs, the seventh row** (03:41 UTC): after the `masters/97203/versions`
+  declaration completed the exchange attribution, the track-search row
+  passed with all exchanges on HTTP 200 through the operator token and the
+  `Alternative Rock` fact confirmed on the live master. Discogs is now
+  seven of seven rows live (six recorded 2026-12-13, the track row
+  re-verified today).
+
+### Acceptance table
+
+One row per adapter with its transport, method, tier, the final URL that
+produced the live fact, and the remaining obstacle. Search and direct-open
+stay separate where the adapter supports both; the two result cells name
+each route's state. A dash in the tier column marks an ordinary HTTPX
+exchange with no browser tier.
+
+The 19 HTML adapters of stage 9:
+
+| Adapter | Search | Direct | Transport (method) | Tier | Fact page | Obstacle / decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| Odesli | pass | pass | HTTPX GET (server-rendered) | - | `song.link/s/6LgJvl0Xdtc73RJ1mmpotq`, `album.link/s/57o6rhS5v8qPeRPzrNRWF9`, `song.link/d/138539973` | None remaining; the earlier SSR `error 429` answered TRAWL's tier-1 wreq fingerprint only |
+| Deezer | pass | pass | HTTPX GET (API) | - | `deezer.com/track/138539973`, `deezer.com/album/13058972` | None; the HTML fallback stays a fixture case by design (forced fallback) |
+| Bandcamp | pass (9 cases) | pass | HTTPX POST (autocomplete), TRAWL GET (pages) | 1 | `radiohead.bandcamp.com/track/paranoid-android` and the other corpus pages | Cleared: automation detection |
+| Beatport | pass (track) | pass (track, album) | TRAWL GET | 3 then 2 | `beatport.com/track/missing/27201133`, `beatport.com/release/nothing-left-to-lose/4075859` | Cloudflare and DataDome cleared; the album-search hop stays non-critical by operator decision (warm-session 304, cold budget) |
+| Juno | closed by operator | pass | TRAWL GET | 1 | `juno.co.uk/products/burial-untrue-vinyl/285827-01/` | Product route cleared (server-rendered); the search results app never renders - closed blocker by operator decision |
+| Forced Exposure | pass | pass | TRAWL GET | 3 then 2 | `forcedexposure.com/Catalog/andy-stott-late-loop-lp/LOVE.154LP.html` | The expected AWS WAF never appeared |
+| Bleep | pass | pass | TRAWL GET | 2 | `bleep.com/release/13113-burial-untrue` (search), `bleep.com/release/288787-burial-untrue` (direct) | Cleared: JavaScript storefront |
+| Phonica | open blocker | pass | TRAWL GET | 3 | `phonicarecords.com/product/burial-truant-rough-sleeper-hyperdub/111124` | Product route cleared; the search POST stays refused by Sucuri - open blocker by operator decision |
+| Boomkat | closed by operator | pass | TRAWL GET | 3 | `boomkat.com/artists/burial/releases/rpwizvhj/untrue-c8630b` | Product route cleared; search navigation never completes - closed blocker by operator decision |
+| Norman Records | n/a (no search operation) | pass | TRAWL GET | 3 | `normanrecords.com/records/94267-burial-untrue` | Cleared |
+| Genius | pass | n/a (no URL operation) | HTTPX GET (API), TRAWL GET (song HTML) | 1 | `genius.com/Radiohead-paranoid-android-lyrics` | Cleared; the API token never reaches TRAWL |
+| AllMusic | pass (album), `not_found` (track) | pass | TRAWL GET | 3 then 2 | `allmusic.com/album/ok-computer-mw0000024289` | Cloudflare cleared; the track search genuinely names no record |
+| Album of the Year | pass | pass | TRAWL GET | 3 then 2 | `albumoftheyear.org/album/362-radiohead-ok-computer.php` | Cloudflare cleared |
+| Press Reviews | pass (Pitchfork, The Quietus) | n/a | TRAWL GET (search and review pages), HTTPX POST (Quietus Algolia) | 1 | `pitchfork.com/reviews/albums/6659-amnesiac/`, `thequietus.com/quietus-reviews/album-of-the-week/burial-tunes-2011-to-2019-review/` | The Wire answers an hCaptcha shell at every tier - open blocker by operator decision |
+| Resident Advisor | pass | n/a (no URL operation) | TRAWL POST (GraphQL) | 3 | `ra.co/reviews/4920` | Cloudflare plus POST cleared |
+| WFMU | pass | n/a (no URL operation) | TRAWL POST (form), TRAWL GET (playlists) | 3 | `wfmu.org/playlists/shows/` | Cleared |
+| Rate Your Music | open blocker | open blocker | - (refused at every tier) | 3 | (never fetched; corpus expects `rateyourmusic.com/release/album/radiohead/ok-computer/`) | Sonemic 403 refusal at every tier, ladder exhausted after tier 3 - open blocker by operator decision of 2026-12-14 |
+| WhoSampled | pass | pass | TRAWL GET | 3 then 2 | `whosampled.com` sample-detail pages (offset 8 relation) | Cloudflare cleared, under `--force-live` |
+| 1001Tracklists | open blocker | open blocker | TRAWL POST (search), TRAWL GET (track, sets) | 3 | `1001tracklists.com/track/j4rvgx/daft-punk-one-more-time/index.html` and its set pages, parsed from the live capture | The search POST clears with a clearance cookie; the track page's 206 shell never resolves within the pinned service's 128-second scrape deadline in the three windows tried on 2026-12-14, and the deadline cleanup destroys the session before the direct row reuses it - open blocker by operator decision of 2026-12-14, recipe recorded |
+
+The other 14 adapters (API rows and the two stage 8 shops):
+
+| Adapter | Live fact | Transport (method) | Fact page | Obstacle |
+| --- | --- | --- | --- | --- |
+| Hard Wax | pass (search, direct) | HTTPX GET (feed), TRAWL GET (pages) | `hardwax.com/55357/burial/untrue/` | None (stage 8) |
+| Soundohm | pass (search, direct) | TRAWL GET | `soundohm.com/product/untrue` | None (stage 8) |
+| Spotify | pass (4 rows) | HTTPX GET (Web API) | `open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq`, `open.spotify.com/album/57o6rhS5v8qPeRPzrNRWF9` | None |
+| MusicBrainz | `alternative rock` confirmed 2026-12-14 (row stopped at the third exchange) | HTTPX GET (WS/2) | `musicbrainz.org/recording/9f9cf187-d6f9-437f-9d98-d59cdbd52757` | The egress rolling budget answers HTTP 503 to every sustained flow (third day); the seven other rows stay blocked - environment blocker |
+| iTunes | pass (4 rows) | HTTPX GET | `music.apple.com` corpus pages | None |
+| Discogs | pass (7 of 7 rows; track re-verified 2026-12-14) | HTTPX GET (operator token) | `discogs.com/master/97203`, `discogs.com/release/8541536`, `discogs.com/artist/45`, `discogs.com/label/23528` | None |
+| Last.fm | open blocker | HTTPX GET | (never fetched; corpus expects `last.fm/music/Radiohead/_/Paranoid+Android`) | Provider paywall: HTTP 403 error 33 `Pro Required`; the operator holds no Pro subscription - open blocker by operator decision |
+| Wikipedia | pass (8 rows) | HTTPX GET | `wikidata.org/wiki/Q2314974`, `en.wikipedia.org/wiki/For_Those_of_You_Who_Have_Never` | None |
+| ListenBrainz | pass (4 rows) | HTTPX GET | `listenbrainz.org/track/9f9cf187-d6f9-437f-9d98-d59cdbd52757/` | None |
+| SecondHandSongs | pass | HTTPX GET | `secondhandsongs.com/work/6412` | None |
+| KEXP | pass (2 rows) | HTTPX GET | `kexp.org/playlist/` | None |
+| YouTube | pass (2 rows) | HTTPX GET | `youtube.com/watch?v=Lt8AfIeJOxw` | None |
+| SoundCloud | pass (2 track rows) | HTTPX GET (`api-v2`) | `soundcloud.com/radiohead/paranoid-android` | Album rows stay fixture-only: the only available album witness is a mocked set response |
+| NTS | pass | HTTPX GET | `nts.live` episode pages | None; producer attribution fixed |
+
+### The three-way challenge split
+
+**Challenges TRAWL resolves.** Bandcamp's automation detection (pages at
+tier 1, autocomplete on HTTPX); Beatport's Cloudflare and DataDome (release
+and track pages at tiers 2-3); Juno's product route (server-rendered,
+tier 1); Forced Exposure's catalogue pages (the expected AWS WAF never
+appeared, tiers 3 then 2); Bleep's JavaScript storefront (tier 2); the
+Phonica product page behind the Sucuri edge (tier 3); the Boomkat product
+page behind Cloudflare (tier 3); the Norman Records challenge (tier 3);
+Genius's withheld song HTML (tier 1, token-free); AllMusic's Cloudflare
+(tiers 3 then 2); Album of the Year's Cloudflare (tiers 3 then 2); the
+Pitchfork and Quietus review pages (tier 1, with the Quietus search on its
+own Algolia backend through HTTPX); Resident Advisor's Cloudflare and
+GraphQL POST (tier 3); WFMU's form POST and playlist pages (tier 3);
+WhoSampled's Cloudflare (tiers 3 then 2); the 1001Tracklists search POST
+(tier 3 with a clearance cookie); and the Hard Wax and Soundohm product
+pages (tier 1, stage 8).
+
+**Challenges TRAWL does not resolve** (each carries its operator decision
+next to the result): Rate Your Music's Sonemic 403 at every tier (open
+blocker); the Phonica form-search POST refused by Sucuri (open blocker);
+The Wire's hCaptcha shell at every tier (open blocker; the row's
+`live_skip` names the decision); the Boomkat search storefront that never
+completes navigation at any budget (closed blocker); the Juno search
+results app that never renders (closed blocker; the service's 30-second
+goto cap is not the binding constraint); the Beatport album-search hop
+(non-critical, patient retry at the right session temperature); and the
+1001Tracklists track pages, whose 206 shell does not resolve within the
+128-second scrape deadline in the three windows tried, with the deadline
+cleanup destroying the session before the direct row reuses it (open
+blocker, recipe recorded and proven).
+
+**Unreachable routes.** The MusicBrainz WS/2 API answers HTTP 503 to every
+sustained flow from this egress (third consecutive day) while single
+spaced requests pass - the track fact was confirmed live on 2026-12-14 and
+the remaining rows stay blocked as an environment blocker. The Last.fm API
+answers HTTP 403 error 33 `Pro Required`, a provider paywall the operator
+does not hold a subscription for (open blocker). The 35 `unavailable`
+operations each name a real unsupported operation, validated by the
+offline corpus check (33 adapters, 109 scenarios, 35 unavailable
+operations, zero cases run).
+
+### Acceptance scorecard
+
+31 of 33 adapters hold a live fact: 30 through passing matrix rows and
+1001Tracklists through pages captured live on a matured session that parse
+end to end to the expected relation. Rate Your Music and Last.fm hold no
+live fact and carry the operator's open-blocker decisions. Every API-only
+run reports zero TRAWL calls - the stage 7 rows, today's MusicBrainz run
+with no TRAWL endpoint configured at all, and today's Discogs rerun. No
+`fact_missing` or `blocked` row remains among the 19 without an operator
+decision or a genuine `not_found` recorded next to it, and no coverage
+threshold, import contract or suppression was relaxed: this stage changed
+documentation and evidence only.

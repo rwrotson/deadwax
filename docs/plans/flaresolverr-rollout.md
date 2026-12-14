@@ -299,8 +299,11 @@ Commit message is `test(sources): verify live HTML routes through TRAWL`.
 
 ## Stage 9. Block bypass across the source registry
 
-Status: 9.1–9.6 complete with recorded blockers; 9.7 awaits operator
-decisions on the blocked routes.
+Status: complete. The operator's decisions of 2026-12-13/14 close the
+blocked routes: Rate Your Music, the Phonica search POST, The Wire, the
+Boomkat and Juno search apps, Last.fm's Pro paywall and the 1001Tracklists
+track pages stay open blockers, and the MusicBrainz egress budget is an
+environment blocker. 31 of 33 adapters hold a live fact.
 
 The stage succeeds when every adapter has at least one live fact, and
 all 19 HTML routes produce their fact through TRAWL. Three decisions
@@ -1680,3 +1683,65 @@ numbering in force when it was written.
   [compatibility
   report](../flaresolverr-compatibility.md#odesli-fallback-seed-verified-through-deezer-2026-12-14)
   records the run.
+
+### 2026-12-14. Stage 9.7 acceptance
+
+- Starting revision `2376035`, Deadwax 0.6.0, Python 3.14.8 on macOS arm64.
+  TRAWL 2.0.0 ran as the local container `deadwax-stage9-trawl` from the
+  verified arm64 image
+  (`sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7e`)
+  with the stage 9.2 settings against `http://127.0.0.1:8191/scrape`.
+- The operator's two remaining decisions were taken before the acceptance:
+  1001Tracklists closes as an open blocker with its proven recipe recorded
+  (the matured-session retry was executed first, below), and the acceptance
+  commit takes the distinct subject `test(sources): accept TRAWL block
+  bypass for the source registry` because `dccdd52` already used the pinned
+  9.7 subject for the 9.5/9.6 record.
+- The authorized 1001Tracklists retry ran at 03:36 UTC, the third window of
+  the day after 00:47 and 00:53, through `lookup-matrix --live --mode trawl
+  --source tracklists --trawl-url http://127.0.0.1:8191/scrape` with the
+  130-second client budget (`9.7-tracklists.json`). The search POST cleared
+  at tier 3 (HTTP 200, 28.6 seconds, one clearance cookie, the
+  `deadwax-tracklists-search` session created), but the track page's 206
+  shell again exceeded the pinned service's 128-second scrape deadline
+  ("Scrape deadline exceeded" at 137 seconds), and the deadline cleanup
+  destroyed the session before the direct row could reuse it ("Session not
+  found; create a new session"; browser 0's session-context cleanup timed
+  out). Both rows timed out; per the no-hammering rule no further attempt
+  was made, and the operator recorded the open blocker.
+- The operator's quieter-window MusicBrainz option ran at 03:38 UTC
+  (`9.7-musicbrainz.json`): the WS/2 search and recording entity exchanges
+  answered HTTP 200 and the `alternative rock` fact was confirmed on the
+  live recording page with identity and parse passing; the third exchange
+  answered HTTP 503 and the source stopped, leaving the seven other rows
+  blocked by the egress rolling budget. The run configured no TRAWL
+  endpoint at all, so the API-only invariant is proven in its strongest
+  form: zero TRAWL calls with no endpoint to call.
+- The Discogs track-search row reran at 03:41 UTC (`9.7-discogs-track.json`)
+  after the `masters/97203/versions` declaration completed the exchange
+  attribution: all exchanges HTTP 200 through the operator token, the
+  `Alternative Rock` fact confirmed on the live master, 7.6 seconds, zero
+  TRAWL calls. Discogs is now seven of seven rows live.
+- The [acceptance
+  table](../flaresolverr-compatibility.md#stage-97-acceptance-2026-12-14)
+  gives one row per adapter with its transport, method, tier, the final
+  URL that produced the live fact and the remaining obstacle, and splits
+  the challenges TRAWL resolves, the challenges it does not resolve and
+  the unreachable routes. Search and direct-open stay separate where the
+  adapter supports both. 31 of 33 adapters hold a live fact (30 through
+  passing matrix rows, 1001Tracklists through its live capture that parses
+  end to end); Rate Your Music and Last.fm carry the operator's
+  open-blocker decisions.
+- `uv run python scripts/probe_access.py lookup-matrix --check` and the
+  same check with `--trawl-url http://trawl:8191/scrape` passed: 33
+  adapters, 109 scenarios, 35 unavailable operations, zero cases run. The
+  35 `unavailable` operations each name a real unsupported operation.
+- `uv run poe check`, `uv run --group docs properdocs build --strict` and
+  `git diff --check` passed. This stage changed documentation and evidence
+  only; no coverage threshold, import contract or suppression moved, and
+  tests stayed offline except the three live matrix invocations above.
+- Skipped: the Linux amd64 live matrix (stage 9 ran arm64; the amd64 image
+  was verified at the same digest in stages 4 and 6), a third-party CAPTCHA
+  solver (no key configured; the controlled ladder stayed the plan's), and
+  the local Patchright and Nodriver rungs (excluded by the operator's
+  ladder-stop decision).
