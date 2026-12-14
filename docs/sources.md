@@ -279,6 +279,63 @@ Deadwax. TRAWL listens on port 8191 on the Compose network. The stack
 selects `DEADWAX_HTTP__BROWSER_BACKEND=trawl` and sends HTML requests to
 `http://trawl:8191/scrape`. [Native API reference](https://github.com/germondai/trawl/blob/dev/apps/docs/api-reference/native-api.md).
 
+### Install the published image
+
+The release workflow publishes `ghcr.io/rwrotson/deadwax:vX.Y.Z` for each
+version tag, built for `linux/amd64` and `linux/arm64` by the verified
+Dockerfile: a CLI-only wheel install with the `cli` dependencies locked in
+`uv.lock`, without curl_cffi, Patchright or Nodriver, run as UID 10001 with
+the cache and journal under writable `/state`. The package is public, so no
+GHCR login is needed. Fetch the Compose file of the release and pull both
+images anonymously:
+
+```sh
+export DEADWAX_IMAGE_TAG=vX.Y.Z  # required; Compose refuses an unset tag
+curl -fsSLO https://raw.githubusercontent.com/rwrotson/deadwax/vX.Y.Z/compose.yaml
+docker compose pull
+```
+
+`docker compose pull` fetches the Deadwax image and the digest-pinned TRAWL
+image. Lookups start the stack on demand: `docker compose run --rm deadwax …`
+waits for TRAWL's health check before the CLI runs, so a cold first lookup
+spends up to the 210-second start period on the browser pool; later lookups
+reuse the warm service. To bring the service up ahead of a batch of lookups,
+run `docker compose up -d --wait trawl` once.
+
+```sh
+docker compose run --rm deadwax --track "Burial - Archangel" --format json
+```
+
+Keys and configuration stay with the operator: set
+`DEADWAX_OPERATOR_CONFIG` to a TOML file readable by UID 10001, and Compose
+mounts it read-only at the ordinary settings path. The lookup cache and the
+run journal live in the project's `state` volume; read the journal through
+the same image with `docker compose run --rm deadwax runs` and
+`docker compose run --rm deadwax runs <id>`.
+
+Shutdown keeps that state: `docker compose stop trawl` stops the service, and
+`docker compose down` removes the stopped containers while keeping the
+volume; only `down -v` discards the cache and journal. To upgrade, set
+`DEADWAX_IMAGE_TAG` to the new version and run `docker compose pull` again:
+the retained volume carries the cache and journal across the upgrade. To
+roll back, point `DEADWAX_IMAGE_TAG` at the previous tag and pull — every
+published tag stays on GHCR, and the same volume serves both directions.
+
+### TRAWL upgrades
+
+The `trawl` service is pinned by digest. Before changing the pin, rerun the
+controlled contract checks: the offline transport tests replay recorded
+TRAWL 2.0.0 replies (`uv run poe check`); then start the candidate image in
+place of the pinned one and run a controlled GET through the stack on an
+internal Compose network — a synthetic origin page must return its fact with
+the source's provenance through the native endpoint, and the origin's 404
+and refusal must classify as `not_found` and a block. Reuse one recorded
+live result from the
+[compatibility report](https://github.com/rwrotson/deadwax/blob/main/docs/flaresolverr-compatibility.md)
+rather than repeating the live matrix. Then change the digest, rerun the
+same controlled checks against the new pin, and record the new image
+digests.
+
 TRAWL discovers its public egress IP during startup. Where automatic
 discovery is unavailable, set `BROWSER_GEOIP_IP` on the TRAWL service to
 its known public egress IP.

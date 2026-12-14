@@ -65,6 +65,10 @@ For server-side HTML browsing, install `deadwax[cli]` and select
 `DEADWAX_HTTP__BROWSER_BACKEND=trawl` for native TRAWL or
 `DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr` for the compatible API.
 See the [server setup](https://rwrotson.github.io/deadwax/sources/#trawl-in-compose).
+Each version tag is also published as a public CLI-only container image,
+`ghcr.io/rwrotson/deadwax:vX.Y.Z`, for `linux/amd64` and `linux/arm64`; the
+Compose stack installs, upgrades, and rolls it back by image tag without a
+GHCR login.
 
 ## Sources
 
@@ -200,7 +204,7 @@ scripts/probe_access.py      # what pages see of each transport, and which prote
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs format, lint, import contracts and strict mypy; tests on Ubuntu and macOS with a 95% branch coverage gate; tests against the lowest allowed direct dependencies with the `cli`, `stealth`, `browser`, and development-group dependencies (Nodriver included); a package build with a wheel smoke test, a strict docs build, and `pip-audit` over the dependencies the package installs (`poe audit`). `.github/workflows/release.yml` builds on version tags and deploys the docs to GitHub Pages. `.github/workflows/audit.yml` runs weekly and on demand: `pip-audit` over all dependency groups (`poe audit-all`) and trivy on the repository, so an advisory in a development dependency does not block a release.
+`.github/workflows/ci.yml` runs format, lint, import contracts and strict mypy; tests on Ubuntu and macOS with a 95% branch coverage gate; tests against the lowest allowed direct dependencies with the `cli`, `stealth`, `browser`, and development-group dependencies (Nodriver included); a package build with a wheel smoke test, a strict docs build, and `pip-audit` over the dependencies the package installs (`poe audit`). `.github/workflows/release.yml` builds on version tags, publishes the `ghcr.io/rwrotson/deadwax:vX.Y.Z` container image for `linux/amd64` and `linux/arm64` after verifying the CLI on both platforms, and deploys the docs to GitHub Pages; a manual `workflow_dispatch` run builds and verifies the image without publishing. `.github/workflows/audit.yml` runs weekly and on demand: `pip-audit` over all dependency groups (`poe audit-all`) and trivy on the repository, so an advisory in a development dependency does not block a release.
 
 ## Author
 

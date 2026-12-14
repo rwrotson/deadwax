@@ -1745,3 +1745,64 @@ numbering in force when it was written.
   solver (no key configured; the controlled ladder stayed the plan's), and
   the local Patchright and Nodriver rungs (excluded by the operator's
   ladder-stop decision).
+
+### 2026-12-14. Stage 10 implementation
+
+- Starting revision `e2a38f7`, project version `0.6.0`, Python 3.14.8 and
+  uv 0.12.24 on macOS arm64, Docker Engine 29.4.3 and Compose 5.1.3. The
+  operator delegated this stage's release git operations (commits, `cz
+  bump`, the tag, pushes, workflow monitoring) and declined the manual
+  build-verification run: the release tag run itself verifies before its
+  publishing step, and nothing publishes if a verification step fails.
+- `.github/workflows/release.yml` gained an `image` job after CI and the
+  wheel build (`needs: build`). It reads the project version, builds the
+  verified Dockerfile from the same release revision for `linux/amd64`
+  (native) and `linux/arm64` (QEMU) with `--provenance=false`, asserts
+  that `deadwax --version` inside each image equals the project version,
+  and runs `deadwax sources --format json` in both. Tag runs log in to
+  GHCR with `GITHUB_TOKEN`, publish `ghcr.io/rwrotson/deadwax:vX.Y.Z` for
+  both platforms through buildx with the Actions cache, and write the
+  published index digest, version and revision to the job summary parsed
+  from `docker buildx imagetools inspect`. Manual `workflow_dispatch` runs
+  build and verify without logging in or publishing. The workflow keeps
+  top-level `contents: read`; `packages: write` exists only in the `image`
+  job.
+- The four new actions are pinned to the commit SHAs of their current
+  releases, all lightweight tags whose listed SHAs are the commits:
+  `docker/setup-qemu-action@99012661` (v4.4.0),
+  `docker/setup-buildx-action@f87e5991` (v4.4.1),
+  `docker/login-action@8aa5831f` (v4.8.0) and
+  `docker/build-push-action@c3c9e263` (v7.4.0).
+- The wheel inside the image is the one the verified stage 1 Dockerfile
+  builds from the release checkout: the job runs after the workflow's own
+  wheel build at the same revision, the Dockerfile builds with its pinned
+  uv 0.12.24 and `uv.lock`, it fails unless the `VERSION` build argument
+  equals the installed deadwax version, and the job then asserts the image
+  CLI reports the version the existing tag check validated. The image
+  carries the `version` and `revision` OCI labels.
+- `docs/sources.md` documents installation of the published image (the
+  required `DEADWAX_IMAGE_TAG`, `docker compose pull` anonymous for the
+  Deadwax and TRAWL images), readiness (on-demand `compose run` waits for
+  the health check, the 210-second start period, `up -d --wait trawl` for
+  batches), journal access through the same image, shutdown with the
+  state volume retained, upgrade and rollback by tag with the same
+  volume, and the TRAWL digest-upgrade procedure: the offline transport
+  contract tests, a controlled GET through the candidate service, one
+  reused recorded live result from the compatibility report, then the
+  digest change with the controlled checks repeated. `README.md` states
+  the container install and the image publishing in CI/CD; `docs/notes.md`
+  records the job design, the scoped permission, and the first-release
+  visibility and repository-link step followed by an anonymous-pull
+  verification.
+- Checks passed: `pre-commit run actionlint --all-files` on the edited
+  workflow; `docker compose config --quiet` for the base file and with
+  `compose.dev.yaml` at `DEADWAX_IMAGE_TAG=v0.7.0`;
+  `UV_CACHE_DIR=.cache/uv uv run --offline --no-sync poe check` with
+  formatting, lint, all 16 import contracts, mypy and 2,016 tests at
+  97.45% coverage; `uv run --offline --no-sync --group docs properdocs
+  build --strict` (the not-in-nav page notice for the compatibility
+  report is pre-existing); `git diff --check`. The two CLI assertions the
+  workflow makes were rehearsed against the local stage 7 image:
+  `deadwax 0.6.0` output matched and `sources --format json` exited 0.
+- The release run itself, the package visibility step and the Compose
+  verification with the pulled image are recorded below.
