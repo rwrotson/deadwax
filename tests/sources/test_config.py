@@ -441,6 +441,15 @@ def test_selectors_use_the_page_wait_of_the_pinned_service() -> None:
         skip_http=True,
         content_wait_for_selector=".product-page.release, .track-list .track",
     )
+    assert config.sources.tracklists.trawl == TrawlPolicy(
+        method="POST",
+        hosts=(".1001tracklists.com",),
+        headers=("content-type",),
+        session="search",
+        max_tier=3,
+        skip_http=True,
+        content_wait_for_selector='.bItm.oItm, #sDivTracklists, [itemprop="tracks"]',
+    )
     for source in HTML_SOURCES:
         policy = config.sources.of(source).trawl
         assert policy is not None

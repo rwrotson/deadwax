@@ -179,4 +179,4 @@ async def test_a_source_may_have_its_own_timeout(
         await client.lookup(PARANOID_ANDROID, include=())
         await client.work_performances("2be60b42-e477-3d91-b31f-a61a00780158")
 
-    assert limits == [50, 9, 120, 50]
+    assert limits == [50, 9, 360, 50]

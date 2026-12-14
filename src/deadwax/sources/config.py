@@ -869,13 +869,18 @@ class TracklistsSettings(SourceSettings):
     """Settings of the 1001Tracklists source."""
 
     rate: float = _rate(0.125)
-    # A search, a track page, and five sets, 8 s apart.
-    timeout: float | None = _timeout(120.0)
+    # A search, a track page, and five sets, 8 s apart; through TRAWL's browser
+    # tiers a challenge-resolving track fetch alone can take 70 seconds.
+    timeout: float | None = _timeout(360.0)
     # Patchright first: the search is a POST, which Nodriver cannot send.
     html_transports: Transports = _transports(Escalation.BROWSER, Escalation.NODRIVER)
     browser_headless: bool | None = _headless(default=False)
     browser_hidden: bool | None = _hidden(default=True)
     # The search form POST and the gated detail pages share one browser session.
+    # Track pages answer a 206 shell to fresh contexts; inside the session the
+    # challenge resolves within about 70 seconds. The wait covers the search
+    # results, the track page, and the set pages, and no 206 shell matches it
+    # (observed live on 2026-12-14).
     trawl: TrawlPolicy | None = TrawlPolicy(
         method="POST",
         hosts=(".1001tracklists.com",),
@@ -883,6 +888,7 @@ class TracklistsSettings(SourceSettings):
         session="search",
         max_tier=3,
         skip_http=True,
+        content_wait_for_selector='.bItm.oItm, #sDivTracklists, [itemprop="tracks"]',
     )
 
 

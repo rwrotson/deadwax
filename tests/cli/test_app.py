@@ -896,7 +896,7 @@ def test_the_timeout_option_wins_over_every_source_setting(
     assert (saved.exit_code, flagged.exit_code) == (0, 0), flagged.output
     before, after = (call[1] for call in fake.calls)
     sources = ("musicbrainz", "nts", "tracklists")
-    assert [before.timeout_for(source) for source in sources] == [30, 60, 120]
+    assert [before.timeout_for(source) for source in sources] == [30, 60, 360]
     assert [after.timeout_for(source) for source in sources] == [5, 5, 5]
 
 
