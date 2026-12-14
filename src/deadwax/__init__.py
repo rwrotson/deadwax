@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 from .core import (
     TRACE_ATTRIBUTE,
+    AdapterCheckpoint,
     AdapterError,
     AlbumQuery,
     ArtistIdentity,
@@ -35,6 +36,7 @@ from .core import (
     LinkTarget,
     Metric,
     MetricKind,
+    Partial,
     Pass,
     Provenance,
     Query,
@@ -115,6 +117,7 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "TRACE_ATTRIBUTE",
+    "AdapterCheckpoint",
     "AdapterError",
     "AlbumQuery",
     "ArtistIdentity",
@@ -152,6 +155,7 @@ __all__ = [
     "LookupConfig",
     "Metric",
     "MetricKind",
+    "Partial",
     "Pass",
     "PerSourceSettings",
     "Provenance",

@@ -1,11 +1,14 @@
 import asyncio
 import contextlib
+import hashlib
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import UTC, datetime
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from deadwax.core.adapter import (
     Adapter,
@@ -20,6 +23,7 @@ from deadwax.core.deadline import adapter_deadline
 from deadwax.core.errors import (
     BlockedError,
     ConfigurationError,
+    InvalidQueryError,
     NotFoundError,
     RateLimitedError,
     SourceError,
@@ -28,6 +32,7 @@ from deadwax.core.events import TraceEvent, trace, trace_scope
 from deadwax.core.merge import merge
 from deadwax.core.models import AdapterError, Dossier, ErrorKind, Partial, RecordIdentity
 from deadwax.core.query import Query, with_kind
+from deadwax.core.request import Request
 
 # Source of errors about the lookup as a whole rather than one adapter.
 LOOKUP_SOURCE = "deadwax"
@@ -47,6 +52,112 @@ def _now() -> datetime:
 
 def _milliseconds(start: float) -> int:
     return round((time.monotonic() - start) * 1000)
+
+
+def _fingerprint(value: Request | LookupContext) -> str:
+    data = value.model_dump(mode="json")
+    if value.facets is not None:
+        data["facets"] = sorted(value.facets)
+    encoded = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+type _CheckpointOutcome = Literal["ok", "absent", "failed"]
+
+
+def _checkpoint_outcome(partial: Partial) -> _CheckpointOutcome:
+    if not partial.errors:
+        return "ok"
+    if all(error.kind in {ErrorKind.NOT_FOUND, ErrorKind.NO_MATCH} for error in partial.errors):
+        return "absent"
+    return "failed"
+
+
+class AdapterCheckpoint(BaseModel):
+    """Replayable output of one completed adapter call."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: Literal[1]
+    deadwax_version: str
+    request_key: str
+    sources: tuple[str, ...]
+    pass_: Pass | Literal["resolve"]
+    source: str
+    context_key: str
+    outcome: _CheckpointOutcome
+    partial: Partial
+
+    @model_validator(mode="after")
+    def _check_partial(self) -> Self:
+        if self.source not in self.sources or self.partial.source != self.source:
+            raise ValueError("checkpoint source does not match the adapter result")
+        if self.outcome != _checkpoint_outcome(self.partial):
+            raise ValueError("checkpoint outcome does not match the adapter result")
+        return self
+
+
+class CheckpointReplay:
+    """State for checkpoint validation and publication during one lookup."""
+
+    def __init__(
+        self,
+        request: Request,
+        version: str,
+        resume: Collection[AdapterCheckpoint],
+        callback: Callable[[AdapterCheckpoint], None] | None,
+    ) -> None:
+        self._request_key = _fingerprint(request)
+        self._version = version
+        self._resume = resume
+        self._callback = callback
+        self._sources: tuple[str, ...] = ()
+        self._entries: dict[tuple[Pass | Literal["resolve"], str, str], AdapterCheckpoint] = {}
+
+    def bind(self, sources: Collection[str]) -> None:
+        """Validate saved entries against the selected sources before any adapter runs."""
+        self._sources = tuple(sorted(sources))
+        for supplied in self._resume:
+            try:
+                entry = AdapterCheckpoint.model_validate(supplied.model_dump(mode="json"))
+            except ValidationError:
+                raise InvalidQueryError("invalid adapter checkpoint") from None
+            if (
+                entry.deadwax_version != self._version
+                or entry.request_key != self._request_key
+                or entry.sources != self._sources
+            ):
+                raise InvalidQueryError(
+                    "checkpoint belongs to a different deadwax version, request, or source set"
+                )
+            key = (entry.pass_, entry.source, entry.context_key)
+            if key in self._entries:
+                raise InvalidQueryError("duplicate adapter checkpoint")
+            self._entries[key] = entry
+
+    def get(
+        self, pass_: Pass | Literal["resolve"], source: str, context_key: str
+    ) -> Partial | None:
+        """Return a terminal result that was produced with the same input."""
+        entry = self._entries.get((pass_, source, context_key))
+        return entry.partial if entry is not None and entry.outcome != "failed" else None
+
+    def emit(self, pass_: Pass | Literal["resolve"], context_key: str, partial: Partial) -> None:
+        """Publish a copy of the adapter output outside the adapter's concurrency slot."""
+        if self._callback is not None:
+            self._callback(
+                AdapterCheckpoint(
+                    schema_version=1,
+                    deadwax_version=self._version,
+                    request_key=self._request_key,
+                    sources=self._sources,
+                    pass_=pass_,
+                    source=partial.source,
+                    context_key=context_key,
+                    outcome=_checkpoint_outcome(partial),
+                    partial=partial.model_copy(deep=True),
+                ),
+            )
 
 
 def _outcome(partial: Partial) -> dict[str, object]:
@@ -208,13 +319,14 @@ def _select(
     adapters: Sequence[Adapter],
     options: LookupOptions,
     query: Query,
-) -> tuple[list[Adapter], list[AdapterError]]:
+) -> tuple[list[Adapter], list[AdapterError], list[str]]:
     include = expand_names(options.include, adapters) if options.include is not None else None
     exclude = expand_names(options.exclude, adapters)
 
     ready: list[Adapter] = []
     skipped: list[AdapterError] = []
     unsupported: list[str] = []
+    selected: list[str] = []
     supporting = 0
     for adapter in adapters:
         if adapter.name in exclude or (include is not None and adapter.name not in include):
@@ -225,6 +337,7 @@ def _select(
         supporting += 1
         if not _needed(adapter, query, options.facets):
             continue
+        selected.append(adapter.name)
         status = adapter.status()
         if status.state is SourceState.READY:
             ready.append(adapter)
@@ -256,7 +369,7 @@ def _select(
                 reason=f"no selected source looks up a record of kind {query.kind}",
             ),
         )
-    return ready, skipped
+    return ready, skipped, selected
 
 
 def _describe_identity(context: LookupContext) -> dict[str, object]:
@@ -275,12 +388,19 @@ def _describe_identity(context: LookupContext) -> dict[str, object]:
 
 
 class _Run:
-    def __init__(self, query: Query, options: LookupOptions, now: Callable[[], datetime]) -> None:
+    def __init__(
+        self,
+        query: Query,
+        options: LookupOptions,
+        now: Callable[[], datetime],
+        checkpoint: CheckpointReplay | None,
+    ) -> None:
         self.query = query
         self.options = options
         self.now = now
         self.partials: list[Partial] = []
         self.slots = asyncio.Semaphore(options.concurrency) if options.concurrency else None
+        self.checkpoint = checkpoint
 
     def context(self) -> LookupContext:
         with trace_scope(stage="context"):
@@ -294,13 +414,13 @@ class _Run:
             artwork_min_size=self.options.artwork_min_size,
         )
 
-    async def run(self, adapters: Sequence[Adapter], pass_: str) -> None:
+    async def run(self, adapters: Sequence[Adapter], pass_: Pass | Literal["resolve"]) -> None:
         if not adapters:
             return
         with trace_scope(**{"pass": pass_}):
-            await self._run(adapters)
+            await self._run(adapters, pass_)
 
-    async def _run(self, adapters: Sequence[Adapter]) -> None:
+    async def _run(self, adapters: Sequence[Adapter], pass_: Pass | Literal["resolve"]) -> None:
         context = self.context()
         lookups = [(adapter, adapter.lookups.bind(context.query)) for adapter in adapters]
         runnable = [(adapter, lookup) for adapter, lookup in lookups if lookup is not None]
@@ -314,20 +434,34 @@ class _Run:
             identity=_describe_identity(context),
             links=len(context.links),
         )
+        checkpoint = self.checkpoint
+        context_key = _fingerprint(context) if checkpoint is not None else ""
+
+        async def collect(adapter: Adapter, lookup: BoundLookup) -> Partial:
+            partial = await _call(
+                adapter,
+                lookup,
+                context,
+                self.options.timeout_for(adapter.name),
+                self.slots,
+            )
+            if checkpoint is not None:
+                checkpoint.emit(pass_, context_key, partial)
+            return partial
+
+        results: list[Partial | asyncio.Task[Partial]] = []
         async with asyncio.TaskGroup() as group:
-            tasks = [
-                group.create_task(
-                    _call(
-                        adapter,
-                        lookup,
-                        context,
-                        self.options.timeout_for(adapter.name),
-                        self.slots,
-                    ),
+            for adapter, lookup in runnable:
+                saved = (
+                    None if checkpoint is None else checkpoint.get(pass_, adapter.name, context_key)
                 )
-                for adapter, lookup in runnable
-            ]
-        self.partials.extend(task.result() for task in tasks)
+                if saved is not None:
+                    results.append(saved)
+                else:
+                    results.append(group.create_task(collect(adapter, lookup)))
+        self.partials.extend(
+            result if isinstance(result, Partial) else result.result() for result in results
+        )
 
     def adopt_kind(self) -> None:
         """Give a URL query the kind found by its resolver, so later adapters know what to find."""
@@ -345,11 +479,14 @@ async def run(
     options: LookupOptions | None = None,
     *,
     now: Callable[[], datetime] = _now,
+    checkpoint: CheckpointReplay | None = None,
 ) -> Dossier:
     """Look the query up with adapters pass by pass and merge their results into a dossier."""
     options = options or LookupOptions()
-    ready, skipped = _select(adapters, options, query)
-    lookup = _Run(query, options, now)
+    ready, skipped, selected = _select(adapters, options, query)
+    if checkpoint is not None:
+        checkpoint.bind(selected)
+    lookup = _Run(query, options, now, checkpoint)
 
     resolver = None
     if query.url is not None:

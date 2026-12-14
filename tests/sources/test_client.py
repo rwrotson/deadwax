@@ -6,12 +6,14 @@ import httpx
 import pytest
 
 from deadwax import (
+    AdapterCheckpoint,
     ArtworkKind,
     CacheSettings,
     Capability,
     Deadwax,
     EntityKind,
     ErrorKind,
+    InvalidQueryError,
     LinkTarget,
     LookupConfig,
     RecordIdentity,
@@ -89,6 +91,65 @@ async def test_lookup_needs_an_open_client(config: LookupConfig) -> None:
 
     with pytest.raises(RuntimeError, match="not open"):
         await client.lookup(PARANOID_ANDROID)
+
+
+async def test_lookup_resumes_a_failed_adapter_from_serialized_checkpoints(
+    replay: Replay, config: LookupConfig
+) -> None:
+    source_names = ("musicbrainz", "itunes")
+    recorded = replay("paranoid_android")
+    requests: set[str] = set()
+    fail = True
+    checkpoints: list[AdapterCheckpoint] = []
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        requests.add(request.url.host)
+        if fail and request.url.host == "itunes.apple.com":
+            return httpx.Response(400)
+        return await recorded.handle_async_request(request)
+
+    async with Deadwax(config, transport=httpx.MockTransport(handle)) as client:
+        result = await client.lookup(
+            PARANOID_ANDROID, include=source_names, on_checkpoint=checkpoints.append
+        )
+        assert [(error.source, error.kind) for error in result.errors] == [
+            ("itunes", ErrorKind.FAILED),
+        ]
+        assert {entry.source: entry.outcome for entry in checkpoints} == {
+            "itunes": "failed",
+            "musicbrainz": "ok",
+        }
+        saved = [
+            AdapterCheckpoint.model_validate_json(entry.model_dump_json()) for entry in checkpoints
+        ]
+        fail = False
+        requests.clear()
+        resumed = await client.lookup(PARANOID_ANDROID, include=source_names, resume=saved)
+        assert requests == {"itunes.apple.com"}
+        fresh = await client.lookup(PARANOID_ANDROID, include=source_names)
+        assert resumed.model_copy(
+            update={"generated_at": fresh.generated_at}
+        ).model_dump_json() == (fresh.model_dump_json())
+
+        requests.clear()
+        for invalid in (
+            [saved[0].model_copy(update={"deadwax_version": "0.0.0"})],
+            [saved[0].model_copy(update={"schema_version": 2})],
+            [saved[0].model_copy(update={"outcome": "invalid"})],
+            [saved[0].model_copy(update={"source": "another-source"})],
+            [saved[0], saved[0]],
+        ):
+            with pytest.raises(InvalidQueryError, match="checkpoint"):
+                await client.lookup(PARANOID_ANDROID, include=source_names, resume=invalid)
+        with pytest.raises(InvalidQueryError, match="checkpoint"):
+            await client.lookup(PARANOID_ANDROID, include=["itunes"], resume=saved)
+        with pytest.raises(InvalidQueryError, match="checkpoint"):
+            await client.lookup(
+                Request(query=PARANOID_ANDROID, facets=frozenset({Capability.LINKS})),
+                include=source_names,
+                resume=saved,
+            )
+        assert not requests
 
 
 async def test_closing_twice_is_harmless(config: LookupConfig) -> None:

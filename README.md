@@ -43,6 +43,9 @@ print(dossier.model_dump_json(indent=2))
 
 An application that looks up many records keeps one `Deadwax` client, which shares the cache, rate limits, and browsers across concurrent lookups, and asks for facets with a `Request`. A query can also carry hints, such as the year, label, or album, that tell same-named records and artists apart. See [Requests](https://rwrotson.github.io/deadwax/requests/).
 
+Batch applications can save each finished adapter result and resume work with
+`Deadwax.lookup(resume=..., on_checkpoint=...)`. See [Resuming a lookup](https://rwrotson.github.io/deadwax/requests/#resuming-a-lookup).
+
 Use `Deadwax.release_tracklist()` to list tracks on a specific MusicBrainz or
 Discogs release, and `Deadwax.work_performances()` to list performances by
 MusicBrainz Work ID. Both calls accept a result limit and return provenance and

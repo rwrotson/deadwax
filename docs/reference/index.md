@@ -16,7 +16,7 @@ The pages below are generated from public objects in `src/deadwax/`. Names expor
 | `deadwax.core.request` | Define a request: the record and the facts wanted about it |
 | `deadwax.core.select` | Trim a dossier to the facts a request asked for |
 | `deadwax.core.deadline` | Give each adapter call a time budget it can read and pause |
-| `deadwax.core.orchestrator` | Run adapters pass by pass and merge their results |
+| `deadwax.core.orchestrator` | Run adapters pass by pass, emit and replay checkpoints, and merge their results |
 | `deadwax.sources.config` | Define the lookup configuration: HTTP, cache, and each source's settings with its defaults |
 | `deadwax.sources.client` | Keep HTTP resources across lookups and run each requested lookup |
 | `deadwax.sources.lookup` | Describe the sources and look a query up with a client for one call |

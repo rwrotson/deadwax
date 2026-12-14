@@ -105,6 +105,22 @@ async with Deadwax(LookupConfig(...)) as client:
 `deadwax.lookup(query_or_request, config, include=..., exclude=..., transport=...)` opens a client for one call.
 
 
+### Resuming a lookup
+
+`Deadwax.lookup` accepts a synchronous `on_checkpoint` callback. It receives
+an `AdapterCheckpoint` after each newly finished adapter releases its slot.
+Save each entry with `model_dump_json()` and load it with
+`AdapterCheckpoint.model_validate_json()`. Keep one entry per pass, source,
+and context key for the lookup, replacing the older entry if the key repeats.
+Keep saved entries when resuming because the callback only emits new work.
+
+Pass the saved entries as `resume` with the original request and equivalent
+source selection. Deadwax checks the schema, request, effective source set,
+and package version before any adapter makes a request. It reuses terminal
+outputs, reruns unsuccessful or missing work, and rebuilds the input to each
+later pass. When that input changes, the affected adapters run again. Merge
+and request trimming then produce the ordinary dossier.
+
 ## Catalog transitions
 
 Call these methods explicitly to follow a catalog lead from a known identifier.

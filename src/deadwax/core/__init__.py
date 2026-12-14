@@ -118,6 +118,8 @@ from .normalize import (
 )
 from .orchestrator import (
     LOOKUP_SOURCE,
+    AdapterCheckpoint,
+    CheckpointReplay,
     LookupOptions,
     adapter_error,
     expand_names,
@@ -156,6 +158,7 @@ __all__ = [
     "TRACE_ATTRIBUTE",
     "VARIOUS_ARTISTS",
     "Adapter",
+    "AdapterCheckpoint",
     "AdapterError",
     "AlbumLookup",
     "AlbumQuery",
@@ -173,6 +176,7 @@ __all__ = [
     "CandidateLabel",
     "Capability",
     "CatalogExpansion",
+    "CheckpointReplay",
     "ConfigurationError",
     "Credit",
     "DeadwaxError",

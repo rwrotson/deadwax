@@ -9,12 +9,14 @@ import pytest
 from deadwax.core import (
     LOOKUP_SOURCE,
     Adapter,
+    AdapterCheckpoint,
     AlbumQuery,
     ArtistCandidate,
     ArtistIdentity,
     ArtistQuery,
     BlockedError,
     Capability,
+    CheckpointReplay,
     ConfigurationError,
     EntityKind,
     ErrorKind,
@@ -35,6 +37,7 @@ from deadwax.core import (
     RateLimitedError,
     RecordCandidate,
     RecordIdentity,
+    Request,
     Requirement,
     Scope,
     SourceError,
@@ -118,6 +121,53 @@ def raising(error: BaseException) -> Behaviour:
         raise error
 
     return behaviour
+
+
+async def test_checkpoints_emit_before_pass_ends_and_rebuild_context_after_resolve() -> None:
+    query = UnresolvedQuery(url="https://example.com/record")
+    request = Request(query=query)
+    entries: list[AdapterCheckpoint] = []
+    resolver = FakeAdapter("resolver", resolves_urls=True)
+    sibling = FakeAdapter("sibling", behaviour=raising(NotFoundError("missing")))
+    emitted = asyncio.Event()
+
+    def save(entry: AdapterCheckpoint) -> None:
+        entries.append(entry)
+        if entry.source == "sibling":
+            emitted.set()
+
+    async def wait_for_sibling(query: Query, context: LookupContext) -> Partial:
+        await emitted.wait()
+        return found("other")
+
+    other = FakeAdapter("other", behaviour=wait_for_sibling)
+    resolver.behaviour = raising(SourceError("unavailable"))
+    adapters = (resolver, sibling, other)
+    await run(query, adapters, now=lambda: NOW, checkpoint=CheckpointReplay(request, "1", (), save))
+    assert [entry.outcome for entry in entries] == ["failed", "absent", "ok"]
+
+    resolver.behaviour = returning(found("resolver", kind=EntityKind.TRACK))
+    replayed: list[AdapterCheckpoint] = []
+    result = await run(
+        query,
+        adapters,
+        now=lambda: NOW,
+        checkpoint=CheckpointReplay(request, "1", entries, replayed.append),
+    )
+    assert [entry.pass_ for entry in replayed] == ["resolve", Pass.ENRICH, Pass.ENRICH]
+    assert sibling.calls[-1][0].kind is EntityKind.TRACK
+    assert (
+        result.model_dump_json() == (await run(query, adapters, now=lambda: NOW)).model_dump_json()
+    )
+
+    resumed = await run(
+        query,
+        adapters,
+        now=lambda: NOW,
+        checkpoint=CheckpointReplay(request, "1", replayed, None),
+    )
+    assert resumed.model_dump_json() == result.model_dump_json()
+    assert len(resolver.calls) == len(sibling.calls) == len(other.calls) == 3
 
 
 async def lookup(

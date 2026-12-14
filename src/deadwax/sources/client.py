@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable, Collection
+from importlib.metadata import version
 from types import TracebackType
 from typing import Self
 from uuid import UUID
@@ -6,8 +7,10 @@ from uuid import UUID
 import httpx
 
 from deadwax.core import (
+    AdapterCheckpoint,
     AdapterError,
     CatalogExpansion,
+    CheckpointReplay,
     Dossier,
     ErrorKind,
     IdKind,
@@ -157,11 +160,16 @@ class Deadwax:
         *,
         include: Collection[str] | None = None,
         exclude: Collection[str] = (),
+        resume: Collection[AdapterCheckpoint] = (),
+        on_checkpoint: Callable[[AdapterCheckpoint], None] | None = None,
     ) -> Dossier:
         """Collect the requested facts about a record.
 
         A bare query asks for every facet. `include` and `exclude` take source and group
         names; without `include` the sources of `config.default_sources` may run.
+
+        `on_checkpoint` receives newly completed adapter results. Pass saved results
+        through `resume` to skip terminal adapter work with matching input.
         """
         if self._resources is None:
             raise RuntimeError("the client is not open; use 'async with Deadwax(...)'")
@@ -181,7 +189,11 @@ class Deadwax:
         )
 
         try:
-            dossier = await run(request.query, adapters, options)
+            if resume or on_checkpoint is not None:
+                checkpoint = CheckpointReplay(request, version("deadwax"), resume, on_checkpoint)
+                dossier = await run(request.query, adapters, options, checkpoint=checkpoint)
+            else:
+                dossier = await run(request.query, adapters, options)
         finally:
             for adapter in adapters:
                 await adapter.aclose()
