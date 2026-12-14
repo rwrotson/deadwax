@@ -1433,13 +1433,14 @@ kind = "track"
 form = "url"
 reason = "A standalone single page URL identifies a release. The track lookup supplies a track name to verify the single tracklist."
 
-# Stage 9.8 decouples these rows from MusicBrainz: the adapter now searches the
-# publications by name. The expected review URLs were observed live (the saved
-# stage 9 captures carry both pages), and the search forms and result markup
-# were probed live on 2026-12-14; see tests/sources/adapters/pressreviews/test_adapter.py.
+# The split of 2026-12-14 (operator decision) turned the Press Reviews facade
+# into the two independent sources Pitchfork and The Quietus and dropped The Wire.
+# The expected review URLs and the search forms were observed live on 2026-12-14;
+# see tests/sources/adapters/pitchfork/test_adapter.py and
+# tests/sources/adapters/quietus/test_adapter.py.
 [[case]]
-id = "pressreviews-album-search-pitchfork"
-source = "pressreviews"
+id = "pitchfork-album-search"
+source = "pitchfork"
 kind = "album"
 form = "search"
 query = "Radiohead - Amnesiac"
@@ -1450,12 +1451,9 @@ request = [
   { method = "GET", url_prefix = "https://pitchfork.com/reviews/albums/6659-amnesiac/", role = "html", used_by_fact = true },
 ]
 
-# The identity title is the one the merged dossier carried live on 2026-12-14:
-# both publications reviewed this record, and the Quietus page, read last, names
-# the record "Tunes, 2011 to 2019"; Pitchfork's page spells it "Tunes 2011 to 2019".
 [[case]]
-id = "pressreviews-album-search-quietus"
-source = "pressreviews"
+id = "quietus-album-search"
+source = "quietus"
 kind = "album"
 form = "search"
 query = "Burial - Tunes 2011 to 2019"
@@ -1466,35 +1464,38 @@ request = [
   { method = "GET", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/burial-tunes-2011-to-2019-review/", role = "html", used_by_fact = true },
 ]
 
-# See publication markup evidence in tests/sources/adapters/pressreviews/test_adapter.py.
-[[case]]
-id = "pressreviews-album-search-wire"
-source = "pressreviews"
-kind = "album"
-form = "search"
-query = "Hen Ogledd - Discombobulated"
-identity = { artist = "Hen Ogledd", title = "Discombobulated" }
-include = ["musicbrainz"]
-fact = { path = "texts.*.publication", value = "The Wire", url_prefix = "https://www.thewire.co.uk/in-writing/essays/battered-but-persisting-hope-hen-ogledd-reviewed" }
-live_skip = "Open blocker by operator decision of 2026-12-14: every The Wire page answers an hCaptcha shell to this profile (tier 1 shell, tier 3 deadline), so its search stays unimplemented and the MusicBrainz seed that carried this link is throttled with HTTP 503; the row cannot run live."
-request = [
-  { method = "GET", url_prefix = "https://www.thewire.co.uk/in-writing/essays/battered-but-persisting-hope-hen-ogledd-reviewed", role = "html", used_by_fact = true },
-]
-
 [[skip]]
-source = "pressreviews"
+source = "pitchfork"
 kind = "track"
 form = "search"
-reason = "The name search is implemented for tracks through Pitchfork's track-review rows (observed live 2026-12-14), but no track review page has been recorded; the corpus states facts only from observed content, and available fixtures cover album reviews."
+reason = "The search rows name track reviews (observed live 2026-12-14), but no track review page has been recorded; the corpus states facts only from observed content, and available fixtures cover album reviews."
 
 [[skip]]
-source = "pressreviews"
+source = "pitchfork"
 kind = "track"
 form = "url"
 reason = "The adapter reads only a review URL supplied by an earlier pass. It does not resolve the input URL itself."
 
 [[skip]]
-source = "pressreviews"
+source = "pitchfork"
+kind = "album"
+form = "url"
+reason = "The adapter reads only a review URL supplied by an earlier pass. It does not resolve the input URL itself."
+
+[[skip]]
+source = "quietus"
+kind = "track"
+form = "search"
+reason = "The search feed names albums through their headlines; the index does not distinguish track reviews, and no track witness has been observed."
+
+[[skip]]
+source = "quietus"
+kind = "track"
+form = "url"
+reason = "The adapter reads only a review URL supplied by an earlier pass. It does not resolve the input URL itself."
+
+[[skip]]
+source = "quietus"
 kind = "album"
 form = "url"
 reason = "The adapter reads only a review URL supplied by an earlier pass. It does not resolve the input URL itself."
