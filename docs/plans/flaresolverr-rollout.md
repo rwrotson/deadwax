@@ -1618,3 +1618,15 @@ numbering in force when it was written.
   blockers after the full-budget tier-2 experiment showed the goto cap is
   not the binding constraint. `uv run poe check` passed 2007 tests at
   97.46% coverage, and the strict ProperDocs build passed.
+
+### 2026-12-14. Odesli seeds decoupled from MusicBrainz
+
+- Odesli's lookup consumes a streaming URL that any seed adapter can
+  supply; the corpus pinned MusicBrainz only for its recorded seed. The
+  track-search row now seeds through Spotify, matching the album row, and
+  both search rows passed live through plain HTTPX with their Deezer link
+  facts. All four Odesli rows hold live facts with zero MusicBrainz
+  involvement. The [compatibility
+  report](../flaresolverr-compatibility.md#odesli-seeds-decoupled-from-musicbrainz-2026-12-14)
+  records the run. The offline corpus check still validates 33 adapters,
+  108 scenarios and 35 unavailable operations.

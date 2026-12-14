@@ -159,6 +159,9 @@ request = [
 ]
 
 # Name lookup supplies the streaming seed through the included adapter.
+# Stage 9 decouples the seed from MusicBrainz: its throttled WS/2 API cannot
+# serve the seed, while Spotify's own row passed live, and a Spotify seed
+# yields the same canonical song.link page the fact expects.
 [[case]]
 id = "odesli-track-search"
 source = "odesli"
@@ -166,7 +169,7 @@ kind = "track"
 form = "search"
 query = "Radiohead - Paranoid Android"
 identity = { artist = "Radiohead", title = "Paranoid Android" }
-include = ["musicbrainz"]
+include = ["spotify"]
 fact = { path = "links.*.url", value = "https://www.deezer.com/track/138539973", url_prefix = "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq" }
 request = [
   { method = "GET", url_prefix = "https://song.link/", role = "html", used_by_fact = true, final_url_prefix = "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq" },

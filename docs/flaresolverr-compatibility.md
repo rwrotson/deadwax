@@ -775,3 +775,18 @@ completes regardless of the timeout and Juno's results app never renders,
 so the service's 30-second goto cap is not the binding constraint and no
 TRAWL patch is planned. `uv run poe check` passes 2007 tests at 97.46%
 coverage with the strict docs build.
+
+### Odesli seeds decoupled from MusicBrainz, 2026-12-14
+
+Odesli never needed MusicBrainz: its lookup only consumes a streaming URL,
+and any seed adapter can supply one. The corpus row `odesli-track-search`
+pinned MusicBrainz only because its recorded seed carried the Spotify
+relation; with WS/2 throttled, the row died before Odesli ran at all. The
+row now seeds through Spotify (`include = ["spotify"]`, the same seed the
+album row always used), whose own API row passed live earlier. Both search
+rows then passed live through plain HTTPX - Spotify's token and search, the
+canonical `song.link/s/<id>` and `album.link/s/<id>` pages, and the Deezer
+link facts - with every request check attributed. All four Odesli rows now
+hold live facts with zero MusicBrainz involvement. The remaining
+MusicBrainz-dependent rows are Press Reviews, whose seed is the review-link
+relation itself, and MusicBrainz's own eight rows.
