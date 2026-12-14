@@ -1609,6 +1609,12 @@ numbering in force when it was written.
   egress's rolling budget. The [compatibility
   report](../flaresolverr-compatibility.md#operator-decisions-and-follow-up-repairs-2026-12-14)
   carries the details.
-- After the repairs, seventeen of the nineteen HTML adapters hold live
-  facts, `uv run poe check` passed 2007 tests at 97.46% coverage, and the
-  strict ProperDocs build passed.
+- After the repairs, sixteen of the nineteen HTML adapters hold live
+  facts - fourteen through TRAWL page fetches, Deezer through its API row,
+  and Odesli through its server-rendered page on HTTPX; Press Reviews
+  awaits MB-linked witnesses, Rate Your Music carries the operator's
+  blocker decision, and the two 1001Tracklists rows await the cool-down
+  retry. The operator closed the Boomkat and Juno search routes as
+  blockers after the full-budget tier-2 experiment showed the goto cap is
+  not the binding constraint. `uv run poe check` passed 2007 tests at
+  97.46% coverage, and the strict ProperDocs build passed.

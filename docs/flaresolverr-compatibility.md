@@ -761,7 +761,17 @@ Beatport and MusicBrainz were investigated further.
   patient retry at the right session temperature passes, as the album-url
   row did.
 
-After the repairs, seventeen of the nineteen HTML adapters hold live facts
-(sixteen through TRAWL, Odesli through its ordinary HTTPX route), and
-`uv run poe check` passes 2007 tests at 97.46% coverage with the strict
-docs build.
+After the repairs, sixteen of the nineteen HTML adapters hold live facts:
+fourteen through TRAWL page fetches (Bandcamp, Beatport, Juno, Forced
+Exposure, Bleep, Phonica, Boomkat, Norman, Genius, AllMusic, Album of the
+Year, Resident Advisor, WFMU and WhoSampled), Deezer through its API row,
+and Odesli through its server-rendered page on HTTPX. Press Reviews holds
+no matrix fact (its seed links are absent from live MusicBrainz), Rate
+Your Music carries the operator's blocker decision, and the two
+1001Tracklists rows await the cool-down retry of the recorded session
+recipe. The operator closed the Boomkat and Juno search routes as blockers
+after a full-budget tier-2 experiment: Boomkat's search navigation never
+completes regardless of the timeout and Juno's results app never renders,
+so the service's 30-second goto cap is not the binding constraint and no
+TRAWL patch is planned. `uv run poe check` passes 2007 tests at 97.46%
+coverage with the strict docs build.
