@@ -16,6 +16,7 @@ from deadwax.core import (
     compare,
 )
 from deadwax.sources._html import Document, attribute, parse_html, text_of
+from deadwax.sources._search import SearchHit
 
 MAX_SCORE = 10
 
@@ -24,6 +25,23 @@ _SITES = {
     "thequietus.com": ("The Quietus", ".article-content p, .entry-content p, article p"),
     "thewire.co.uk": ("The Wire", ".article-body p, .entry-content p, article p"),
 }
+
+# Pitchfork's search page is server-rendered: a plain GET answers the result rows.
+PITCHFORK_SEARCH = "https://pitchfork.com/search/"
+
+# The Quietus search form runs an Algolia instant-search app in the reader's browser;
+# every page publishes the backend's application ID and public search-only key
+# (the wp-search-with-algolia plugin), and the backend answers the same queries
+# directly. Observed 2026-12-14; the key searches, and nothing else.
+QUIETUS_APP_ID = "5BA25IQHLM"
+QUIETUS_SEARCH_KEY = "a9c332cde880017f8b705a4ff2556be0"
+QUIETUS_SEARCH = (
+    f"https://{QUIETUS_APP_ID.lower()}-dsn.algolia.net/1/indexes/wp_searchable_posts/query"
+)
+QUIETUS_HITS_PER_PAGE = 15
+
+# A Quietus headline names its record as "<kicker>: <artist>'s <title>".
+_QUIETUS_HEADLINE = re.compile(r"([^:]+?)[\u2019']s (.+)$")
 
 
 def review_site(url: str) -> tuple[str, str] | None:
@@ -35,16 +53,76 @@ def review_site(url: str) -> tuple[str, str] | None:
     )
 
 
+def search_hits(content: bytes, url: str) -> list[SearchHit]:
+    """Read the results of one publication's search: Pitchfork's page, the Quietus's feed."""
+    host = (urlsplit(url).hostname or "").lower()
+    if host == urlsplit(QUIETUS_SEARCH).hostname:
+        return _quietus_hits(content)
+    if host == "pitchfork.com" or host.endswith(".pitchfork.com"):
+        return _pitchfork_hits(parse_html(content))
+    return []
+
+
+def _pitchfork_hits(page: Document) -> list[SearchHit]:
+    """Review rows of a Pitchfork search page, each naming its reviewed record."""
+    hits = []
+    for item in page.css(".summary-item"):
+        link = item.css_first(".summary-item__hed-link")
+        href, title = attribute(link, "href"), text_of(item.css_first(".summary-item__hed"))
+        artist = text_of(item.css_first(".summary-item__sub-hed"))
+        if not (href and title and artist):
+            continue
+        kind = (
+            EntityKind.TRACK
+            if "/reviews/tracks/" in href
+            else EntityKind.ALBUM
+            if "/reviews/albums/" in href
+            else None
+        )
+        if kind is None:
+            continue
+        hits.append(SearchHit(url=href, key=RecordKey(artist=artist, title=title, kind=kind)))
+    return hits
+
+
+def _quietus_hits(feed: bytes) -> list[SearchHit]:
+    """Records of the Quietus search feed, named the way its review pages name them."""
+    hits = []
+    with contextlib.suppress(ValueError, TypeError):
+        rows = json.loads(feed).get("hits", [])
+        for row in rows if isinstance(rows, list) else ():
+            permalink, title = row.get("permalink"), row.get("post_title")
+            if not (isinstance(permalink, str) and isinstance(title, str) and title):
+                continue
+            artist, headline = quietus_headline(title)
+            if artist is None:
+                continue
+            hits.append(
+                SearchHit(
+                    url=permalink,
+                    key=RecordKey(artist=artist, title=headline, kind=EntityKind.ALBUM),
+                ),
+            )
+    return hits
+
+
+def quietus_headline(title: str) -> tuple[str | None, str]:
+    """Split a Quietus headline into the reviewed artist and the record's title."""
+    match = _QUIETUS_HEADLINE.search(title)
+    if match is None:
+        return None, title
+    return match[1].strip(), match[2].strip()
+
+
 def _identity(page: Document, publication: str) -> tuple[str | None, str | None]:
     title = text_of(page.css_first("[itemprop='name'], h1"))
     artist = text_of(page.css_first("[itemprop='byArtist'], .artist-links, .artist"))
     if publication == "Pitchfork":
         artist = text_of(page.css_first("[class*='ContentHeaderArtistWrapper']")) or artist
     elif publication == "The Quietus" and title:
-        match = re.search(r"([^:]+?)[\u2019']s (.+)$", title)
-        if match is not None:
-            artist = match[1].strip()
-            title = match[2].strip()
+        headline_artist, headline_title = quietus_headline(title)
+        if headline_artist is not None:
+            artist, title = headline_artist, headline_title
     elif publication == "The Wire":
         record = page.css_first(".article .body p")
         if record is not None:

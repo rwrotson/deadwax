@@ -243,7 +243,7 @@ Phonica is opt-in. It uses headless Patchright and sends search POSTs from the b
 
 - **Pass:** links; in the default set; group `press`.
 - **Contributes:** full accessible review text, author, score when present, and review-page provenance from Pitchfork, The Quietus, and The Wire.
-- **Limits:** reads review links found by earlier sources; inaccessible pages and pages without a matching record contribute no text. Pitchfork, The Quietus, and The Wire parsers were checked on live pages.
+- **Limits:** reads review links found by earlier sources, and when none exist it searches the publications by name — Pitchfork first, through its server-rendered search page, then The Quietus, through the Algolia search backend its own pages configure; a record both publications reviewed yields both texts, the way several linked review pages do. The Wire stays out of the search: its pages answer an hCaptcha shell at every transport (an open blocker), and only a link found by an earlier source reaches its parser. A publication whose search or page fails is recorded as an error and the search moves on.
 
 ## Resident Advisor
 

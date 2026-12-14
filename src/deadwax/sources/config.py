@@ -804,7 +804,11 @@ class PressReviewsSettings(SourceSettings):
     """Settings of the press review source (Pitchfork, The Quietus, The Wire)."""
 
     rate: float = _rate(0.5)
-    # Publisher pages differ; the parser handles each publication's own markup.
+    # Every request this source sends stays a plain GET on tier 1: Pitchfork's search
+    # page and both publications' review pages are server-rendered, and the Quietus
+    # search rides the publication's own Algolia backend through the API client, so
+    # no browser tier, wait selector or POST grant is needed. The Wire is unreachable
+    # behind an hCaptcha shell at every tier (recorded blocker) and is not searched.
     trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3)
 
 
