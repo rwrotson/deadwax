@@ -1630,3 +1630,37 @@ numbering in force when it was written.
   report](../flaresolverr-compatibility.md#odesli-seeds-decoupled-from-musicbrainz-2026-12-14)
   records the run. The offline corpus check still validates 33 adapters,
   108 scenarios and 35 unavailable operations.
+
+### 2026-12-14. Stage 9.8. Press Reviews search decoupled from MusicBrainz
+
+- Variant B per the operator decision: the adapter now searches the
+  publication sites itself instead of waiting for a MusicBrainz-supplied
+  review link. Recon on 2026-12-14: Pitchfork's `/search/?q=` page is
+  server-rendered (TRAWL tier 1 answers the result rows, 2-4 s), so the
+  anticipated `skip_http`/compound-wait-selector trap never arose and the
+  policy stays `TrawlPolicy(max_tier=3)`; The Quietus' `/?s=` shell is an
+  Algolia app that never initialized in the browser tier, and the pinned
+  TRAWL returns the unrendered shell as a success (10-second visible-wait
+  cap), so the search rides the publication's own Algolia backend through
+  the plain-HTTP API client. The Wire is excluded by the hCaptcha blocker.
+- Robots audit recorded per publication: both sites disallow their search
+  paths to `*`; the operator's decision proceeds for a single-record tool
+  at 0.5 rps, and the Quietus' Algolia host is outside its robots scope.
+- Live matrix (`--mode trawl`): the pitchfork and quietus album rows pass
+  (search GET and review GET on tier 1; the Quietus search POST on HTTPX;
+  facts provenance the review pages), the wire row stays the operator's
+  open blocker, and the offline check still validates 33 adapters, 108
+  scenarios and 35 unavailable operations. The Quietus row's identity was
+  restated from the observed live dossier ("Tunes, 2011 to 2019", the
+  Quietus headline read last), and both rows dropped
+  `include = ["musicbrainz"]` and their `live_skip` guards.
+- MusicBrainz is no longer on Press Reviews' path: the linked route stays
+  primary when an earlier pass supplies a supported link, and the search
+  is the fallback. Fixtures recorded from the live captures (Pitchfork
+  search page via `scripts/saved_pages.py`, Quietus search feed JSON),
+  adapter/parser/config tests included; `uv run poe check` passes 2016
+  tests at 97.45% coverage, the strict docs build passes, and
+  `git diff --check` is clean. Evidence and raw captures:
+  `docs/flaresolverr-compatibility.md` "Press Reviews search decoupled
+  from MusicBrainz, 2026-12-14" and
+  `/private/var/.../T/opencode/deadwax-stage9-live/9.8-*`.

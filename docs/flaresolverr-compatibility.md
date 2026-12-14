@@ -790,3 +790,108 @@ link facts - with every request check attributed. All four Odesli rows now
 hold live facts with zero MusicBrainz involvement. The remaining
 MusicBrainz-dependent rows are Press Reviews, whose seed is the review-link
 relation itself, and MusicBrainz's own eight rows.
+
+### Press Reviews search decoupled from MusicBrainz, 2026-12-14
+
+Press Reviews' only route was reading review links that MusicBrainz's
+review relations supplied; live MusicBrainz carries none of the corpus
+links and its API stays throttled, so both rows died before the adapter
+ran. Stage 9.8 (operator decision: variant B) gave the adapter its own
+search of the publication sites. Two probes and the live matrix run were
+made on 2026-12-14 against the pinned TRAWL 2.0.0 container.
+
+**Robots audit.** Pitchfork's `robots.txt` answers HTTP 200 and disallows
+`/search` to every user agent (it also disallows `/*?` with an allow
+list); The Quietus' disallows `/search/*`, `/*search/` and `*?s=` to
+`User-agent: *` (its groups merge per RFC 9309, so the allow-list of the
+first group does not cover search paths). Both publications thus exclude
+their search routes from crawling; the operator's variant-B decision
+proceeds regardless, because Deadwax is a single-record personal tool that
+fetches one or two search pages per lookup at 0.5 requests per second -
+the same request pattern as a person typing in the sites' own search
+boxes - and no URL-construction alternative exists (review URLs are
+arbitrary slugs). The Quietus' Algolia endpoint is on
+`*-dsn.algolia.net`, a host its robots file does not name at all. The
+Wire's robots file sits behind the same hCaptcha shell as its pages.
+
+**Recon (one or two scrapes per publication, 15 s apart).** Pitchfork's
+search page at `https://pitchfork.com/search/?q=artist - title` is
+server-rendered: TRAWL tier 1 answered HTTP 200 in 2-4 s with the result
+rows in the HTML. The rows are `.summary-item` elements; each carries
+`.summary-item__hed-link` with the review href, `.summary-item__hed` with
+the title (an `<em>` inside an `h3`), and `.summary-item__sub-hed` with
+the artist; the href decides the kind (`/reviews/albums/` an album,
+`/reviews/tracks/` a track). The task's expectation of a client-side
+React skeleton at tier 1 is disproven, like Juno's product pages in
+stage 9.5 - so the anticipated `skip_http` trap never arises: a plain
+tier-1 GET serves both the search and the review pages, and the
+checked-in policy stays `TrawlPolicy(max_tier=3)` with no wait selector.
+
+The Quietus' `/?s=query` form is an Algolia instant-search shell instead:
+tier 1 returns the empty `#algolia-hits` container, and the tier-3
+browser fetch returned the unrendered shell as a *success* after 79 s -
+the app never initialized in TRAWL's Firefox, and the pinned service's
+`waitForVisibleSelector` caps at 10 s and then captures whatever DOM
+exists (`MAX_WAIT_MS = 10_000` in `waitForVisibleSelector.ts`), so no
+`contentWaitForSelector` can gate it. That is the Odesli/Juno trap in its
+strongest form: a compound wait selector (the tracklists recipe) was
+considered and rejected, because the shell would keep "succeeding" at
+browser tiers. The deterministic route is the publication's own search
+backend: every Quietus page publishes the wp-search-with-algolia
+configuration - application ID `5BA25IQHLM`, public search-only key
+`a9c332cde880017f8b705a4ff2556be0`, index `wp_searchable_posts` - and
+`POST /1/indexes/wp_searchable_posts/query` answers plain HTTPX from this
+egress in under a second with each hit's `permalink`, `post_title` and
+artist taxonomies. The adapter reads the record the same way its review
+pages do - the headline split `<kicker>: <artist>'s <title>` - so a hit's
+key matches exactly what the review page later confirms.
+
+**Adapter semantics.** A context that already carries a supported review
+link keeps the old linked route unchanged; the site search runs only
+without such a link and a name key. Pitchfork is searched first (one
+tier-1 GET, structured rows, a rating on the page), then The Quietus
+(one Algolia POST through the plain-HTTP API client, headline-derived
+identity), and a record both publications reviewed yields both texts,
+mirroring several linked pages. The Quietus search rides
+`client_for("search", Profile.API)` like Hard Wax's JSON feed, so it
+never touches the TRAWL policy and the matrix declares it `role = "api"`.
+The Wire is excluded from the search by the operator decision: all its
+pages answer an hCaptcha shell at every tier. Direct review-URL input
+stays unsupported (`resolves()` was not extended).
+
+**Live run** (matrix, `--mode trawl`, TRAWL tiers 1, HTTPX for the
+Algolia POST; raw reports `9.8-pressreviews*.json` and the captures
+`9.8-pitchfork-search-*.html`, `9.8-quietus-search-*.html` under
+`/private/var/.../T/opencode/deadwax-stage9-live/`):
+
+| Row | Result | Serving |
+| --- | --- | --- |
+| `pressreviews-album-search-pitchfork` | pass | search GET and review GET on TRAWL tier 1; the fact's provenance is the Amnesiac review page |
+| `pressreviews-album-search-quietus` | pass | Algolia POST on HTTPX (693 ms), review GET on TRAWL tier 1; the fact's provenance is the Quietus review page |
+| `pressreviews-album-search-wire` | access_skipped | open blocker: hCaptcha shell at every tier, search unimplemented by operator decision, MusicBrainz seed throttled |
+
+The corpus rows lost their `include = ["musicbrainz"]` and their
+`live_skip` guards. The Quietus row's expected identity was restated
+from the observed live dossier: both publications reviewed the record,
+and the Quietus page, read last, names it "Tunes, 2011 to 2019". The
+pitchfork row's expected review URL was already observed live in stage
+9.5; the live search for the corpus query returned exactly that page.
+
+**Remaining MusicBrainz dependency.** None for Press Reviews: both search
+rows now pass with zero MusicBrainz involvement. The linked route still
+runs first when an earlier pass supplies a supported review link - that is
+the primary route, and a MusicBrainz link remains welcome but no longer
+necessary. Recorded fixtures: the trimmed Pitchfork search page
+(`tests/fixtures/pressreviews/pages/pitchfork_search_monomania.html`,
+sanitized by `scripts/saved_pages.py`, which gained a `pressreviews`
+block list) and the Quietus search feed
+(`tests/fixtures/pressreviews/quietus_search_tunes.json`, first six hits
+with the fields the parser reads). A stale browser pool (navigation
+hanging to the deadline for every URL, including pages that served at
+tier 3 in stage 9.6) was fixed by restarting the container; the restart
+is recorded because the first tier-3 probes failed against it.
+
+The offline corpus check still validates 33 adapters, 108 scenarios and
+35 unavailable operations. `uv run poe check` passes 2016 tests at
+97.45% coverage, the strict docs build passes, and `git diff --check` is
+clean.
