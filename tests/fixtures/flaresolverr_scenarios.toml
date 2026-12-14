@@ -1416,7 +1416,10 @@ kind = "track"
 form = "url"
 reason = "A standalone single page URL identifies a release. The track lookup supplies a track name to verify the single tracklist."
 
-# See publication markup evidence in tests/sources/adapters/pressreviews/test_adapter.py.
+# Stage 9.8 decouples these rows from MusicBrainz: the adapter now searches the
+# publications by name. The expected review URLs were observed live (the saved
+# stage 9 captures carry both pages), and the search forms and result markup
+# were probed live on 2026-12-14; see tests/sources/adapters/pressreviews/test_adapter.py.
 [[case]]
 id = "pressreviews-album-search-pitchfork"
 source = "pressreviews"
@@ -1424,25 +1427,25 @@ kind = "album"
 form = "search"
 query = "Radiohead - Amnesiac"
 identity = { artist = "Radiohead", title = "Amnesiac" }
-include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "Pitchfork", url_prefix = "https://pitchfork.com/reviews/albums/6659-amnesiac/" }
-live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14). Live MusicBrainz carries no Pitchfork review relation for this release group (only a BBC review), and its API is throttled with HTTP 503, so the seed cannot supply this link live."
 request = [
+  { method = "GET", url_prefix = "https://pitchfork.com/search/", role = "html" },
   { method = "GET", url_prefix = "https://pitchfork.com/reviews/albums/6659-amnesiac/", role = "html", used_by_fact = true },
 ]
 
-# See publication markup evidence in tests/sources/adapters/pressreviews/test_adapter.py.
+# The identity title is the one the merged dossier carried live on 2026-12-14:
+# both publications reviewed this record, and the Quietus page, read last, names
+# the record "Tunes, 2011 to 2019"; Pitchfork's page spells it "Tunes 2011 to 2019".
 [[case]]
 id = "pressreviews-album-search-quietus"
 source = "pressreviews"
 kind = "album"
 form = "search"
 query = "Burial - Tunes 2011 to 2019"
-identity = { artist = "Burial", title = "Tunes 2011 to 2019" }
-include = ["musicbrainz"]
+identity = { artist = "Burial", title = "Tunes, 2011 to 2019" }
 fact = { path = "texts.*.publication", value = "The Quietus", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/burial-tunes-2011-to-2019-review/" }
-live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14). Live MusicBrainz carries no review relation for this release group and its API is throttled with HTTP 503, so the seed cannot supply this link live."
 request = [
+  { method = "POST", url_prefix = "https://5ba25iqhlm-dsn.algolia.net/1/indexes/wp_searchable_posts/query", role = "api" },
   { method = "GET", url_prefix = "https://thequietus.com/quietus-reviews/album-of-the-week/burial-tunes-2011-to-2019-review/", role = "html", used_by_fact = true },
 ]
 
@@ -1456,7 +1459,7 @@ query = "Hen Ogledd - Discombobulated"
 identity = { artist = "Hen Ogledd", title = "Discombobulated" }
 include = ["musicbrainz"]
 fact = { path = "texts.*.publication", value = "The Wire", url_prefix = "https://www.thewire.co.uk/in-writing/essays/battered-but-persisting-hope-hen-ogledd-reviewed" }
-live_skip = "The route is implemented and the witness URL is real (observed 2026-12-14; the earlier hen-ogledd-reviewed URL is a dead 404). Live MusicBrainz carries no Wire review relation for this release group, its API is throttled with HTTP 503, and TRAWL meets an hCaptcha shell on this page."
+live_skip = "Open blocker by operator decision of 2026-12-14: every The Wire page answers an hCaptcha shell to this profile (tier 1 shell, tier 3 deadline), so its search stays unimplemented and the MusicBrainz seed that carried this link is throttled with HTTP 503; the row cannot run live."
 request = [
   { method = "GET", url_prefix = "https://www.thewire.co.uk/in-writing/essays/battered-but-persisting-hope-hen-ogledd-reviewed", role = "html", used_by_fact = true },
 ]
@@ -1465,7 +1468,7 @@ request = [
 source = "pressreviews"
 kind = "track"
 form = "search"
-reason = "The adapter requires a supported review URL from a previous pass. Available review and seed fixtures do not cover a track."
+reason = "The name search is implemented for tracks through Pitchfork's track-review rows (observed live 2026-12-14), but no track review page has been recorded; the corpus states facts only from observed content, and available fixtures cover album reviews."
 
 [[skip]]
 source = "pressreviews"
