@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.8.0 (2026-12-14)
+
+### ⚠ BREAKING CHANGES
+
+- **sources**: the pressreviews source is removed together with its
+  settings section and The Wire coverage; name the pitchfork and quietus
+  sources instead. Both keep the press group and the default selection,
+  which now numbers 21 sources.
+
+### Feat
+
+- **sources**: split press reviews into pitchfork and quietus sources
+
+### Fix
+
+- **deps**: raise the httpx and pydantic floors
+
 ## v0.7.0 (2026-12-14)
 
 ### Feat
