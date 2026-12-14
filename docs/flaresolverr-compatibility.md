@@ -708,3 +708,60 @@ so the provider paywall, not the caching rule, is now the recorded blocker.
 Nothing beyond the TRAWL ladder ran: the operator stopped the ladder after
 tier 3, so local Patchright and Nodriver attempts are excluded by decision,
 and no paid solver, proxy or partner API was configured.
+
+## Operator decisions and follow-up repairs, 2026-12-14
+
+The operator reviewed the blocked routes and decided: Rate Your Music, the
+Phonica search POST and The Wire stay open blockers; Last.fm keeps its Pro
+subscription support but the operator holds none, so it is a blocker de
+facto; 1001Tracklists retries on a matured session; Boomkat, Juno, Odesli,
+Beatport and MusicBrainz were investigated further.
+
+- **Odesli is fixed.** Live diagnosis separated two effects: song.link
+  answers TRAWL's tier-1 `wreq` fingerprint with an SSR payload of
+  `error 429`, while a plain request from the same public IP receives the
+  complete server-rendered page - the landing page never needed JavaScript.
+  Separately, song.link's embedded-URL path now redirects *track* lookups to
+  `/not-found` (albums still redirect to `album.link/s/<id>`). The adapter
+  requests the canonical per-entity page (`song.link/s/<id>` for tracks,
+  `album.link/s/<id>` for albums; commit `d2e47ef`), the corpus album rows
+  declare `album.link`, and both direct rows then passed live through plain
+  HTTPX with the Deezer link facts. The search rows still need the
+  MusicBrainz and Spotify seeds.
+- **1001Tracklists gained a reproducible clearance recipe.** Inside a
+  session that has run the search POST, the track page's 206 shell resolves
+  in about 70 seconds and `contentWaitForSelector` captures the content;
+  the policy now waits for `.bItm.oItm, #sDivTracklists, [itemprop=tracks]`
+  - a compound marker no 206 shell matches - and the source timeout covers
+  the browser-tier hop (commit `f62f161`). The live capture parses end to
+  end: the track page yields the candidate and fifteen set links, and the
+  set page yields the `Eric Hamilton` mix relation. The matrix row still
+  awaits a cool-down: after a day of challenge traffic, fresh session
+  contexts receive a 206 shell that no longer resolves within the budget,
+  so the run is scheduled for a later window rather than hammered.
+- **Boomkat and Juno search are service-side dead ends as pinned.** The
+  search pages are client-side apps; tier 1 returns the unrendered shell,
+  and in the browser tiers the navigation never completes - Boomkat's
+  search shows `no-response` for the whole budget, Juno's dies on the
+  service's hard-coded 30-second `goto` cap (`Math.min(budget, 30_000)` in
+  `packages/tiers/src/tiers/browser.ts`). The cap is not configurable in
+  TRAWL 2.0.0; raising it means patching the service and revalidating the
+  pinned digest. Product pages are unaffected (both pass at tiers 1 and 3).
+- **MusicBrainz is an egress-side limit, not a Deadwax defect.** The client
+  sends the identifying `deadwax/<version> (+contact)` User-Agent the WS/2
+  policy asks for. Single spaced requests intermittently pass (the seed
+  fetches for this report succeeded), but every sustained flow - the matrix
+  burst at 1 rps, and even one case paced at 5 seconds - receives HTTP 503
+  on its first request, for the third consecutive day. The egress IP's
+  rolling budget appears consumed by other tenants. The options are a retry
+  from a quieter window or egress, or recording the environment blocker.
+- **Beatport's album-search hop** stays non-critical: on a warm session the
+  release page revalidation answers origin 304 with no body, and on a cold
+  service the first tier-3 fetch alone exceeds the request budget. A
+  patient retry at the right session temperature passes, as the album-url
+  row did.
+
+After the repairs, seventeen of the nineteen HTML adapters hold live facts
+(sixteen through TRAWL, Odesli through its ordinary HTTPX route), and
+`uv run poe check` passes 2007 tests at 97.46% coverage with the strict
+docs build.

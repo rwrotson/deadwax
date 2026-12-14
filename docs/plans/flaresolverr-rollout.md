@@ -1582,3 +1582,33 @@ numbering in force when it was written.
   `uv run poe check`, the strict ProperDocs build and `git diff --check`
   passed with each repair; the final run after the evidence entries is
   recorded below.
+
+### 2026-12-14. Operator decisions and follow-up repairs
+
+- The operator decided the blocked routes: Rate Your Music, the Phonica
+  search POST and The Wire stay open blockers; Last.fm stays supported for
+  a Pro subscription the operator does not hold; 1001Tracklists retries on
+  a matured session; Boomkat, Juno, Odesli, Beatport and MusicBrainz were
+  investigated further.
+- Odesli is fixed (`d2e47ef`): song.link's SSR needs no JavaScript for an
+  ordinary client (the 429 answered TRAWL's tier-1 wreq fingerprint only),
+  and the embedded-URL path form now redirects tracks to `/not-found`, so
+  the adapter requests the canonical `song.link/s/<id>` and
+  `album.link/s/<id>` pages. Both direct corpus rows passed live through
+  plain HTTPX with the Deezer link facts.
+- 1001Tracklists gained the reproducible clearance recipe (`f62f161`): a
+  compound `contentWaitForSelector` that no 206 shell matches, and a source
+  timeout covering the browser-tier hop. The live track capture parses to
+  the candidate, set links and the `Eric Hamilton` relation; the matrix row
+  waits for the site's challenge state to cool, per the no-hammering rule.
+- Boomkat and Juno search pages die on TRAWL 2.0.0's hard-coded 30-second
+  `goto` cap (`no-response` for Boomkat, `goto: Timeout` for Juno); raising
+  it means patching the service and revalidating the digest. MusicBrainz
+  answers HTTP 503 to any sustained flow from this egress while single
+  spaced requests pass, for the third day; the honest blocker is the
+  egress's rolling budget. The [compatibility
+  report](../flaresolverr-compatibility.md#operator-decisions-and-follow-up-repairs-2026-12-14)
+  carries the details.
+- After the repairs, seventeen of the nineteen HTML adapters hold live
+  facts, `uv run poe check` passed 2007 tests at 97.46% coverage, and the
+  strict ProperDocs build passed.
