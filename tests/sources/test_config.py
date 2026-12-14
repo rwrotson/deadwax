@@ -234,7 +234,8 @@ def test_default_set_and_concurrency() -> None:
             "deezer",
             "hardwax",
             "nts",
-            "pressreviews",
+            "pitchfork",
+            "quietus",
             "ra",
             "soundcloud",
             "soundohm",
@@ -340,7 +341,8 @@ HTML_SOURCES = (
     "genius",
     "allmusic",
     "albumoftheyear",
-    "pressreviews",
+    "pitchfork",
+    "quietus",
     "ra",
     "wfmu",
     "rateyourmusic",
@@ -436,10 +438,11 @@ def test_selectors_use_the_page_wait_of_the_pinned_service() -> None:
     assert config.sources.odesli.trawl == TrawlPolicy(
         max_tier=3, content_wait_for_selector="#__next"
     )
-    # The search page and the review pages are server-rendered, and the Quietus
+    # Pitchfork's search page and review pages are server-rendered, and the Quietus
     # search rides the publication's own Algolia backend on the API client, so
     # tier 1 answers every request and no browser-tier wait is needed.
-    assert config.sources.pressreviews.trawl == TrawlPolicy(max_tier=3)
+    assert config.sources.pitchfork.trawl == TrawlPolicy(max_tier=3)
+    assert config.sources.quietus.trawl == TrawlPolicy(max_tier=3)
     assert config.sources.bleep.trawl == TrawlPolicy(
         max_tier=3,
         skip_http=True,

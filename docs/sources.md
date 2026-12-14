@@ -15,7 +15,7 @@ Every source belongs to one group: `core`, `shops`, `press`, `catalogues`, `radi
 Without `--sources`, a lookup uses `DEADWAX_DEFAULT_SOURCES`, which accepts source and group names. Its default contains 20 sources.
 
 ```text
-musicbrainz,itunes,odesli,bandcamp,wikipedia,discogs,listenbrainz,secondhandsongs,kexp,spotify,youtube,genius,deezer,hardwax,nts,pressreviews,ra,soundcloud,soundohm,wfmu
+musicbrainz,itunes,odesli,bandcamp,wikipedia,discogs,listenbrainz,secondhandsongs,kexp,spotify,youtube,genius,deezer,hardwax,nts,pitchfork,quietus,ra,soundcloud,soundohm,wfmu
 ```
 
 Use `--sources` to opt into Album of the Year, AllMusic, Beatport, Bleep, Boomkat, Forced Exposure, Juno, Last.fm, Norman Records, Phonica, Rate Your Music, WhoSampled, and 1001Tracklists. The automatic headed fallback still applies to eligible challenges in headless browsers. `DEADWAX_SOURCES__<SOURCE>__ENABLED=false` disables an individual source even when selected.
@@ -27,7 +27,7 @@ Use `--sources` to opt into Album of the Year, AllMusic, Beatport, Bleep, Boomka
 1. **URL resolution.** For a URL query, the first ready source that recognises the URL reads it alone. Its record becomes the reference, and for a URL that does not reveal its kind it sets the kind. MusicBrainz and Discogs resolve their artist and label URLs. Last.fm resolves its artist URLs when it is selected, and Bandcamp reads the account page to determine whether it belongs to an artist or a label. Spotify reads its own track and album URLs when it has credentials. MusicBrainz can resolve them without Spotify credentials.
 2. **Identity pass.** MusicBrainz finds the recording, release group, artist, or label. For artists and labels, it passes MusicBrainz and Discogs IDs, Wikidata IDs, and links such as Bandcamp account pages to the enrichment sources. For tracks and albums it can also pass ISRCs, barcodes, and streaming links.
 3. **Enrichment pass.** All other sources except those of the links pass run concurrently, at most `concurrency` at once. Each one uses the IDs and links from the identity pass first and falls back to its own search.
-4. **Links pass.** Odesli opens the song.link page of a streaming URL found by any earlier source, such as the Apple Music link from iTunes. YouTube searches uploads of the record. Press reviews and Resident Advisor read the review links the earlier sources found.
+4. **Links pass.** Odesli opens the song.link page of a streaming URL found by any earlier source, such as the Apple Music link from iTunes. YouTube searches uploads of the record. Pitchfork, The Quietus and Resident Advisor read the review links the earlier sources found, or search for the record by name.
 
 Each source runs under its own `timeout` setting, else under `adapter_timeout` (30 s); only 1001Tracklists has its own by default (120 s). `--timeout` replaces both for every source of that run, while a saved `adapter_timeout` leaves the sources' own in place. When a request other than the one for the record itself fails, or is still running 2 s before the timeout, the source keeps what it has read and reports the failure in `errors`. Waiting for another source to release a shared persistent browser profile does not consume that budget; active fetching and parsing do. A full lookup may take longer as browser sources queue for the profile. Each request may take `http.timeout` (15 s) per phase, but an httpx request gives up on opening its connection after 5 s and retries it, so a stalled connect does not use up half of a source's budget. Every candidate passes the version-aware matching gate described in [Output](output.md).
 
@@ -37,7 +37,7 @@ Each source runs under its own `timeout` setting, else under `adapter_timeout` (
 |------|---------|------|
 | 1, identity and links | MusicBrainz, iTunes Search, Deezer | Identity of the recording, release, artist, or label and links; only MusicBrainz runs in the identity pass, the other two in the enrichment pass |
 | 2, enrichment | Discogs, Bandcamp, Last.fm, Wikipedia/Wikidata, ListenBrainz, SecondHandSongs, Genius, Album of the Year, Rate Your Music, KEXP, NTS, WFMU, 1001Tracklists, Spotify, SoundCloud, Beatport, Hard Wax, Soundohm, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, WhoSampled | Tags, credits, texts, relations, metrics, artwork |
-| 3, links | Odesli, YouTube, press reviews, Resident Advisor | Listening links; reviews found through links of earlier passes |
+| 3, links | Odesli, YouTube, Pitchfork, The Quietus, Resident Advisor | Listening links; reviews found through links of earlier passes or by name |
 
 The README lists deferred sources and those deadwax will not use.
 
@@ -239,11 +239,17 @@ Phonica is opt-in. It uses headless Patchright and sends search POSTs from the b
 - **Tracks:** a track query searches releases and accepts one, such as the track's single, only when its tracklist lists the track; the track is related to that release, and the release's scores keep the release-group scope.
 - **Limits:** Cloudflare refuses direct requests, and its Turnstile check needs a click that a headless page never gets, so the source runs in hidden mode by default; with `http.browser_auto_solve` the hidden window is clicked, though the challenge may still end `blocked`. Plain httpx and impersonation always meet the challenge, so the source goes straight to Nodriver, whose click cleared the Turnstile more often than Patchright's, and Nodriver gets the whole adapter timeout; Patchright runs only when Nodriver is not installed or fails with time left. Hidden Nodriver uses a temporary profile, so each lookup clicks afresh, in about 10–15 s. The parser was checked against saved real pages, and live lookups succeeded through a headed Patchright persistent profile after a manual challenge solve.
 
-## Press reviews
+## Pitchfork
 
 - **Pass:** links; in the default set; group `press`.
-- **Contributes:** full accessible review text, author, score when present, and review-page provenance from Pitchfork, The Quietus, and The Wire.
-- **Limits:** reads review links found by earlier sources, and when none exist it searches the publications by name — Pitchfork first, through its server-rendered search page, then The Quietus, through the Algolia search backend its own pages configure; a record both publications reviewed yields both texts, the way several linked review pages do. The Wire stays out of the search: its pages answer an hCaptcha shell at every transport (an open blocker), and only a link found by an earlier source reaches its parser. A publication whose search or page fails is recorded as an error and the search moves on.
+- **Contributes:** full accessible review text, author, and the score when present, with review-page provenance.
+- **Limits:** reads a Pitchfork review link found by earlier sources, and without one it searches the site's server-rendered search page by name. Both requests are plain tier-1 GETs; inaccessible pages and pages without a matching record contribute no text.
+
+## The Quietus
+
+- **Pass:** links; in the default set; group `press`.
+- **Contributes:** full accessible review text and author, with review-page provenance.
+- **Limits:** reads a Quietus review link found by earlier sources, and without one it queries the Algolia search backend the publication's own pages configure, reading the record out of the review headline. The backend is reached through the plain-HTTP API client; review pages are plain tier-1 GETs. The Wire, the third publication the facade once covered, was dropped on 2026-12-14: every page of the site answers an hCaptcha shell to this profile, an open blocker.
 
 ## Resident Advisor
 
@@ -431,7 +437,7 @@ DataDome. Tier 4 needs a residential proxy and stays an operator decision.
 | Browser-first GET | Beatport, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, Album of the Year, Rate Your Music, WhoSampled, 1001Tracklists | `skip_http` starts at tier 2 |
 | Tier-1 GET | Juno | Tier 1 serves the server-rendered pages; the browser tiers meet the service's 30-second goto cap (observed live on 2026-12-14) |
 | Page wait | Odesli (`#__next`), Bleep (`.product-page.release, .track-list .track`) | `contentWaitForSelector` before the browser page is read |
-| Plain GET | Deezer, Bandcamp, Genius, Press Reviews | Tier 3, no method or host beyond the GET contract |
+| Plain GET | Deezer, Bandcamp, Genius, Pitchfork, The Quietus | Tier 3, no method or host beyond the GET contract |
 
 Bandcamp's autocomplete and mobile JSON stay on HTTPX and no TRAWL POST
 is granted. Genius sends its API token only on HTTPX; its song HTML uses
@@ -542,7 +548,7 @@ registry offline by default. It checks both search and direct URL
 coverage for each supported kind, including opt-in and unconfigured
 adapters. Run with `--live` for permitted scenarios. Add `--force-live`
 to run scenarios that carry a `live_skip` entry, such as Rate Your Music,
-WhoSampled, Beatport and Press Reviews. `--force-live` still requires
+WhoSampled and Beatport. `--force-live` still requires
 `--live` and does not bypass missing credentials, an unavailable seed, a
 halted source or any other stop rule. Select individual adapters and
 scenarios with repeatable `--source` and `--case` options. Use `--config`

@@ -581,7 +581,7 @@ def test_describe_sources() -> None:
         "wikipedia", "listenbrainz", "secondhandsongs", "kexp", "youtube", "soundcloud",
         "beatport", "hardwax", "soundohm", "juno", "forcedexposure", "bleep", "phonica",
         "boomkat", "norman", "genius",
-        "allmusic", "albumoftheyear", "pressreviews", "ra", "nts", "wfmu",
+        "allmusic", "albumoftheyear", "pitchfork", "quietus", "ra", "nts", "wfmu",
         "rateyourmusic", "whosampled", "tracklists",
     ]  # fmt: skip
     assert sources["musicbrainz"].pass_ is Pass.IDENTITY

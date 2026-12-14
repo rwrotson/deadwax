@@ -79,8 +79,10 @@ The pages below are generated from public objects in `src/deadwax/`. Names expor
 | `deadwax.sources.adapters.whosampled.parse` | Turn WhoSampled responses into identity and facts |
 | `deadwax.sources.adapters.tracklists.adapter` | Read DJ sets containing a track |
 | `deadwax.sources.adapters.tracklists.parse` | Turn 1001Tracklists responses into identity and facts |
-| `deadwax.sources.adapters.pressreviews.adapter` | Read linked reviews from Pitchfork, The Quietus, and The Wire |
-| `deadwax.sources.adapters.pressreviews.parse` | Turn press review responses into identity and facts |
+| `deadwax.sources.adapters.pitchfork.adapter` | Read linked or searched Pitchfork reviews |
+| `deadwax.sources.adapters.pitchfork.parse` | Turn Pitchfork responses into identity and facts |
+| `deadwax.sources.adapters.quietus.adapter` | Read linked or searched The Quietus reviews |
+| `deadwax.sources.adapters.quietus.parse` | Turn The Quietus responses into identity and facts |
 | `deadwax.sources.adapters.ra.adapter` | Read linked Resident Advisor reviews and biographies |
 | `deadwax.sources.adapters.ra.parse` | Turn Resident Advisor responses into identity and facts |
 | `deadwax.sources.adapters.ra.models` | Model Resident Advisor GraphQL responses |

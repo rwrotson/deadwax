@@ -21,7 +21,8 @@ from deadwax.sources.adapters.norman import NormanAdapter
 from deadwax.sources.adapters.nts import NtsAdapter
 from deadwax.sources.adapters.odesli import OdesliAdapter
 from deadwax.sources.adapters.phonica import PhonicaAdapter
-from deadwax.sources.adapters.pressreviews import PressAdapter
+from deadwax.sources.adapters.pitchfork import PitchforkAdapter
+from deadwax.sources.adapters.quietus import QuietusAdapter
 from deadwax.sources.adapters.ra import ResidentAdvisorAdapter
 from deadwax.sources.adapters.rateyourmusic import RateYourMusicAdapter
 from deadwax.sources.adapters.secondhandsongs import SecondHandSongsAdapter
@@ -64,7 +65,8 @@ ADAPTERS: tuple[type[HttpAdapter], ...] = (
     GeniusAdapter,
     AllMusicAdapter,
     AlbumOfTheYearAdapter,
-    PressAdapter,
+    PitchforkAdapter,
+    QuietusAdapter,
     ResidentAdvisorAdapter,
     NtsAdapter,
     WfmuAdapter,

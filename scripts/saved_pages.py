@@ -19,7 +19,7 @@ KEPT_ITEMS = 12
 KEPT_BLOCKS = {
     "juno": ("#product-page-music", ".product-list"),
     "phonica": ("#page-single",),
-    "pressreviews": (".summary-item",),
+    "pitchfork": (".summary-item",),
 }
 
 # Markup that parsers never read and that may carry session data.

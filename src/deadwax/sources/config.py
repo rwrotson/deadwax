@@ -221,7 +221,8 @@ DEFAULT_SOURCES: tuple[str, ...] = (
     "deezer",
     "hardwax",
     "nts",
-    "pressreviews",
+    "pitchfork",
+    "quietus",
     "ra",
     "soundcloud",
     "soundohm",
@@ -800,15 +801,23 @@ class NormanSettings(SourceSettings):
     trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3, skip_http=True)
 
 
-class PressReviewsSettings(SourceSettings):
-    """Settings of the press review source (Pitchfork, The Quietus, The Wire)."""
+class PitchforkSettings(SourceSettings):
+    """Settings of the Pitchfork review source."""
 
     rate: float = _rate(0.5)
-    # Every request this source sends stays a plain GET on tier 1: Pitchfork's search
-    # page and both publications' review pages are server-rendered, and the Quietus
-    # search rides the publication's own Algolia backend through the API client, so
-    # no browser tier, wait selector or POST grant is needed. The Wire is unreachable
-    # behind an hCaptcha shell at every tier (recorded blocker) and is not searched.
+    # Every request this source sends is a plain GET answered on tier 1: Pitchfork's
+    # search page and review pages are server-rendered (observed 2026-12-14), so no
+    # browser tier, wait selector or POST grant is needed.
+    trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3)
+
+
+class QuietusSettings(SourceSettings):
+    """Settings of the The Quietus review source."""
+
+    rate: float = _rate(0.5)
+    # The review pages are server-rendered and serve at tier 1; the search rides the
+    # publication's own Algolia backend through the plain-HTTP API client, which never
+    # touches TRAWL, so no browser tier, wait selector or POST grant is needed.
     trawl: TrawlPolicy | None = TrawlPolicy(max_tier=3)
 
 
@@ -925,7 +934,8 @@ class PerSourceSettings(_Model):
     phonica: PhonicaSettings = PhonicaSettings()
     boomkat: BoomkatSettings = BoomkatSettings()
     norman: NormanSettings = NormanSettings()
-    pressreviews: PressReviewsSettings = PressReviewsSettings()
+    pitchfork: PitchforkSettings = PitchforkSettings()
+    quietus: QuietusSettings = QuietusSettings()
     ra: ResidentAdvisorSettings = ResidentAdvisorSettings()
     nts: NtsSettings = NtsSettings()
     wfmu: WfmuSettings = WfmuSettings()

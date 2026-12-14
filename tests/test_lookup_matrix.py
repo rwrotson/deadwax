@@ -95,11 +95,11 @@ def _release_group(*, review_url: str | None = None) -> httpx.Response:
     )
 
 
-def _review_case(publication: str, url: str) -> Case:
+def _review_case(source: str, publication: str, url: str) -> Case:
     return Case.model_validate(
         {
-            "id": "pressreviews-from-musicbrainz",
-            "source": "pressreviews",
+            "id": f"{source}-from-musicbrainz",
+            "source": source,
             "kind": "album",
             "form": "url",
             "query": _MB_ALBUM,
@@ -843,17 +843,21 @@ def test_two_producer_routes_stay_unconfirmed() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("publication", "url", "review_class"),
+    ("source", "publication", "url", "review_class"),
     [
-        ("Pitchfork", "https://pitchfork.com/reviews/albums/example/", "body__inner-container"),
-        ("The Quietus", "https://thequietus.com/reviews/example/", "article-content"),
-        ("The Wire", "https://www.thewire.co.uk/in-writing/essays/example", "body"),
+        (
+            "pitchfork",
+            "Pitchfork",
+            "https://pitchfork.com/reviews/albums/example/",
+            "body__inner-container",
+        ),
+        ("quietus", "The Quietus", "https://thequietus.com/reviews/example/", "article-content"),
     ],
 )
 async def test_press_uses_prior_pass_but_attributes_only_its_own_fact(
-    publication: str, url: str, review_class: str
+    source: str, publication: str, url: str, review_class: str
 ) -> None:
-    case = _review_case(publication, url)
+    case = _review_case(source, publication, url)
     seed_only = case.model_copy(
         update={
             "id": "press-must-not-inherit-musicbrainz-fact",
@@ -873,13 +877,10 @@ async def test_press_uses_prior_pass_but_attributes_only_its_own_fact(
                 return _release_group(review_url=url)
             return httpx.Response(200, json={"id": _ARTIST_ID, "name": "Burial"})
         assert _origin_url(request) == url
-        wire_title = (
-            "<p><strong>Burial</strong><em>Untrue</em></p>" if publication == "The Wire" else ""
-        )
         return _remote_page(
             url,
             f'<article class="article"><h1>Untrue</h1><span class="artist">Burial</span>'
-            f'<div class="{review_class}">{wire_title}<p>A controlled review.</p></div></article>',
+            f'<div class="{review_class}"><p>A controlled review.</p></div></article>',
         )
 
     positive, negative = await run_lookup_matrix(
@@ -893,7 +894,7 @@ async def test_press_uses_prior_pass_but_attributes_only_its_own_fact(
     assert positive.flaresolverr_calls == 1
     assert {
         attempt.source for attempt in positive.attempts if attempt.number in positive.fact_attempts
-    } == {"pressreviews"}
+    } == {source}
     assert negative.fact != "pass"
     assert negative.fact_attempts == ()
 
