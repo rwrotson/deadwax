@@ -895,3 +895,24 @@ The offline corpus check still validates 33 adapters, 108 scenarios and
 35 unavailable operations. `uv run poe check` passes 2016 tests at
 97.45% coverage, the strict docs build passes, and `git diff --check` is
 clean.
+
+### Odesli fallback seed verified through Deezer, 2026-12-14
+
+The operator confirmed the adapter's hard-coded seed order - `spotify,
+apple_music, deezer, tidal, youtube_music, youtube` - and declined a
+configurable setting, so `_SEED_SERVICES` stays as it is: the runtime fallback
+already takes the first link any earlier pass supplied. What was missing was
+live coverage of the *fallback branch itself*: every corpus row seeded through
+Spotify, whose canonical `s/<id>` request never touches the quoted-URL form
+`parse.page_url` uses for other services - the same surface song.link broke
+for track lookups earlier this month.
+
+The new row `odesli-track-search-deezer` seeds the same record through
+Deezer's keyless API (search answer: track `138539973`). Live observation:
+the quoted request redirects 302 to the deezer-keyed canonical page
+`https://song.link/d/138539973`, which serves the record's links with no SSR
+error. The row then passed live through plain HTTPX with the Deezer link fact
+and its request check attributed, so both seed branches of the Odesli route -
+the canonical Spotify page and the quoted-URL redirect - now carry live
+evidence. The offline corpus check lists 109 scenarios; no test pins the
+scenario count.

@@ -175,6 +175,23 @@ request = [
   { method = "GET", url_prefix = "https://song.link/", role = "html", used_by_fact = true, final_url_prefix = "https://song.link/s/6LgJvl0Xdtc73RJ1mmpotq" },
 ]
 
+# The same record seeded through Deezer instead of Spotify: the quoted-URL form
+# of the page request redirects to the deezer-keyed canonical page, exercising
+# the fallback branch of parse.page_url that the Spotify row never touches
+# (observed live on 2026-12-14: 302 to song.link/d/138539973 with the fact link).
+[[case]]
+id = "odesli-track-search-deezer"
+source = "odesli"
+kind = "track"
+form = "search"
+query = "Radiohead - Paranoid Android"
+identity = { artist = "Radiohead", title = "Paranoid Android" }
+include = ["deezer"]
+fact = { path = "links.*.url", value = "https://www.deezer.com/track/138539973", url_prefix = "https://song.link/d/138539973" }
+request = [
+  { method = "GET", url_prefix = "https://song.link/", role = "html", used_by_fact = true, final_url_prefix = "https://song.link/d/138539973" },
+]
+
 # The input is a streaming URL, which redirects to the fact-producing page.
 [[case]]
 id = "odesli-track-url"

@@ -1664,3 +1664,19 @@ numbering in force when it was written.
   `docs/flaresolverr-compatibility.md` "Press Reviews search decoupled
   from MusicBrainz, 2026-12-14" and
   `/private/var/.../T/opencode/deadwax-stage9-live/9.8-*`.
+
+### 2026-12-14. Odesli fallback seed verified through Deezer
+
+- The operator confirmed the hard-coded seed order (`_SEED_SERVICES`) and
+  declined a configurable setting; no code changed for either point. The
+  missing piece was live coverage of the fallback branch: every corpus row
+  seeded through Spotify, so the quoted-URL request form other services use
+  was never exercised live.
+- The new corpus row `odesli-track-search-deezer` seeds through Deezer's
+  keyless API. Live observation: the quoted request redirects to the
+  deezer-keyed page `https://song.link/d/138539973`, and the row passed live
+  through HTTPX with its request check attributed. Both Odesli seed branches
+  now carry live evidence; the offline corpus check lists 109 scenarios. The
+  [compatibility
+  report](../flaresolverr-compatibility.md#odesli-fallback-seed-verified-through-deezer-2026-12-14)
+  records the run.
