@@ -83,6 +83,7 @@ def guard_requests(check: Callable[[str], None]) -> Iterator[None]:
 
 
 _NOT_FOUND = 404
+_NOT_MODIFIED = 304
 
 # Header of the cache entry that remembers a page refused by bot protection.
 _BLOCKED_HEADER = "x-deadwax-blocked"
@@ -438,6 +439,8 @@ class HttpClient:
         }
         if exchange.route is not None:
             fields["route"] = exchange.route
+        if exchange.origin_not_modified:
+            fields["origin_not_modified"] = True
         if response is not None:
             fields |= {
                 "status": response.status,
@@ -452,7 +455,11 @@ class HttpClient:
                 and (snippet := _refusal_snippet(response)) is not None
             ):
                 fields["snippet"] = snippet
-        remote = response.remote if response is not None else exchange.remote
+        remote = (
+            response.remote
+            if response is not None and exchange.cache != "stale"
+            else exchange.remote
+        )
         if remote is not None:
             fields["remote"] = {
                 "service": remote.service,
@@ -546,7 +553,13 @@ class HttpClient:
             challenge=response.challenge,
             remote=response.remote,
         )
-        if cache is not None and response.status is not None and response.ok:
+        remote_html = response.content and exchange.fetchers[-1] in REMOTE_HTML_STEPS
+        if (
+            cache is not None
+            and exchange.cache != "stale"
+            and response.ok
+            and (response.status is not None or remote_html)
+        ):
             await cache.put(key, response, self.settings.ttl)
         elif cache is not None and response.status == _NOT_FOUND:
             await cache.put(key, response, self.settings.not_found_ttl)
@@ -580,6 +593,32 @@ class HttpClient:
             exchange.fetchers.pop()
             raise
 
+    async def _send_limited(
+        self, step: Escalation, request: Request, exchange: Exchange
+    ) -> Response:
+        self._check_request_guard()
+        host = urlsplit(request.url).hostname or ""
+        await self._resources.limiters.get(host, self.settings.rate).acquire()
+        if step in REMOTE_HTML_STEPS:
+            async with self._resources.remote_html_slots:
+                return await self._send(step, request, exchange)
+        return await self._send(step, request, exchange)
+
+    async def _recover_not_modified(
+        self, step: Escalation, request: Request, safe_url: str, exchange: Exchange
+    ) -> Response:
+        cache = self._resources.cache
+        if cache is not None:
+            key = cache_key(self.spec.source, request, self.spec.secret_params)
+            stale = await cache.get(key, allow_stale=True)
+            if stale is not None and (
+                request.required_marker is None or request.required_marker in stale.content
+            ):
+                exchange.cache = "stale"
+                return stale
+        trace(logger, TraceEvent.HTTP_RETRY, url=safe_url, status=_NOT_MODIFIED, delay_s=0)
+        return await self._send_limited(step, request, exchange)
+
     async def _attempt(
         self,
         step: Escalation,
@@ -588,26 +627,40 @@ class HttpClient:
         exchange: Exchange,
     ) -> Response:
         """Send one request through a transport, retrying on 429, 5xx, and network errors."""
-        host = urlsplit(request.url).hostname or ""
-        limiter = self._resources.limiters.get(host, self.settings.rate)
         rng = self._resources.rng
         attempt = 0
 
         while True:
-            self._check_request_guard()
-            await limiter.acquire()
-            if step in REMOTE_HTML_STEPS:
-                async with self._resources.remote_html_slots:
-                    return await self._send(step, request, exchange)
             try:
-                response = await self._send(step, request, exchange)
+                response = await self._send_limited(step, request, exchange)
             except TransportError as error:
-                if attempt >= self._policy.retries:
+                if step in REMOTE_HTML_STEPS or attempt >= self._policy.retries:
                     raise
                 delay = self._policy.backoff(attempt, rng)
                 trace(logger, TraceEvent.HTTP_RETRY, url=safe_url, error=str(error), delay_s=delay)
             else:
-                if attempt >= self._policy.retries or not self._should_retry(response):
+                if (
+                    response.status == _NOT_MODIFIED
+                    and not exchange.origin_not_modified
+                    and self.spec.source == "beatport"
+                    and request.method == "GET"
+                    and response.challenge is None
+                    and detect_challenge(
+                        response.status,
+                        response.headers,
+                        response.content,
+                        refusal_markers=self.spec.refusal_markers,
+                    )
+                    is None
+                ):
+                    exchange.remote = response.remote
+                    exchange.origin_not_modified = True
+                    return await self._recover_not_modified(step, request, safe_url, exchange)
+                if (
+                    step in REMOTE_HTML_STEPS
+                    or attempt >= self._policy.retries
+                    or not self._should_retry(response)
+                ):
                     return response
                 retry_after = response.headers.get("retry-after")
                 delay = self._policy.delay(attempt, retry_after, rng, self._resources.now())

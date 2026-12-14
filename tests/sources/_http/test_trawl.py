@@ -7,14 +7,17 @@ from typing import Any
 import httpx
 import pytest
 
-from deadwax.core import TRACE_ATTRIBUTE, BlockedError, NotFoundError
+from deadwax.core import TRACE_ATTRIBUTE, BlockedError, NotFoundError, SourceError
 from deadwax.sources import Escalation, LookupConfig
 from deadwax.sources._http import (
     ClientSpec,
     HttpClient,
     HttpResources,
     Profile,
+    Request,
+    Response,
     ResponseCache,
+    cache_key,
 )
 from deadwax.sources._http.messages import TransportError
 
@@ -580,6 +583,92 @@ async def test_native_browser_status_may_be_synthetic(caplog: pytest.LogCaptureF
     (fields,) = _trawl_records(caplog)
     assert fields["fetch_method"] == "browser"
     assert fields["session_reused"] is True
+
+
+@pytest.mark.asyncio
+async def test_native_browser_page_is_cached_across_client_lifetimes(tmp_path: Path) -> None:
+    calls = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return _page(tier=2)
+
+    path = tmp_path / "cache.sqlite"
+    for _ in range(2):
+        cache = ResponseCache(path)
+        try:
+            async with _client(httpx.MockTransport(handle), cache=cache) as client:
+                response = await client.get(_URL + "html", required_marker=b"Rendered page")
+                assert response.status is None
+                assert response.text == "<p>Rendered page</p>"
+        finally:
+            cache.close()
+
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("expired_by", "marker", "second_status"),
+    [
+        (None, b"Rendered", 200),
+        (None, b"Rendered", 304),
+        (None, b"Rendered", 404),
+        (1, b"Rendered", None),
+        (1, b"fresh", 200),
+        (86401, b"Rendered", 304),
+    ],
+)
+async def test_beatport_not_modified(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    expired_by: float | None,
+    marker: bytes,
+    second_status: int | None,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="deadwax")
+    now = 100.0
+    status_codes = iter([304, second_status])
+    urls: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        urls.append(json.loads(request.content)["url"])
+        status = next(status_codes)
+        return _page(statusCode=status, tier=2, html="<p>Rendered fresh page</p>")
+
+    url = _URL + "html"
+    path = tmp_path / "cache.sqlite"
+    key = cache_key("beatport", Request("GET", url), ())
+    if expired_by is not None:
+        cache = ResponseCache(path, clock=lambda: now)
+        await cache.put(key, Response(url, None, b"<p>Rendered stale page</p>"), ttl=10)
+        cache.close()
+        now += 10 + expired_by
+
+    cache = ResponseCache(path, clock=lambda: now)
+    try:
+        async with _client(httpx.MockTransport(handle), source="beatport", cache=cache) as client:
+            if second_status is None:
+                assert (
+                    await client.get(url, required_marker=marker)
+                ).text == "<p>Rendered stale page</p>"
+                assert await cache.get(key) is None
+                assert _request_record(caplog)["cache"] == "stale"
+            elif second_status == 304:
+                with pytest.raises(SourceError, match="HTTP 304"):
+                    await client.get(url, required_marker=marker)
+            elif second_status == 404:
+                with pytest.raises(NotFoundError):
+                    await client.get(url, required_marker=marker)
+            else:
+                assert (
+                    await client.get(url, required_marker=marker)
+                ).text == "<p>Rendered fresh page</p>"
+        assert _request_record(caplog)["origin_not_modified"] is True
+    finally:
+        cache.close()
+    assert urls == [url] * (1 if second_status is None else 2)
 
 
 @pytest.mark.parametrize(

@@ -51,6 +51,7 @@ class Exchange:
     attempts: int = 0
     route: str | None = None
     remote: RemoteTrace | None = None
+    origin_not_modified: bool = False
 
 
 class OpenBlockError(BlockedError):

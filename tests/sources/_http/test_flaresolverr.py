@@ -59,7 +59,7 @@ def test_server_backend_replaces_only_permitted_local_browser_steps() -> None:
 
 
 @pytest.mark.asyncio
-async def test_remote_html_keeps_final_url_and_unknown_status_without_caching(
+async def test_remote_html_keeps_final_url_and_unknown_status_in_cache(
     tmp_path: Path,
 ) -> None:
     requests: list[httpx.Request] = []
@@ -73,13 +73,12 @@ async def test_remote_html_keeps_final_url_and_unknown_status_without_caching(
     try:
         async with _client(httpx.MockTransport(handle), cache=cache, marker=b"<html>") as client:
             response = await client.get(URL, params={"q": "A B"})
-            await client.get(URL, params={"q": "A B"})
+            assert await client.get(URL, params={"q": "A B"}) == response
     finally:
         cache.close()
     assert response.status is None
     assert (response.url, response.text) == (final_url, "<html>Édition</html>")
-    assert len(requests) == 2
-    sent = requests[0]
+    (sent,) = requests
     assert (sent.method, str(sent.url)) == ("POST", SOLVER)
     assert sent.extensions["timeout"]["read"] == 15.0
     assert json.loads(sent.content) == {

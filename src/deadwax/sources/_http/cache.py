@@ -15,6 +15,9 @@ from deadwax.sources.config import CacheSettings
 logger = logging.getLogger(__name__)
 
 _SELECT = "select url, status, headers, content from responses where key = ? and expires >= ?"
+_UNKNOWN_STATUS = 0
+_STALE_WINDOW = 86400
+_SELECT_USABLE = _SELECT + " and (status = 0 or status between 200 and 299) and length(content) > 0"
 _SCHEMA = """
 create table if not exists responses (
     key text primary key,
@@ -46,18 +49,34 @@ class ResponseCache:
             self._connection = sqlite3.connect(path, check_same_thread=False)
             with self._connection:
                 self._connection.execute(_SCHEMA)
-                self._connection.execute("delete from responses where expires < ?", (clock(),))
+                now = clock()
+                self._connection.execute(
+                    "delete from responses where expires < ? - case"
+                    " when (status = 0 or status between 200 and 299) and length(content) > 0"
+                    " then ? else 0 end",
+                    (now, _STALE_WINDOW),
+                )
         except (OSError, sqlite3.Error) as error:
             message = f"cannot open the response cache at {path}: {error}"
             raise ConfigurationError(message) from error
 
-    def _get(self, key: str) -> Response | None:
+    def _get(self, key: str, allow_stale: bool) -> Response | None:
+        cutoff = self._clock()
+        query = _SELECT
+        if allow_stale:
+            cutoff -= _STALE_WINDOW
+            query = _SELECT_USABLE
         with self._lock:
-            row = self._connection.execute(_SELECT, (key, self._clock())).fetchone()
+            row = self._connection.execute(query, (key, cutoff)).fetchone()
         if row is None:
             return None
         url, status, headers, content = row
-        return Response(url=url, status=status, content=content, headers=json.loads(headers))
+        return Response(
+            url=url,
+            status=None if status == _UNKNOWN_STATUS else status,
+            content=content,
+            headers=json.loads(headers),
+        )
 
     def _put(self, key: str, response: Response, ttl: float) -> None:
         with self._lock, self._connection:
@@ -66,17 +85,17 @@ class ResponseCache:
                 (
                     key,
                     response.url,
-                    response.status,
+                    _UNKNOWN_STATUS if response.status is None else response.status,
                     json.dumps(dict(response.headers)),
                     response.content,
                     self._clock() + ttl,
                 ),
             )
 
-    async def get(self, key: str) -> Response | None:
-        """Return a fresh cached response, or None; a broken cache counts as empty."""
+    async def get(self, key: str, *, allow_stale: bool = False) -> Response | None:
+        """Return a fresh response, or allow a successful body up to one day past expiry."""
         try:
-            return await asyncio.to_thread(self._get, key)
+            return await asyncio.to_thread(self._get, key, allow_stale)
         except sqlite3.Error:
             logger.warning("response cache read failed", exc_info=True)
             return None
