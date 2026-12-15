@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from math import isfinite
 from pathlib import Path
 from types import TracebackType
@@ -59,6 +59,7 @@ from deadwax.sources.config import (
 logger = logging.getLogger(__name__)
 
 type Authorization = Callable[[], Awaitable[Mapping[str, str]]]
+type PageCheck = Callable[[bytes, str], None]
 
 _request_guard: ContextVar[Callable[[str], None] | None] = ContextVar(
     "deadwax_request_guard", default=None
@@ -244,6 +245,21 @@ class ClientSpec:
     secret_params: frozenset[str] = frozenset()
     required_marker: bytes | None = None
     refusal_markers: tuple[tuple[str, str], ...] = ()
+    retry_after_fallback: float | None = None
+
+
+def _check_page(response: Response, check: PageCheck | None) -> None:
+    if check is not None and response.ok:
+        check(response.content, response.url)
+
+
+def _error_details(error: SourceError) -> dict[str, object]:
+    details: dict[str, object] = {"type": type(error).__name__, "message": str(error)}
+    if error.status is not None:
+        details["status"] = error.status
+    if isinstance(error, RateLimitedError) and error.retry_at is not None:
+        details["retry_at"] = error.retry_at.isoformat()
+    return details
 
 
 class HttpClient:
@@ -389,6 +405,10 @@ class HttpClient:
             authorize=authorize,
         )
 
+    async def get_page(self, url: str, check: PageCheck | None) -> Response:
+        """Get a whole page and verify its body before it can enter the cache."""
+        return await self.request("GET", url, page_check=check)
+
     async def request(  # noqa: PLR0913 -- the parts of one HTTP call
         self,
         method: str,
@@ -400,6 +420,7 @@ class HttpClient:
         body_encoding: Literal["utf-8", "base64"] = "utf-8",
         required_marker: bytes | None = None,
         authorize: Authorization | None = None,
+        page_check: PageCheck | None = None,
     ) -> Response:
         """Return a 2xx response from the cache or the source.
 
@@ -410,6 +431,7 @@ class HttpClient:
         `SourceError` otherwise.
 
         `authorize` supplies request headers when the cache cannot serve the request.
+        `page_check` rejects unusable success responses before they can be reused or saved.
         """
         request = Request(
             method=method,
@@ -425,7 +447,7 @@ class HttpClient:
         exchange = Exchange(cache="off" if self._response_cache is None else "miss")
         started = time.monotonic()
         try:
-            response = await self._request(request, exchange, authorize)
+            response = await self._request(request, exchange, authorize, page_check)
         except SourceError as error:
             self._trace(request, exchange, started, None, error)
             raise
@@ -487,7 +509,7 @@ class HttpClient:
                 ],
             }
         if error is not None:
-            fields["error"] = {"type": type(error).__name__, "message": str(error)}
+            fields["error"] = _error_details(error)
         trace(logger, TraceEvent.HTTP_REQUEST, **fields)
 
     async def _cache_hit(
@@ -495,6 +517,7 @@ class HttpClient:
         cache: ResponseCache,
         request: Request,
         exchange: Exchange,
+        page_check: PageCheck | None,
     ) -> Response | None:
         """Return a cached response this request can use, or None to fetch it instead."""
         cached = await cache.get(cache_key(self.spec.source, request, self.spec.secret_params))
@@ -511,7 +534,12 @@ class HttpClient:
                 # The cached page passed a weaker check than this request needs.
                 exchange.cache = "miss"
             else:
-                return cached
+                try:
+                    _check_page(cached, page_check)
+                except SourceError:
+                    exchange.cache = "miss"
+                else:
+                    return cached
         elif (
             cached.headers.get(_ROUTE_HEADER, ENVIRONMENT_ROUTE) == self._route
             and cached.headers.get("x-deadwax-transports") == self._policy_signature
@@ -523,13 +551,17 @@ class HttpClient:
         return None
 
     async def _request(
-        self, request: Request, exchange: Exchange, authorize: Authorization | None
+        self,
+        request: Request,
+        exchange: Exchange,
+        authorize: Authorization | None,
+        page_check: PageCheck | None,
     ) -> Response:
         """Return the response from the cache or the source, without checking its status."""
         cache = self._response_cache
         if (
             cache is not None
-            and (hit := await self._cache_hit(cache, request, exchange)) is not None
+            and (hit := await self._cache_hit(cache, request, exchange, page_check)) is not None
         ):
             return hit
         key = cache_key(self.spec.source, request, self.spec.secret_params)
@@ -571,6 +603,7 @@ class HttpClient:
             challenge=response.challenge,
             remote=response.remote,
         )
+        response = await self._validate_page(request, response, page_check)
         remote_html = response.content and exchange.fetchers[-1] in REMOTE_HTML_STEPS
         if (
             cache is not None
@@ -583,13 +616,33 @@ class HttpClient:
             await cache.put(key, response, self.settings.not_found_ttl)
         return response
 
+    async def _validate_page(
+        self, request: Request, response: Response, page_check: PageCheck | None
+    ) -> Response:
+        try:
+            _check_page(response, page_check)
+        except NotFoundError:
+            response = replace(response, status=_NOT_FOUND)
+        except RateLimitedError as error:
+            host = urlsplit(request.url).hostname or ""
+            retry_at = await self._store_rate_limit(host, response, share_request_host=True)
+            raise RateLimitedError(
+                str(error), url=response.url, status=_TOO_MANY_REQUESTS, retry_at=retry_at
+            ) from None
+        return response
+
     def _check(self, response: Response) -> Response:
         if response.ok:
             return response
         if response.status == _NOT_FOUND:
             raise NotFoundError("not found", url=response.url)
         if response.status == _TOO_MANY_REQUESTS:
-            raise RateLimitedError("too many requests", url=response.url)
+            raise RateLimitedError(
+                "too many requests",
+                url=response.url,
+                status=response.status,
+                retry_at=self._response_retry_at(response),
+            )
         raise SourceError(f"HTTP {response.status}", url=response.url, status=response.status)
 
     def _should_retry(self, response: Response) -> bool:
@@ -610,8 +663,37 @@ class HttpClient:
             remaining = deadline - self._resources.now().timestamp()
             if remaining > 0:
                 safe_url = redact(request.full_url, self.spec.secret_params)
-                raise RateLimitedError(f"asked to wait {remaining:.0f} s", url=safe_url)
+                raise RateLimitedError(
+                    f"asked to wait {remaining:.0f} s",
+                    url=safe_url,
+                    status=_TOO_MANY_REQUESTS,
+                    retry_at=datetime.fromtimestamp(deadline, UTC),
+                )
         return deadline
+
+    def _response_retry_at(self, response: Response) -> datetime | None:
+        now = self._resources.now()
+        delay = parse_retry_after(response.headers.get("retry-after"), now)
+        if delay is None or not isfinite(delay):
+            delay = self.spec.retry_after_fallback
+        if delay is None:
+            return None
+        try:
+            return now + timedelta(seconds=delay)
+        except OverflowError:
+            return None
+
+    async def _store_rate_limit(
+        self, host: str, response: Response, *, share_request_host: bool
+    ) -> datetime | None:
+        retry_at = self._response_retry_at(response)
+        cache = self._resources.cache
+        if cache is not None and retry_at is not None:
+            response_host = urlsplit(response.url).hostname or host
+            await cache.extend_rate_limit(response_host, retry_at.timestamp())
+            if share_request_host and host != response_host:
+                await cache.extend_rate_limit(host, retry_at.timestamp())
+        return retry_at
 
     async def _remember_rate_limit(
         self, host: str, deadline: float | None, sent_at: float, response: Response
@@ -621,10 +703,9 @@ class HttpClient:
             return
         response_host = urlsplit(response.url).hostname or host
         if response.status == _TOO_MANY_REQUESTS:
-            now = self._resources.now()
-            delay = parse_retry_after(response.headers.get("retry-after"), now)
-            if delay is not None and isfinite(delay):
-                await cache.extend_rate_limit(response_host, now.timestamp() + delay)
+            await self._store_rate_limit(
+                host, response, share_request_host=self.spec.retry_after_fallback is not None
+            )
         elif response.status is not None and response.ok:
             if response_host != host:
                 deadline = await cache.rate_limit_deadline(response_host)
@@ -715,12 +796,21 @@ class HttpClient:
                     step in REMOTE_HTML_STEPS
                     or attempt >= self._policy.retries
                     or not self._should_retry(response)
+                    or (
+                        response.status == _TOO_MANY_REQUESTS
+                        and self.spec.retry_after_fallback is not None
+                    )
                 ):
                     return response
                 retry_after = response.headers.get("retry-after")
                 delay = self._policy.delay(attempt, retry_after, rng, self._resources.now())
                 if delay > self._policy.max_wait:
-                    raise RateLimitedError(f"asked to wait {delay:.0f} s", url=safe_url)
+                    raise RateLimitedError(
+                        f"asked to wait {delay:.0f} s",
+                        url=safe_url,
+                        status=response.status,
+                        retry_at=self._response_retry_at(response),
+                    )
                 trace(
                     logger,
                     TraceEvent.HTTP_RETRY,

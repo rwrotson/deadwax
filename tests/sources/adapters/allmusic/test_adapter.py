@@ -1,15 +1,20 @@
 from collections.abc import Callable
 from pathlib import Path
 
+import httpx
 import pytest
 
 from deadwax import (
     Rating,
 )
 from deadwax.core import (
+    AlbumQuery,
+    LookupContext,
     RecordCandidate,
     SourceError,
 )
+from deadwax.sources import LookupConfig
+from deadwax.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
 from deadwax.sources.adapters.allmusic import AllMusicAdapter
 
 ALLMUSIC_PAGES = Path(__file__).resolve().parents[3] / "fixtures" / "allmusic" / "pages"
@@ -70,3 +75,47 @@ def test_unrecognized_allmusic_page_is_traced(
     [event] = traced("parse.unrecognized")
     assert event["title"] == "Access check"
     assert event["snippet"] == "Please wait"
+
+
+@pytest.mark.asyncio
+async def test_incomplete_allmusic_record_is_not_reused_or_cached(tmp_path: Path) -> None:
+    url = "https://www.allmusic.com/album/ok-computer-mw0000024289"
+    head = (
+        f'<html><head><title>OK Computer</title><link rel="canonical" href="{url}"></head></html>'
+    )
+    complete = (ALLMUSIC_PAGES / "ok_computer.html").read_bytes()
+    search = (ALLMUSIC_PAGES / "search_ok_computer.html").read_bytes()
+    calls: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if str(request.url) == url:
+            return httpx.Response(200, content=head.encode() if calls.count(url) < 3 else complete)
+        return httpx.Response(200, content=search)
+
+    config = LookupConfig.model_validate(
+        {"http": {"escalation": []}, "sources": {"allmusic": {"rate": 10000}}}
+    )
+    cache = ResponseCache(tmp_path / "cache.sqlite")
+    adapter = AllMusicAdapter(
+        config, HttpResources(cache=cache, transport=httpx.MockTransport(handle))
+    )
+    key = cache_key("allmusic", Request("GET", url), ())
+    await cache.put(key, Response(url, None, head.encode()), 3600)
+    query = AlbumQuery(artist="Radiohead", title="OK Computer")
+    context = LookupContext(query=query)
+    try:
+        for _ in range(2):
+            with pytest.raises(SourceError, match="names no record"):
+                await adapter.lookup(query, context)
+        for _ in range(2):
+            result = await adapter.lookup(query, context)
+            assert result.candidate is not None
+        cached = await cache.get(key)
+        assert cached is not None
+        assert cached.content == complete
+    finally:
+        await adapter.aclose()
+        cache.close()
+
+    assert calls == ["https://www.allmusic.com/search/albums/OK%20Computer", url, url, url]

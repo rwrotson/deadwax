@@ -1,6 +1,6 @@
 import logging
 from abc import abstractmethod
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
@@ -186,6 +186,7 @@ class SearchPageAdapter(HttpAdapter):
 
     # Whether a release page serves a track query, because its listing holds the track.
     track_on_release_page = False
+    record_page_check: Callable[[bytes, str], None] | None = None
 
     @property
     def search_client(self) -> HttpClient:
@@ -201,7 +202,7 @@ class SearchPageAdapter(HttpAdapter):
         """Find the record's page and read it."""
         key = search_key(query, context)
         url = await self._page_url(query, context, key)
-        response = await self.client.get(url)
+        response = await self.client.get_page(url, self.record_page_check)
         return self.read_page(response.content, response.url, key)
 
     async def _page_url(self, query: Query, context: LookupContext, key: RecordKey | None) -> str:

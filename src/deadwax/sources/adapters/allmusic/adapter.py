@@ -20,6 +20,7 @@ class AllMusicAdapter(SearchPageAdapter):
     group = SourceGroup.PRESS
     pass_ = Pass.ENRICH
     service = "allmusic"
+    record_page_check = staticmethod(parse.check_page)
     capabilities = frozenset(
         {
             Capability.IDENTITY,

@@ -3,6 +3,8 @@ import logging
 import re
 from urllib.parse import urlsplit
 
+from selectolax.lexbor import LexborHTMLParser
+
 from deadwax.core import (
     Credit,
     Entity,
@@ -56,9 +58,7 @@ def search_hits(content: bytes, url: str) -> list[SearchHit]:
     return found
 
 
-def page_partial(content: bytes, url: str, key: RecordKey | None) -> Partial:
-    """Read the record's AllMusic page."""
-    page = parse_html(content)
+def _record_identity(page: LexborHTMLParser, url: str) -> tuple[str, str]:
     title = text_of(page.css_first(".albumTitleText")) or text_of(
         page.css_first("h1.album-title, h1.song-title, h1"),
     )
@@ -75,6 +75,18 @@ def page_partial(content: bytes, url: str, key: RecordKey | None) -> Partial:
             snippet=body[:_SNIPPET_CHARS],
         )
         raise SourceError("the AllMusic page names no record", url=url)
+    return artist, title
+
+
+def check_page(content: bytes, url: str) -> None:
+    """Reject incomplete record pages before caching."""
+    _record_identity(parse_html(content), url)
+
+
+def page_partial(content: bytes, url: str, key: RecordKey | None) -> Partial:
+    """Read the record's AllMusic page."""
+    page = parse_html(content)
+    artist, title = _record_identity(page, url)
     scope = Scope.RELEASE_GROUP if key is None or key.kind is EntityKind.ALBUM else Scope.RECORDING
     kind = EntityKind.TRACK if scope is Scope.RECORDING else EntityKind.ALBUM
     provenance = Provenance(source=SOURCE, url=url)

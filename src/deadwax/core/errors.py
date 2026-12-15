@@ -1,3 +1,6 @@
+from datetime import datetime
+
+
 class DeadwaxError(Exception):
     """Base class for errors raised by the library."""
 
@@ -48,6 +51,17 @@ class BlockedError(SourceError):
 
 class RateLimitedError(SourceError):
     """A source asked to wait longer than the client is allowed to."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        url: str | None = None,
+        status: int | None = None,
+        retry_at: datetime | None = None,
+    ) -> None:
+        super().__init__(message, url=url, status=status)
+        self.retry_at = retry_at
 
 
 class NotFoundError(SourceError):

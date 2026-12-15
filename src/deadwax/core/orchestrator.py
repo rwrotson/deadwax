@@ -243,7 +243,14 @@ def adapter_error(source: str, error: Exception) -> AdapterError:
     """Describe the failure of a source or of one of its requests."""
     if isinstance(error, SourceError):
         kind = next((k for cls, k in _ERROR_KINDS if isinstance(error, cls)), ErrorKind.FAILED)
-        return AdapterError(source=source, kind=kind, reason=str(error), url=error.url)
+        return AdapterError(
+            source=source,
+            kind=kind,
+            reason=str(error),
+            url=error.url,
+            status=error.status,
+            retry_at=error.retry_at if isinstance(error, RateLimitedError) else None,
+        )
     if isinstance(error, TimeoutError):
         return AdapterError(source=source, kind=ErrorKind.TIMEOUT, reason=str(error))
     return AdapterError(

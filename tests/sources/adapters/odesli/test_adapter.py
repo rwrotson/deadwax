@@ -1,4 +1,6 @@
 import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
@@ -12,15 +14,23 @@ from deadwax.core import (
     NotFoundError,
     Pass,
     Provenance,
+    RateLimitedError,
     RecordCandidate,
     SourceError,
     SourceState,
+    adapter_error,
 )
 from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
+from deadwax.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
 from deadwax.sources.adapters.odesli import OdesliAdapter
 from deadwax.sources.adapters.odesli.models import PageData
-from deadwax.sources.adapters.odesli.parse import page_data, page_url, partial, service_name
+from deadwax.sources.adapters.odesli.parse import (
+    check_page,
+    page_data,
+    page_url,
+    partial,
+    service_name,
+)
 
 SPOTIFY = "https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq"
 AMAZON = "https://music.amazon.com/albums/B01"
@@ -138,11 +148,162 @@ def test_unknown_record_redirects_to_a_page_without_data() -> None:
 
 @pytest.mark.parametrize(
     "body",
-    [b"<html>Just text</html>", page({"pageData": {"sections": "wrong"}})],
+    [
+        b"<html>Just text</html>",
+        b'<script id="__NEXT_DATA__">broken</script>',
+        page({"pageData": {"sections": "wrong"}}),
+        page({}),
+    ],
 )
 def test_unexpected_pages(body: bytes) -> None:
     with pytest.raises(SourceError):
         page_data(body, "https://song.link/x")
+
+
+def error_page(status: int) -> bytes:
+    return page(
+        {"error": {"statusCode": status}, "cookies": {}, "pageData": {"facebookPixelId": "x"}}
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old_status", [429, 502])
+async def test_cached_error_page_is_refetched_without_a_new_cooldown(
+    tmp_path: Path, old_status: int
+) -> None:
+    url = page_url(SPOTIFY)
+    key = cache_key("odesli", Request("GET", url), ())
+    requests: list[httpx.Request] = []
+    source = adapter(requests)
+    cache = source.resources.cache = ResponseCache(tmp_path / "cache.sqlite")
+    await cache.put(key, Response(url, 200, error_page(old_status)), 3600)
+
+    try:
+        query = parse_query(SPOTIFY)
+        context = LookupContext(query=query)
+        for _ in range(2):
+            assert (await source.lookup(query, context)).candidate is not None
+        assert await cache.rate_limit_deadline("song.link") is None
+        saved = await cache.get(key)
+        assert saved is not None
+        assert b"entityUniqueId" in saved.content
+    finally:
+        await source.aclose()
+        cache.close()
+
+    assert len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_trawl_body_rate_limit_persists_and_expires(tmp_path: Path) -> None:
+    started = datetime(2026, 12, 15, tzinfo=UTC)
+    now = started
+    requests: list[httpx.Request] = []
+    url = page_url(SPOTIFY)
+    key = cache_key("odesli", Request("GET", url), ())
+    second_url = page_url(SPOTIFY.replace("6LgJvl0Xdtc73RJ1mmpotq", "A123"))
+    config = LookupConfig.model_validate(
+        {
+            "http": {"browser_backend": "trawl"},
+            "sources": {"odesli": {"rate": 10000, "html_transports": ["browser"]}},
+        },
+    )
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        content = error_page(429) if len(requests) == 1 else page({"pageData": PAGE_DATA})
+        return httpx.Response(
+            200,
+            json={
+                "url": "https://album.link/s/6LgJvl0Xdtc73RJ1mmpotq",
+                "html": content.decode(),
+                "statusCode": 200,
+                "tier": 1,
+            },
+        )
+
+    def current_time() -> datetime:
+        return now
+
+    def current_timestamp() -> float:
+        return now.timestamp()
+
+    location = tmp_path / "cache.sqlite"
+    for first in (True, False):
+        cache = ResponseCache(location, clock=current_timestamp)
+        source = OdesliAdapter(
+            config,
+            HttpResources(cache=cache, transport=httpx.MockTransport(handle), now=current_time),
+        )
+        try:
+            if first:
+                with pytest.raises(RateLimitedError) as found:
+                    await source.client.get_page(url, check_page)
+                error = adapter_error("odesli", found.value).model_dump(mode="json")
+                assert error["kind"] == "rate_limited"
+                assert error["status"] == 429
+                assert error["retry_at"] == "2026-12-15T00:15:00Z"
+                assert await cache.get(key) is None
+            else:
+                with pytest.raises(RateLimitedError, match="asked to wait") as found:
+                    await source.client.get_page(second_url, check_page)
+                assert found.value.retry_at == started + timedelta(minutes=15)
+                assert len(requests) == 1
+                now += timedelta(minutes=15)
+                assert (await source.client.get_page(url, check_page)).ok
+                assert (await source.client.get_page(url, check_page)).ok
+        finally:
+            await source.aclose()
+            cache.close()
+
+    assert len(requests) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("http_status", "body_status"), [(200, 429), (429, 429), (200, 502), (200, 404)]
+)
+async def test_http_and_landing_page_errors_are_classified(
+    tmp_path: Path, http_status: int, body_status: int
+) -> None:
+    now = datetime(2026, 12, 15, tzinfo=UTC)
+    calls = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            http_status, content=error_page(body_status), headers={"retry-after": "120"}
+        )
+
+    config = LookupConfig.model_validate({"http": {"escalation": []}})
+    cache = ResponseCache(tmp_path / "cache.sqlite", clock=now.timestamp)
+    source = OdesliAdapter(
+        config, HttpResources(cache=cache, transport=httpx.MockTransport(handle), now=lambda: now)
+    )
+    url = page_url(SPOTIFY)
+    key = cache_key("odesli", Request("GET", url), ())
+    exc_type = {429: RateLimitedError, 502: SourceError, 404: NotFoundError}[body_status]
+
+    try:
+        for _ in range(2):
+            with pytest.raises(exc_type) as found:
+                await source.client.get_page(url, check_page)
+            if isinstance(found.value, RateLimitedError):
+                assert found.value.retry_at == now + timedelta(seconds=120)
+            elif body_status == 502:
+                assert found.value.status == 502
+        cached = await cache.get(key)
+        if body_status == 404:
+            assert cached is not None
+            assert cached.status == 404
+        else:
+            assert cached is None
+    finally:
+        await source.aclose()
+        cache.close()
+
+    assert calls == (2 if body_status == 502 else 1)
 
 
 def test_links_to_another_record_on_the_seed_provider_are_dropped() -> None:

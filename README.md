@@ -41,7 +41,7 @@ dossier = asyncio.run(
 print(dossier.model_dump_json(indent=2))
 ```
 
-An application that looks up many records keeps one `Deadwax` client, which shares the cache, rate limits, and browsers across concurrent lookups, and asks for facets with a `Request`. A query can also carry hints, such as the year, label, or album, that tell same-named records and artists apart. See [Requests](https://rwrotson.github.io/deadwax/requests/).
+An application that looks up many records keeps one `Deadwax` client, which shares the cache, rate limits, and browsers across concurrent lookups, and asks for facets with a `Request`. A query can also carry hints, such as the year, label, or album, that tell same-named records and artists apart. See [Requests](https://rwrotson.github.io/deadwax/requests/). Source errors can include the response status and a UTC retry deadline when the client has that information.
 
 Batch applications can save each finished adapter result and resume work with
 `Deadwax.lookup(resume=..., on_checkpoint=...)`. See [Resuming a lookup](https://rwrotson.github.io/deadwax/requests/#resuming-a-lookup).

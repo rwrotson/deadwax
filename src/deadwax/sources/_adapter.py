@@ -51,6 +51,7 @@ class HttpAdapter(ABC):
     default_user_agent: str | None = None
     secret_params: frozenset[str] = frozenset()
     required_marker: bytes | None = None
+    retry_after_fallback: float | None = None
 
     # Body texts of this source's flat refusal pages with the challenge names they report;
     # matched against the lowercased body, and only on a refusal status (403, 429, 503).
@@ -148,6 +149,7 @@ class HttpAdapter(ABC):
             self.secret_params,
             self.required_marker,
             self.refusal_markers,
+            self.retry_after_fallback,
         )
 
     @property

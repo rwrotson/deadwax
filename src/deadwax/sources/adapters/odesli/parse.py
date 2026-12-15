@@ -1,5 +1,7 @@
+import json
 import re
-from urllib.parse import quote
+from http import HTTPStatus
+from urllib.parse import quote, urlsplit
 
 from pydantic import ValidationError
 
@@ -12,6 +14,7 @@ from deadwax.core import (
     Partial,
     Provenance,
     Query,
+    RateLimitedError,
     RecordCandidate,
     SourceError,
 )
@@ -55,21 +58,52 @@ def service_name(platform: str) -> str:
     return _PLATFORMS.get(platform) or re.sub(r"(?<!^)([A-Z])", r"_\1", platform).lower()
 
 
-def page_data(content: bytes, url: str) -> PageData:
-    """Read the page data from the Next.js script of a song.link page.
+def _page_error(data: object) -> int | None:
+    for key in ("props", "pageProps", "error", "statusCode"):
+        if not isinstance(data, dict):
+            return None
+        data = data.get(key)
+    return data if type(data) is int else None
 
-    An unknown URL redirects to a page without data, which means not found.
-    """
+
+def _raise_page_error(raw: object, url: str) -> None:
+    status = _page_error(raw)
+    if status == HTTPStatus.TOO_MANY_REQUESTS:
+        raise RateLimitedError("song.link page reports HTTP 429", url=url, status=status)
+    if status == HTTPStatus.NOT_FOUND:
+        raise NotFoundError("song.link does not know this record", url=url, status=status)
+    if status is not None:
+        raise SourceError(f"song.link page reports HTTP {status}", url=url, status=status)
+
+
+def page_data(content: bytes, url: str) -> PageData:
+    """Read the record or error embedded in a song.link page."""
     script = parse_html(content).css_first("script#__NEXT_DATA__")
     if script is None:
         raise SourceError("the song.link page has no page data", url=url)
     try:
-        data = NextData.model_validate_json(script.text())
+        raw = json.loads(script.text())
+    except json.JSONDecodeError:
+        raise SourceError("invalid song.link page data", url=url) from None
+
+    _raise_page_error(raw, url)
+
+    try:
+        data = NextData.model_validate(raw)
     except ValidationError as error:
-        raise SourceError(f"unexpected song.link page data: {error.error_count()} errors") from None
+        raise SourceError(
+            f"unexpected song.link page data: {error.error_count()} errors", url=url
+        ) from None
     if data.props.page_props.page_data is None:
-        raise NotFoundError("song.link does not know this record", url=url)
+        if urlsplit(url).path.rstrip("/") == "/not-found":
+            raise NotFoundError("song.link does not know this record", url=url)
+        raise SourceError("the song.link page has no record data", url=url)
     return data.props.page_props.page_data
+
+
+def check_page(content: bytes, url: str) -> None:
+    """Reject an error or incomplete landing page before caching."""
+    page_data(content, url)
 
 
 def contradicts(entity: Entity | None, link: PlatformLink) -> bool:

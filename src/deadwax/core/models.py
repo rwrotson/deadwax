@@ -486,6 +486,8 @@ class AdapterError(_Model):
     reason: str
     url: str | None = None
     access: SourceAccess | None = None
+    status: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    retry_at: AwareDatetime | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ReleaseTrack(Attributed):

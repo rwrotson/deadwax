@@ -23,6 +23,7 @@ class OdesliAdapter(HttpAdapter):
     service = None
     capabilities = frozenset({Capability.LINKS})
     profile = Profile.BROWSER
+    retry_after_fallback = 900
 
     def resolves(self, query: Query) -> bool:
         """Streaming service URLs."""
@@ -43,5 +44,5 @@ class OdesliAdapter(HttpAdapter):
         # The canonical page keeps Apple's track `?i=` encoded for services
         # song.link resolves by URL, and serves Spotify records directly
         # instead of the not-found redirect the embedded path returns.
-        response = await self.client.get(parse.page_url(seed))
+        response = await self.client.get_page(parse.page_url(seed), parse.check_page)
         return parse.partial(parse.page_data(response.content, response.url))
