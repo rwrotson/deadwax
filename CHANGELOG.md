@@ -2,11 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## v0.9.0 (2026-12-15)
+
+### Feat
+
+- **lookup**: resume lookups from adapter checkpoints
 
 ### Fix
 
+- canonicalize self-released release labels
 - **http**: persist source rate-limit windows across clients
+- **spotify**: authorize only on response cache misses
+- **http**: cache browser responses and recover from Beatport 304s
 
 ## v0.8.0 (2026-12-14)
 
