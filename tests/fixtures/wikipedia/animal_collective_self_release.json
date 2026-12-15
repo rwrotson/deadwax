@@ -1,0 +1,15 @@
+{
+ "description": "Minimal Wikidata responses reconstructed from the P264 reproduction.",
+ "interactions": {
+  "GET https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&ids=Q46480951&props=labels%7Cclaims%7Csitelinks": {
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "body": "{\"entities\":{\"Q46480951\":{\"id\":\"Q46480951\",\"labels\":{\"en\":{\"language\":\"en\",\"value\":\"Live At College Street Music Hall May 26, 2017\"}},\"claims\":{\"P175\":[{\"mainsnak\":{\"property\":\"P175\",\"snaktype\":\"value\",\"datavalue\":{\"type\":\"wikibase-entityid\",\"value\":{\"id\":\"Q547272\"}}}}],\"P264\":[{\"mainsnak\":{\"property\":\"P264\",\"snaktype\":\"value\",\"datavalue\":{\"type\":\"wikibase-entityid\",\"value\":{\"id\":\"Q28736417\"}}}}]}}}}"
+  },
+  "GET https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&ids=Q547272%7CQ28736417&languages=mul%7Cen&props=labels%7Caliases": {
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "body": "{\"entities\":{\"Q547272\":{\"id\":\"Q547272\",\"labels\":{\"en\":{\"language\":\"en\",\"value\":\"Animal Collective\"}}},\"Q28736417\":{\"id\":\"Q28736417\",\"labels\":{\"en\":{\"language\":\"en\",\"value\":\"not on label\"}}}}}"
+  }
+ }
+}

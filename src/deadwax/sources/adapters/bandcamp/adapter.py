@@ -22,6 +22,7 @@ from deadwax.core import (
     UnresolvedQuery,
     Verdict,
     compare,
+    is_self_released,
 )
 from deadwax.sources._adapter import HttpAdapter
 from deadwax.sources._http import HttpClient, Profile
@@ -289,7 +290,12 @@ class BandcampAdapter(HttpAdapter):
 
     async def _label_releases(self, record: p.Record) -> list[Relation]:
         """List the label's other releases when the release is sold from the label's account."""
-        if not (record.label and record.seller_url and p.same_name(record.label, record.seller)):
+        if not (
+            record.label
+            and record.seller_url
+            and not is_self_released(record.label)
+            and p.same_name(record.label, record.seller)
+        ):
             return []
         try:
             response = await self.client.get(f"{record.seller_url.rstrip('/')}/music")

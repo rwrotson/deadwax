@@ -42,6 +42,7 @@ from deadwax.core import (
     compare_names,
     country_name,
     hint_rank,
+    is_self_released,
     is_various,
     normalize_barcode,
     normalize_code,
@@ -803,6 +804,7 @@ def pick_result(
     labels = {
         (_search_label(label.name), normalize_code(label.catalog_number or ""))
         for label in (identity.labels if identity else [])
+        if not is_self_released(label.name)
     }
     names = {name for name, _ in labels if name}
     year = None

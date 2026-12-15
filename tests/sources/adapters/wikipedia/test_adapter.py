@@ -1,10 +1,12 @@
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 
 from deadwax.core import (
+    AlbumQuery,
     ArtistQuery,
     Capability,
     EntityKind,
@@ -21,6 +23,7 @@ from deadwax.core import (
     RelationKind,
     Scope,
     TextKind,
+    merge,
 )
 from deadwax.sources import LookupConfig, parse_query
 from deadwax.sources._http import HttpResources
@@ -132,6 +135,38 @@ def with_qid(query: Query, qid: str) -> LookupContext:
 
 
 TRACK = parse_query("Группа - Песня", EntityKind.TRACK)
+
+
+@pytest.mark.asyncio
+async def test_wikidata_release_without_a_label(
+    replay: Callable[..., httpx.MockTransport], config: LookupConfig
+) -> None:
+    query = AlbumQuery(
+        artist="Animal Collective",
+        title="Live At College Street Music Hall May 26, 2017",
+    )
+    adapter = WikipediaAdapter(
+        config, HttpResources(transport=replay("animal_collective_self_release"))
+    )
+    try:
+        partial = await adapter.lookup(query, with_qid(query, "Q46480951"))
+    finally:
+        await adapter.aclose()
+
+    assert isinstance(partial.candidate, RecordCandidate)
+    [original] = partial.candidate.labels
+    assert original.name == "not on label"
+    dossier = merge(query, [partial], generated_at=datetime.now(UTC))
+
+    assert isinstance(dossier.identity, RecordIdentity)
+    [label] = dossier.identity.labels
+    assert label.name == "self-released"
+    assert label.catalog_number is None
+    assert label.sources == [
+        Provenance(source="wikipedia", url="https://www.wikidata.org/wiki/Q46480951")
+    ]
+    assert dossier.relations == []
+    assert dossier.errors == []
 
 
 @pytest.mark.asyncio

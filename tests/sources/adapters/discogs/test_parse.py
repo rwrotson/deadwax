@@ -374,6 +374,13 @@ def test_hints_keep_the_only_match() -> None:
     assert p.pick_result(hinted(year=1980, labels=("Sire",)), [reissue], identity) == reissue
 
 
+def test_self_release_category_is_neutral_in_earlier_label_evidence() -> None:
+    identity = RecordIdentity(labels=[LabelRef(name="self-released", sources=[])])
+    found = result(1, label=["Warp"])
+
+    assert p.pick_result(hinted(), [found], identity) == found
+
+
 def test_result_types_come_from_its_formats() -> None:
     best_of = result(1, format=["CD", "Album", "Compilation"])
     ep = result(2, format=["Vinyl", "EP"])

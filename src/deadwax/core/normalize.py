@@ -27,6 +27,13 @@ _TRAILING_ELLIPSIS = re.compile(r"\s*(?:\u2026|\.{3})\s*$")
 # Generic words that sources add to or leave out of a label's name.
 _LABEL_SUFFIX = re.compile(r"(?<=\S)\s+(?:records?|recordings?)\W*$", re.IGNORECASE)
 
+SELF_RELEASED = "self-released"
+_LABEL_SEPARATOR = r"[\s_\-\u00ad]"
+_SELF_RELEASED = re.compile(
+    rf"not{_LABEL_SEPARATOR}+on{_LABEL_SEPARATOR}+label|"
+    rf"self{_LABEL_SEPARATOR}*(?:released|published)",
+)
+
 # The name sources give a compilation's artist.
 VARIOUS_ARTISTS = "Various Artists"
 
@@ -102,8 +109,15 @@ def strip_label_suffix(name: str) -> str:
     return _LABEL_SUFFIX.sub("", name)
 
 
+def is_self_released(name: str) -> bool:
+    """Whether the whole label value denotes a self-release."""
+    return _SELF_RELEASED.fullmatch(fold(name).strip()) is not None
+
+
 def normalize_label(name: str) -> str:
-    """Build a label name key that ignores a trailing 'Records' or 'Recordings'."""
+    """Compare self-release spellings and ignore generic suffixes on label names."""
+    if is_self_released(name):
+        return SELF_RELEASED
     return normalize_text(strip_label_suffix(name))
 
 

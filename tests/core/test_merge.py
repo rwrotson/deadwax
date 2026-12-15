@@ -324,6 +324,61 @@ def test_label_without_catalog_number_folds_into_the_one_with_it() -> None:
     assert labels == [("Proibito", "PRB018", 3)]
 
 
+def test_self_released_labels_merge_with_provenance_and_keep_real_label() -> None:
+    wiki = Provenance(source="wikipedia", url="https://www.wikidata.org/wiki/Q46480951")
+    shop = Provenance(source="shop", url="https://shop.example/untrue")
+    real_label = Relation(
+        kind=RelationKind.LABEL,
+        target=Entity(type=EntityType.LABEL, name="Self-Released Records"),
+        scope=Scope.RELEASE,
+        sources=[shop],
+    )
+    partials = [
+        partial(
+            wiki.source,
+            RecordCandidate(
+                artist="Burial",
+                title="Untrue",
+                url=wiki.url,
+                labels=[CandidateLabel(name="not on LABEL")],
+            ),
+        ),
+        partial(
+            shop.source,
+            RecordCandidate(
+                artist="Burial",
+                title="Untrue",
+                url=shop.url,
+                labels=[
+                    CandidateLabel(name="Self\N{EN DASH}Released", catalog_number="SR-01"),
+                    CandidateLabel(name="Self-Released Records", catalog_number="SRS-02"),
+                ],
+            ),
+            relations=[real_label],
+        ),
+    ]
+
+    dossier = merge(AlbumQuery(artist="Burial", title="Untrue"), partials, generated_at=NOW)
+
+    assert isinstance(dossier.identity, RecordIdentity)
+    labels = {label.name: label for label in dossier.identity.labels}
+    assert list(labels) == ["self-released", "Self-Released Records"]
+    assert labels["self-released"].catalog_number == "SR-01"
+    assert set(labels["self-released"].sources) == {wiki, shop}
+    assert labels["Self-Released Records"].catalog_number == "SRS-02"
+    assert labels["Self-Released Records"].sources == [shop]
+    assert dossier.relations == [real_label]
+
+
+def test_self_released_labels_keep_distinct_catalog_numbers() -> None:
+    labels = label_refs(
+        ("first", [CandidateLabel(name="Not On Label", catalog_number="SR-01")]),
+        ("second", [CandidateLabel(name="Self-Published", catalog_number="SR-02")]),
+    )
+
+    assert labels == [("self-released", "SR-01", 1), ("self-released", "SR-02", 1)]
+
+
 def test_label_without_catalog_number_stays_apart_when_the_name_has_two_numbers() -> None:
     labels = label_refs(
         ("deezer", [CandidateLabel(name="Hyperdub")]),

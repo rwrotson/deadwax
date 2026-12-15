@@ -29,6 +29,7 @@ from deadwax.core import (
     Scope,
     SourceGroup,
     SourceStatus,
+    is_self_released,
 )
 from deadwax.sources._adapter import HttpAdapter
 from deadwax.sources._http import HttpClient, Profile
@@ -478,7 +479,14 @@ class DiscogsAdapter(HttpAdapter):
         return p.artist_relations(await self._get(models.Artist, f"artists/{artist_id}"))
 
     async def _label_releases(self, release: models.Release, title: str) -> list[Relation]:
-        label = next((label for label in p.real_labels(release) if label.id is not None), None)
+        label = next(
+            (
+                label
+                for label in p.real_labels(release)
+                if label.id is not None and not is_self_released(p.clean_name(label.name))
+            ),
+            None,
+        )
         if label is None or label.id is None:
             return []
         found = await self._get(

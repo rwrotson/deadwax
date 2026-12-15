@@ -163,6 +163,37 @@ def test_a_label_named_records_keeps_its_name() -> None:
 
 
 @pytest.mark.parametrize(
+    "label",
+    [
+        " Not\N{EN DASH}On  LABEL ",
+        "not_on_label",
+        "Self\N{NON-BREAKING HYPHEN}Released",
+        "SELFreleased",
+        "Self\N{SOFT HYPHEN}Published",
+        "self  published",
+        "SELF_PUBLISHED",
+    ],
+)
+def test_self_release_spellings_have_one_label_key(label: str) -> None:
+    assert normalize_label(label) == "self-released"
+
+
+@pytest.mark.parametrize(
+    ("label", "key"),
+    [
+        ("No Label", "no label"),
+        ("White Label", "white label"),
+        ("Independent", "independent"),
+        ("NOTON Label", "noton label"),
+        ("Self-Released Records", "self released"),
+        ("Not On Label (Artist)", "not on label artist"),
+    ],
+)
+def test_other_label_names_keep_their_keys(label: str, key: str) -> None:
+    assert normalize_label(label) == key
+
+
+@pytest.mark.parametrize(
     ("country", "code", "name", "key"),
     [
         ("United Kingdom", "GB", "UK", "GB"),

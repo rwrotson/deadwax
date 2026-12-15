@@ -43,6 +43,8 @@ from deadwax.core.models import (
     VersionInfo,
 )
 from deadwax.core.normalize import (
+    SELF_RELEASED,
+    is_self_released,
     normalize_artist,
     normalize_barcode,
     normalize_copyright,
@@ -326,10 +328,13 @@ def _labels(matched: list[tuple[RecordCandidate, Provenance]]) -> list[LabelRef]
     labels: dict[tuple[str, str], LabelRef] = {}
     for candidate, provenance in matched:
         for label in candidate.labels:
-            key = (normalize_text(label.name), normalize_code(label.catalog_number or ""))
+            self_released = is_self_released(label.name)
+            name_key = SELF_RELEASED if self_released else normalize_text(label.name)
+            key = (name_key, normalize_code(label.catalog_number or ""))
             known = labels.get(key)
+            name = SELF_RELEASED if self_released else label.name
             labels[key] = LabelRef(
-                name=known.name if known else label.name,
+                name=known.name if known else name,
                 catalog_number=known.catalog_number if known else label.catalog_number,
                 sources=_union(known.sources if known else [], [provenance]),
             )
@@ -840,7 +845,13 @@ def _facts(kind: EntityKind, accepted: list[Partial], other_versions: list[Parti
     deduped_texts = _dedupe((text for p in accepted for text in p.texts), _text_key, _combine_texts)
     texts = _merge_review_scores(_merge_copies(deduped_texts))
 
-    found_relations = (relation for p in accepted for relation in p.relations)
+    found_relations = (
+        relation
+        for p in accepted
+        for relation in p.relations
+        if relation.target.type is not EntityType.LABEL
+        or not is_self_released(relation.target.name)
+    )
     version_relations = (
         _other_version_relation(p, p.candidate)
         for p in other_versions

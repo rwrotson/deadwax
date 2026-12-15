@@ -489,6 +489,22 @@ async def test_release_without_artist_or_label() -> None:
     assert RelationKind.LABEL_RELEASE not in kinds
 
 
+@pytest.mark.asyncio
+async def test_self_released_record_does_not_read_a_label_catalog() -> None:
+    release = RELEASE | {"labels": [{"id": 5, "name": "Self-Published", "catno": "SR1"}]}
+    seen: list[httpx.Request] = []
+    adapter = make(routes(**{f"{API}/releases/10": (200, release)}), seen=seen)
+
+    partial = await adapter.lookup(ALBUM, with_ids(ALBUM, discogs_release="10"))
+
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert [(label.name, label.catalog_number) for label in partial.candidate.labels] == [
+        ("Self-Published", "SR1")
+    ]
+    assert all(request.url.path != "/labels/5/releases" for request in seen)
+    assert all(r.kind is not RelationKind.LABEL_RELEASE for r in partial.relations)
+
+
 def test_api_access_with_no_permitted_html_transports() -> None:
     config = LookupConfig.model_validate(
         {"http": {"escalation": []}, "sources": {"discogs": {"html_transports": ["browser"]}}},

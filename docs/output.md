@@ -22,6 +22,8 @@ Every fact has `sources`: a list of `Provenance(source, url)`, where `source` is
 | `external_ids` | IDs in other namespaces: MusicBrainz, Discogs, Wikidata, Bandcamp, Spotify, Apple Music, Deezer, SoundCloud, Beatport |
 | `discrepancies` | Fields on which sources disagree, each with every value and its sources |
 
+The release labels list uses `self-released` for `Not On Label`, `self-released`, and `self-published` spellings. The entry carries its sources and any reported catalog number. Distinct catalog numbers have separate entries. Self-releases have no label relation for this category.
+
 An artist or label identity can have a sourced `name`, `disambiguation` to tell namesakes apart, `country`, `location`, and `begin` and `end` dates. Dates use ISO format and may be partial. The `location` field preserves the profile's wording, such as `London, UK` on Bandcamp. An artist can also have a sourced `type` (`person`, `group`, `orchestra`, `choir`, `character`, `other`). `found` is true when a source gave the title or name.
 
 The `bandcamp_account` external ID is the account hostname, such as `warprecords.bandcamp.com`. It links an artist or label identified by MusicBrainz to its Bandcamp account when both sources give the same account address.

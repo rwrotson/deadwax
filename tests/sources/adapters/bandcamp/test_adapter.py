@@ -337,6 +337,23 @@ async def test_label_page_is_not_read_without_the_relations_facet() -> None:
 
 
 @pytest.mark.asyncio
+async def test_self_released_record_does_not_read_a_label_catalog() -> None:
+    query = parse_query(ALBUM)
+    seen: list[str] = []
+    album = ALBUM_PAGE.replace(b'"name": "Band"', b'"name": "Self-Released"')
+    found = adapter(
+        {ALBUM: (200, album), MOBILE_API: (200, details(1, "a", "Self-Released"))}, seen
+    )
+
+    partial = await found.lookup(query, LookupContext(query=query))
+
+    assert isinstance(partial.candidate, RecordCandidate)
+    assert [label.name for label in partial.candidate.labels] == ["Self-Released"]
+    assert "GET https://band.bandcamp.com/music" not in seen
+    assert all(r.kind is not RelationKind.LABEL_RELEASE for r in partial.relations)
+
+
+@pytest.mark.asyncio
 async def test_label_page_failure_costs_only_the_label_releases() -> None:
     query = parse_query(ALBUM)
     found = adapter({ALBUM: (200, ALBUM_PAGE), MOBILE_API: (200, details(1, "a", "Band"))})
