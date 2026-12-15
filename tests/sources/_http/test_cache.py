@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from pathlib import Path
 
@@ -75,9 +76,34 @@ async def test_broken_cache_counts_as_empty(
     with caplog.at_level(logging.WARNING, logger="deadwax"):
         await cache.put("k", Response(url="u", status=200, content=b""), ttl=60)
         assert await cache.get("k") is None
+        await cache.extend_rate_limit("example.org", 1600)
+        await cache.clear_rate_limit("example.org", 1600)
+        assert await cache.rate_limit_deadline("example.org") is None
 
     assert "cache write failed" in caplog.text
     assert "cache read failed" in caplog.text
+    assert "rate-limit cache write failed" in caplog.text
+    assert "rate-limit cache read failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_rate_limits_use_the_latest_deadline_across_connections(tmp_path: Path) -> None:
+    path = tmp_path / "cache.sqlite"
+    first = ResponseCache(path)
+    second = ResponseCache(path)
+    host = "example.org"
+    try:
+        await asyncio.gather(
+            first.extend_rate_limit(host, 1600),
+            second.extend_rate_limit(host, 1700),
+        )
+        await first.extend_rate_limit(host, 1650)
+        await first.clear_rate_limit(host, 1601)
+        assert await first.rate_limit_deadline(host) == 1700
+        assert await second.rate_limit_deadline(host) == 1700
+    finally:
+        first.close()
+        second.close()
 
 
 def test_unusable_path_is_a_configuration_error(tmp_path: Path) -> None:

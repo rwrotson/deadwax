@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from math import isfinite
 from pathlib import Path
 from types import TracebackType
 from typing import Literal, Self
@@ -43,7 +44,7 @@ from deadwax.sources._http.nodriver import NodriverFetcher
 from deadwax.sources._http.plain import HttpxFetcher
 from deadwax.sources._http.profiles import CHROME, Profile, api_headers, browser_headers
 from deadwax.sources._http.ratelimit import HostLimiters, Sleep
-from deadwax.sources._http.retry import RETRY_STATUSES, RetryPolicy
+from deadwax.sources._http.retry import RETRY_STATUSES, RetryPolicy, parse_retry_after
 from deadwax.sources._http.sessions import BrowserSessions, FetcherFactory
 from deadwax.sources._http.solve import challenge_budget
 from deadwax.sources._http.trawl import TrawlFetcher
@@ -258,11 +259,14 @@ class HttpClient:
         spec: ClientSpec,
         settings: ClientSettings,
         resources: HttpResources,
+        *,
+        cache_responses: bool = True,
     ) -> None:
         self.spec = spec
         self.settings = settings
         self._settings = settings.http
         self._resources = resources
+        self._response_cache = resources.cache if cache_responses else None
         self._proxy = settings.proxy_url
         self._route = route(self._proxy)
         self._browser_settings = self._settings.model_copy(
@@ -418,7 +422,7 @@ class HttpClient:
             if required_marker is not None
             else self.spec.required_marker,
         )
-        exchange = Exchange(cache="off" if self._resources.cache is None else "miss")
+        exchange = Exchange(cache="off" if self._response_cache is None else "miss")
         started = time.monotonic()
         try:
             response = await self._request(request, exchange, authorize)
@@ -522,7 +526,7 @@ class HttpClient:
         self, request: Request, exchange: Exchange, authorize: Authorization | None
     ) -> Response:
         """Return the response from the cache or the source, without checking its status."""
-        cache = self._resources.cache
+        cache = self._response_cache
         if (
             cache is not None
             and (hit := await self._cache_hit(cache, request, exchange)) is not None
@@ -531,6 +535,7 @@ class HttpClient:
         key = cache_key(self.spec.source, request, self.spec.secret_params)
         if authorize is not None:
             self._check_request_guard()
+            await self._check_rate_limit(request, urlsplit(request.url).hostname or "")
             authorization = await authorize()
             request = replace(request, headers=(*request.headers, *authorization.items()))
 
@@ -596,31 +601,68 @@ class HttpClient:
         if (guard := _request_guard.get()) is not None:
             guard(self.spec.source)
 
-    async def _send(self, step: Escalation, request: Request, exchange: Exchange) -> Response:
+    async def _check_rate_limit(self, request: Request, host: str) -> float | None:
+        cache = self._resources.cache
+        if cache is None:
+            return None
+        deadline = await cache.rate_limit_deadline(host)
+        if deadline is not None:
+            remaining = deadline - self._resources.now().timestamp()
+            if remaining > 0:
+                safe_url = redact(request.full_url, self.spec.secret_params)
+                raise RateLimitedError(f"asked to wait {remaining:.0f} s", url=safe_url)
+        return deadline
+
+    async def _remember_rate_limit(
+        self, host: str, deadline: float | None, sent_at: float, response: Response
+    ) -> None:
+        cache = self._resources.cache
+        if cache is None:
+            return
+        response_host = urlsplit(response.url).hostname or host
+        if response.status == _TOO_MANY_REQUESTS:
+            now = self._resources.now()
+            delay = parse_retry_after(response.headers.get("retry-after"), now)
+            if delay is not None and isfinite(delay):
+                await cache.extend_rate_limit(response_host, now.timestamp() + delay)
+        elif response.status is not None and response.ok:
+            if response_host != host:
+                deadline = await cache.rate_limit_deadline(response_host)
+            if deadline is not None and deadline <= sent_at:
+                await cache.clear_rate_limit(response_host, sent_at)
+
+    async def _send(
+        self, step: Escalation, request: Request, exchange: Exchange, host: str
+    ) -> Response:
+        deadline = await self._check_rate_limit(request, host)
         self._check_request_guard()
+        sent_at = self._resources.now().timestamp()
         exchange.attempts += 1
         try:
-            return await self._ladder.send(step, request, exchange)
+            response = await self._ladder.send(step, request, exchange)
         except RequestSkippedError:
             exchange.attempts -= 1
             exchange.fetchers.pop()
             raise
+        await self._remember_rate_limit(host, deadline, sent_at, response)
+        return response
 
     async def _send_limited(
         self, step: Escalation, request: Request, exchange: Exchange
     ) -> Response:
         self._check_request_guard()
         host = urlsplit(request.url).hostname or ""
+        await self._check_rate_limit(request, host)
         await self._resources.limiters.get(host, self.settings.rate).acquire()
         if step in REMOTE_HTML_STEPS:
             async with self._resources.remote_html_slots:
-                return await self._send(step, request, exchange)
-        return await self._send(step, request, exchange)
+                return await self._send(step, request, exchange, host)
+        return await self._send(step, request, exchange, host)
 
     async def _recover_not_modified(
         self, step: Escalation, request: Request, safe_url: str, exchange: Exchange
     ) -> Response:
-        cache = self._resources.cache
+        cache = self._response_cache
         if cache is not None:
             key = cache_key(self.spec.source, request, self.spec.secret_params)
             stale = await cache.get(key, allow_stale=True)

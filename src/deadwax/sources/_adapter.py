@@ -1,5 +1,4 @@
 import asyncio
-import dataclasses
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Coroutine, Mapping, Sequence
@@ -175,13 +174,11 @@ class HttpAdapter(ABC):
         `authorized` and `cached` false leave out `headers()` and the response cache.
         """
         if (client := self._extra_clients.get(key)) is None:
-            resources = (
-                self.resources if cached else dataclasses.replace(self.resources, cache=None)
-            )
             client = HttpClient(
                 self.client_spec(profile, authorized=authorized),
                 self.client_settings,
-                resources,
+                self.resources,
+                cache_responses=cached,
             )
             self._extra_clients[key] = client
         return client

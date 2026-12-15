@@ -28,6 +28,17 @@ create table if not exists responses (
     expires real not null
 )
 """
+_RATE_LIMIT_SCHEMA = """
+create table if not exists rate_limits (
+    host text primary key,
+    deadline real not null
+)
+"""
+_EXTEND_RATE_LIMIT = """
+insert into rate_limits (host, deadline) values (?, ?)
+on conflict(host) do update set deadline = excluded.deadline
+where excluded.deadline > rate_limits.deadline
+"""
 
 
 def cache_key(source: str, request: Request, secret_params: Collection[str]) -> str:
@@ -49,6 +60,7 @@ class ResponseCache:
             self._connection = sqlite3.connect(path, check_same_thread=False)
             with self._connection:
                 self._connection.execute(_SCHEMA)
+                self._connection.execute(_RATE_LIMIT_SCHEMA)
                 now = clock()
                 self._connection.execute(
                     "delete from responses where expires < ? - case"
@@ -108,6 +120,41 @@ class ResponseCache:
             await asyncio.to_thread(self._put, key, response, ttl)
         except sqlite3.Error:
             logger.warning("response cache write failed", exc_info=True)
+
+    def _rate_limit_deadline(self, host: str) -> float | None:
+        with self._lock:
+            row = self._connection.execute(
+                "select deadline from rate_limits where host = ?", (host,)
+            ).fetchone()
+        return None if row is None else float(row[0])
+
+    def _write_rate_limit(self, query: str, host: str, deadline: float) -> None:
+        with self._lock, self._connection:
+            self._connection.execute(query, (host, deadline))
+
+    async def rate_limit_deadline(self, host: str) -> float | None:
+        """Return the host's stored deadline, including an expired one."""
+        try:
+            return await asyncio.to_thread(self._rate_limit_deadline, host)
+        except sqlite3.Error:
+            logger.warning("rate-limit cache read failed", exc_info=True)
+            return None
+
+    async def extend_rate_limit(self, host: str, deadline: float) -> None:
+        """Store the deadline if it is later than the current one."""
+        await self._update_rate_limit(_EXTEND_RATE_LIMIT, host, deadline)
+
+    async def clear_rate_limit(self, host: str, sent_at: float) -> None:
+        """Clear a rate limit that had already expired when the request was sent."""
+        await self._update_rate_limit(
+            "delete from rate_limits where host = ? and deadline <= ?", host, sent_at
+        )
+
+    async def _update_rate_limit(self, query: str, host: str, deadline: float) -> None:
+        try:
+            await asyncio.to_thread(self._write_rate_limit, query, host, deadline)
+        except sqlite3.Error:
+            logger.warning("rate-limit cache write failed", exc_info=True)
 
     def close(self) -> None:
         """Close the database."""

@@ -4,7 +4,7 @@ import random
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -43,6 +43,7 @@ from deadwax.sources._http import (
     ResponseCache,
     TransportError,
     escalation_steps,
+    open_cache,
     redact,
     route,
     route_profile,
@@ -63,6 +64,9 @@ class FakeTime:
 
     def clock(self) -> float:
         return self.now
+
+    def utcnow(self) -> datetime:
+        return NOW + timedelta(seconds=self.now - 1000)
 
     async def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
@@ -157,7 +161,7 @@ class Setup:
             },
             installed=lambda package: True,
             sleep=self.time.sleep,
-            now=lambda: NOW,
+            now=self.time.utcnow,
             rng=random.Random(0),  # noqa: S311 -- seeded test jitter
         )
         http = HttpSettings(
@@ -538,15 +542,158 @@ async def test_retry_after_is_honoured(tmp_path: Path) -> None:
         [httpx.Response(429, headers={"Retry-After": "7"}), httpx.Response(200, text="ok")],
     )
     setup = Setup(server)
-    setup.cache = ResponseCache(tmp_path / "cache.sqlite")
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite", clock=setup.time.clock)
 
     async with setup.client() as client:
         response = await client.get(URL)
+        assert await setup.cache.rate_limit_deadline("api.example.org") is None
     setup.cache.close()
 
     assert response.text == "ok"
     assert 7.0 in setup.time.sleeps
     assert len(server.requests) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("header", ["600", "Thu, 12 Nov 2026 00:10:00 GMT"])
+async def test_rate_limit_survives_reopening_the_cache(tmp_path: Path, header: str) -> None:
+    path = tmp_path / "cache.sqlite"
+    first = Setup(Server([httpx.Response(429, headers={"Retry-After": header})]))
+    first.cache = ResponseCache(path)
+    async with first.client() as client:
+        with pytest.raises(RateLimitedError, match=r"^asked to wait 600 s$"):
+            await client.get(URL)
+        deadline = await first.cache.rate_limit_deadline("api.example.org")
+        assert deadline == NOW.timestamp() + 600
+    first.cache.close()
+
+    second = Setup(Server([httpx.Response(200, text="ok")]))
+    second.cache = ResponseCache(path)
+    second.time.now += 20
+    async with second.client() as client:
+        with pytest.raises(RateLimitedError, match=r"^asked to wait 580 s$"):
+            await client.get(URL)
+        assert not second.server.requests
+        assert not second.time.sleeps
+
+        assert (await client.get("https://other.example.org/record")).text == "ok"
+        assert await second.cache.rate_limit_deadline("api.example.org") == deadline
+
+        second.time.now += 581
+        assert (await client.get(URL)).text == "ok"
+        assert await second.cache.rate_limit_deadline("api.example.org") is None
+        assert (await client.get(f"{URL}/next")).text == "ok"
+    second.cache.close()
+    assert len(second.server.requests) == 3
+
+
+@pytest.mark.asyncio
+async def test_short_window_is_stored_even_when_retries_are_disabled(tmp_path: Path) -> None:
+    setup = Setup(Server([httpx.Response(429, headers={"Retry-After": "7"})]), retries=0)
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite")
+    async with setup.client() as client:
+        with pytest.raises(RateLimitedError, match="too many requests"):
+            await client.get(URL)
+        assert await setup.cache.rate_limit_deadline("api.example.org") == NOW.timestamp() + 7
+        with pytest.raises(RateLimitedError, match=r"^asked to wait 7 s$"):
+            await client.get(URL)
+    setup.cache.close()
+    assert len(setup.server.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_in_flight_success_does_not_clear_another_clients_new_window(tmp_path: Path) -> None:
+    path = tmp_path / "cache.sqlite"
+    started = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def succeed(request: httpx.Request) -> httpx.Response:
+        started.set()
+        await finish.wait()
+        return httpx.Response(200)
+
+    with (
+        contextlib.closing(ResponseCache(path)) as first_cache,
+        contextlib.closing(ResponseCache(path)) as second_cache,
+    ):
+        await first_cache.extend_rate_limit("api.example.org", NOW.timestamp() - 1)
+        first = HttpClient(
+            ClientSpec("lastfm"),
+            LookupConfig().client_settings("lastfm"),
+            HttpResources(
+                cache=first_cache, transport=httpx.MockTransport(succeed), now=lambda: NOW
+            ),
+        )
+        second = Setup(
+            Server([httpx.Response(429, headers={"Retry-After": "600"})]),
+            cache=second_cache,
+        )
+        async with first, second.client() as limited, asyncio.TaskGroup() as tasks:
+            success = tasks.create_task(first.get(URL))
+            await started.wait()
+            with pytest.raises(RateLimitedError, match="asked to wait 600 s"):
+                await limited.get(URL)
+            finish.set()
+
+        assert success.result().ok
+        assert await first_cache.rate_limit_deadline("api.example.org") == NOW.timestamp() + 600
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("headers", [{}, {"Retry-After": "invalid"}])
+async def test_unusable_retry_after_is_not_stored(tmp_path: Path, headers: dict[str, str]) -> None:
+    setup = Setup(Server([httpx.Response(429, headers=headers)]))
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite")
+    async with setup.client() as client:
+        with pytest.raises(RateLimitedError, match="too many requests"):
+            await client.get(URL)
+        assert await setup.cache.rate_limit_deadline("api.example.org") is None
+    setup.cache.close()
+    assert len(setup.server.requests) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_rate_limit_without_an_open_cache(tmp_path: Path, enabled: bool) -> None:
+    path = tmp_path / "cache.sqlite"
+    cache = open_cache(CacheSettings(enabled=enabled, path=None if enabled else path))
+    server = Server([httpx.Response(429, headers={"Retry-After": "600"})])
+    assert cache is None
+    for _ in range(2):
+        async with Setup(server, cache=cache).client() as client:
+            with pytest.raises(RateLimitedError, match=r"^asked to wait 600 s$"):
+                await client.get(URL)
+    assert len(server.requests) == 2
+    assert not path.exists()
+
+
+@pytest.mark.asyncio
+async def test_redirect_attributes_rate_limit_to_the_response_host(tmp_path: Path) -> None:
+    target = "https://target.example.org/record"
+    setup = Setup(
+        Server(
+            [
+                httpx.Response(302, headers={"Location": target}),
+                httpx.Response(429, headers={"Retry-After": "600"}),
+                httpx.Response(302, headers={"Location": target}),
+                httpx.Response(200),
+            ]
+        )
+    )
+    setup.cache = ResponseCache(tmp_path / "cache.sqlite")
+    async with setup.client() as client:
+        with pytest.raises(RateLimitedError, match="asked to wait 600 s"):
+            await client.get(URL)
+        assert await setup.cache.rate_limit_deadline("api.example.org") is None
+        assert await setup.cache.rate_limit_deadline("target.example.org") == NOW.timestamp() + 600
+        with pytest.raises(RateLimitedError, match="asked to wait 600 s"):
+            await client.get(target)
+        assert len(setup.server.requests) == 2
+
+        setup.time.now += 601
+        assert (await client.get(URL)).ok
+        assert await setup.cache.rate_limit_deadline("target.example.org") is None
+    setup.cache.close()
 
 
 @pytest.mark.asyncio

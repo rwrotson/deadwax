@@ -19,6 +19,7 @@ NOW = datetime(2026, 11, 12, 12, 0, tzinfo=UTC)
         ("Thu, 12 Nov 2026 11:59:00 GMT", 0.0),
         ("soon", None),
         ("-5", None),
+        ("²", None),
     ],
 )
 def test_retry_after_seconds_and_dates(value: str | None, expected: float | None) -> None:

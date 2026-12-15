@@ -121,6 +121,25 @@ outputs, reruns unsuccessful or missing work, and rebuilds the input to each
 later pass. When that input changes, the affected adapters run again. Merge
 and request trimming then produce the ordinary dossier.
 
+### Rate-limit windows
+
+When a host returns HTTP 429 with a valid `Retry-After`, Deadwax saves the
+deadline in the response cache's SQLite file. Clients using the same file
+share that deadline, including across batch runs and resumed lookups. Cache
+hits still work. Requests for an affected host fail before sending with
+`RateLimitedError` and the message `asked to wait N s`, exposed as a
+`rate_limited` error reason in the dossier.
+
+Short windows are saved too. The request that receives the 429 can still
+retry under its usual retry policy. After a deadline passes, requests can
+proceed and the first HTTP success clears the expired window. Windows are
+per hostname, so Spotify's API and token endpoint have separate windows.
+The check applies to URLs requested by Deadwax. Transports handle their own
+redirects.
+
+With `cache.enabled = false` or no `cache.path`, Deadwax uses its in-process
+pacing and retries without saving rate-limit windows.
+
 ## Catalog transitions
 
 Call these methods explicitly to follow a catalog lead from a known identifier.

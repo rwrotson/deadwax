@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Fix
+
+- **http**: persist source rate-limit windows across clients
+
 ## v0.8.0 (2026-12-14)
 
 ### ⚠ BREAKING CHANGES

@@ -1,11 +1,13 @@
 import base64
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
 
+from deadwax import Deadwax, ErrorKind
 from deadwax.core import (
     AlbumQuery,
     ArtworkKind,
@@ -369,9 +371,13 @@ async def test_only_cache_misses_fetch_a_token_and_tokens_stay_off_disk(tmp_path
         await look_up(found)
         assert [request.url.host for request in server.requests].count("accounts.spotify.com") == 1
         server.requests.clear()
+        deadline = datetime.now(UTC).timestamp() + 600
+        await cache.extend_rate_limit("api.spotify.com", deadline)
         server.token_status = 401
         await look_up(found)
         assert not server.requests
+        assert await cache.rate_limit_deadline("api.spotify.com") == deadline
+        await cache.clear_rate_limit("api.spotify.com", deadline)
 
         server.token_status = 200
         await look_up(context("https://open.spotify.com/track/t2", EntityKind.TRACK))
@@ -381,6 +387,45 @@ async def test_only_cache_misses_fetch_a_token_and_tokens_stay_off_disk(tmp_path
         ]
     finally:
         cache.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["accounts.spotify.com", "api.spotify.com"])
+async def test_rate_limit_blocks_a_fresh_deadwax_before_authorization(
+    tmp_path: Path, host: str
+) -> None:
+    settings = config(
+        cache={"path": tmp_path / "cache.sqlite"},
+        http={"retries": 1, "escalation": []},
+    )
+    server = Server()
+    requests: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.host)
+        if request.url.host == host:
+            return httpx.Response(429, headers={"Retry-After": "600"})
+        return server(request)
+
+    query = parse_query("https://open.spotify.com/track/t1", EntityKind.TRACK)
+    for expected in (
+        ["accounts.spotify.com"]
+        if host == "accounts.spotify.com"
+        else ["accounts.spotify.com", host],
+        [],
+    ):
+        requests.clear()
+        async with Deadwax(settings, transport=httpx.MockTransport(respond)) as client:
+            dossier = await client.lookup(query, include=["spotify"])
+        assert requests == expected
+        assert len(dossier.errors) == 1
+        error = dossier.errors[0]
+        assert error.kind is ErrorKind.RATE_LIMITED
+        wait = re.fullmatch(r"asked to wait (\d+) s", error.reason)
+        assert wait is not None
+        assert 0 < int(wait[1]) <= 600
+        assert error.url is not None
+        assert httpx.URL(error.url).host == host
 
 
 def test_missing_credentials_skip_the_source() -> None:
