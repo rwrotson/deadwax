@@ -52,6 +52,7 @@ class Exchange:
     route: str | None = None
     remote: RemoteTrace | None = None
     origin_not_modified: bool = False
+    rejected_response: Response | None = None
 
 
 class OpenBlockError(BlockedError):

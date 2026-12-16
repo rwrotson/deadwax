@@ -449,7 +449,7 @@ class HttpClient:
         try:
             response = await self._request(request, exchange, authorize, page_check)
         except SourceError as error:
-            self._trace(request, exchange, started, None, error)
+            self._trace(request, exchange, started, exchange.rejected_response, error)
             raise
         self._trace(request, exchange, started, response, None)
         return self._check(response)
@@ -603,7 +603,11 @@ class HttpClient:
             challenge=response.challenge,
             remote=response.remote,
         )
-        response = await self._validate_page(request, response, page_check)
+        try:
+            response = await self._validate_page(request, response, page_check)
+        except SourceError:
+            exchange.rejected_response = response
+            raise
         remote_html = response.content and exchange.fetchers[-1] in REMOTE_HTML_STEPS
         if (
             cache is not None

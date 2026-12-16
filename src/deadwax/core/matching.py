@@ -57,6 +57,34 @@ _DISTINCT_BRACKET = re.compile(
     r"prelude|version|mix|take|session|recording|demo|\d+|[ivx]+)\b",
 )
 
+# Only compare numbering when the rest of the album title agrees. Year suffixes are dates.
+_SERIAL = re.compile(
+    r"^(?P<base>.+?)\s+(?P<marker>(?:(?:part|pt|vol|volume|no)\s+)?)"
+    r"(?P<number>[0-9]+|i|ii|iii|iv|v|vi|vii|viii|ix|x)$"
+)
+_ROMAN_SERIALS = dict(
+    zip(("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"), range(1, 11), strict=True)
+)
+_RELEASE_YEARS = range(1900, 2100)
+_REMIX_TERMS = (
+    frozenset(
+        {
+            "remix",
+            "rmx",
+            "re",
+            "mix",
+            "rework",
+            "edit",
+            "club",
+            "vip",
+            "bootleg",
+            "flip",
+            "refix",
+        }
+    )
+    | _CUTS
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -200,6 +228,27 @@ def title_similarity(left: str, right: str) -> float:
     )
 
 
+def _album_serial(title: str) -> tuple[str, int] | None:
+    key = normalize_name(parse_title(title).base)
+    match = _SERIAL.fullmatch(key)
+    if match is None:
+        return None
+    token = match["number"]
+    number = _ROMAN_SERIALS[token] if token in _ROMAN_SERIALS else int(token)
+    if not match["marker"] and number in _RELEASE_YEARS:
+        return None
+    return match["base"], number
+
+
+def _serial_conflict(reference: str, candidate: str) -> bool:
+    left, right = _album_serial(reference), _album_serial(candidate)
+    if left is not None and right is not None:
+        return left[0] == right[0] and left[1] != right[1]
+    if left is not None:
+        return left[0] == normalize_name(parse_title(candidate).base)
+    return right is not None and right[0] == normalize_name(parse_title(reference).base)
+
+
 def same_version(left: VersionInfo, right: VersionInfo) -> bool:
     """Whether two versions denote the same recording or release variant."""
     if left.kind != right.kind:
@@ -209,6 +258,11 @@ def same_version(left: VersionInfo, right: VersionInfo) -> bool:
     left_detail, right_detail = normalize_text(left.detail), normalize_text(right.detail)
     if _CUTS.intersection(left_detail.split()) != _CUTS.intersection(right_detail.split()):
         return False
+    if left.kind is VersionKind.REMIX:
+        left_credit = set(left_detail.split()) - _REMIX_TERMS
+        right_credit = set(right_detail.split()) - _REMIX_TERMS
+        if left_credit and right_credit:
+            return left_credit == right_credit
     return key_similarity(left_detail, right_detail) >= _DETAIL_THRESHOLD
 
 
@@ -223,6 +277,10 @@ def compare(reference: RecordKey, candidate: RecordKey) -> Match:
         failed.append("artist")
     if title_score < TITLE_THRESHOLD:
         failed.append("title")
+    if EntityKind.ALBUM in (reference.kind, candidate.kind) and _serial_conflict(
+        reference.title, candidate.title
+    ):
+        failed.append("release_number")
     if failed:
         verdict = Verdict.NO_MATCH
     elif same_version(reference.resolved_version, candidate.resolved_version):

@@ -1,6 +1,7 @@
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -18,6 +19,7 @@ from deadwax.core import (
     NotFoundError,
     Provenance,
     Query,
+    RateLimitedError,
     RecordCandidate,
     RecordIdentity,
     RelationKind,
@@ -26,8 +28,9 @@ from deadwax.core import (
     merge,
 )
 from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
+from deadwax.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
 from deadwax.sources.adapters.wikipedia import WikipediaAdapter
+from deadwax.sources.adapters.wikipedia.adapter import WIKIDATA_API
 
 type Handler = Callable[[httpx.Request], object]
 
@@ -429,3 +432,59 @@ async def test_articles_and_ratings_are_skipped_without_the_texts_facet() -> Non
     assert [t.name for t in partial.tags] == ["post-punk"]
     assert not partial.texts
     assert not {r.url.host for r in seen} & {"ru.wikipedia.org", "en.wikipedia.org"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry_after", [None, "30"])
+async def test_cirrussearch_error_is_retried_after_the_cooldown(
+    tmp_path: Path, retry_after: str | None
+) -> None:
+    now = datetime(2026, 12, 16, tzinfo=UTC)
+    body = b'{"error":{"code":"cirrussearch-too-busy-error","info":"Search is too busy."}}'
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            headers = {"Retry-After": retry_after} if retry_after is not None else {}
+            return httpx.Response(200, content=body, headers=headers)
+        return httpx.Response(200, json={"query": {"search": []}})
+
+    params = (
+        ("action", "query"),
+        ("list", "search"),
+        ("srsearch", "Record"),
+        ("srlimit", "5"),
+        ("format", "json"),
+    )
+    request = Request("GET", WIKIDATA_API, params=params)
+    key = cache_key("wikipedia", request, ())
+    config = LookupConfig.model_validate({"sources": {"wikipedia": {"rate": 1000}}})
+
+    def current_time() -> datetime:
+        return now
+
+    cache = ResponseCache(tmp_path / "cache.sqlite", clock=lambda: current_time().timestamp())
+    adapter = WikipediaAdapter(
+        config, HttpResources(cache=cache, transport=httpx.MockTransport(handle), now=current_time)
+    )
+    try:
+        # Seed the error that earlier versions cached for seven days.
+        await cache.put(key, Response(request.full_url, 200, body), 300)
+        with pytest.raises(RateLimitedError, match="cirrussearch-too-busy-error") as failure:
+            await adapter._search_ids("Record")
+        deadline = now + timedelta(seconds=int(retry_after or "120"))
+        assert failure.value.retry_at == deadline
+        assert await cache.rate_limit_deadline("www.wikidata.org") == deadline.timestamp()
+        with pytest.raises(RateLimitedError):
+            await adapter._search_ids("Record")
+        assert len(requests) == 1
+
+        # The old response has not expired, but the client must bypass it.
+        now = deadline + timedelta(seconds=1)
+        assert await adapter._search_ids("Record") == []
+        assert await adapter._search_ids("Record") == []
+    finally:
+        await adapter.aclose()
+        cache.close()
+    assert len(requests) == 2

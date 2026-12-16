@@ -27,7 +27,10 @@ from deadwax.core import (
     TagKind,
     TraceEvent,
     VersionInfo,
+    VersionKind,
     classify_marker,
+    normalize_text,
+    parse_title,
     trace,
     year_of,
 )
@@ -176,6 +179,23 @@ def _release_hints(release: models.Release) -> Hints:
     )
 
 
+def _release_remixers(release: models.Release) -> list[models.Artist]:
+    return release.remixers or [artist for artist in release.artists if _is_remixer(artist)]
+
+
+def _release_version(release: models.Release) -> VersionInfo | None:
+    version = parse_title(release.name).version
+    if version.kind is not VersionKind.REMIX or normalize_text(version.detail or "") not in {
+        "remix",
+        "rmx",
+    }:
+        return None
+    remixers = _release_remixers(release)
+    if len(remixers) != 1:
+        return None
+    return VersionInfo(kind=VersionKind.REMIX, detail=f"{remixers[0].name} Remix")
+
+
 def release_hits(props: PageProps) -> list[SearchHit]:
     """Results of a release search page."""
     try:
@@ -189,6 +209,7 @@ def release_hits(props: PageProps) -> list[SearchHit]:
                 artist=artist_name(release.artists),
                 title=release.name,
                 kind=EntityKind.ALBUM,
+                version=_release_version(release),
                 hints=_release_hints(release),
             ),
         )
@@ -282,6 +303,7 @@ def release_partial(release: models.Release, url: str) -> Partial:
         kind=EntityKind.ALBUM,
         artist=artist_name(release.artists),
         title=release.name,
+        version=_release_version(release),
         date=_release_day(release),
         labels=_labels(release.label, release.catalog_number),
         upcs=[release.upc] if release.upc else [],
@@ -290,7 +312,7 @@ def release_partial(release: models.Release, url: str) -> Partial:
     )
     # Live release pages fold remixers into 'artists' with a Remixer type
     # instead of a separate list (observed 2026-12-14).
-    remixers = release.remixers or [artist for artist in release.artists if _is_remixer(artist)]
+    remixers = _release_remixers(release)
     return Partial(
         source=SOURCE,
         candidate=candidate,

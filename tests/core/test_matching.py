@@ -78,6 +78,7 @@ def test_remix_query_against_candidates(candidate: RecordKey, verdict: Verdict) 
         ("Track (Todd Terry Remix)", "Track (Todd Terry Dub)", Verdict.OTHER_VERSION),
         ("Track (Todd Terry Remix)", "Track (Todd Terry Remix - Intro)", Verdict.OTHER_VERSION),
         ("Track (Todd Terry Remix)", "Track (Todd Terry Club Mix)", Verdict.MATCH),
+        ("Inner City Life (Burial Remix)", "Inner City Life (Break Remix)", Verdict.OTHER_VERSION),
     ],
 )
 def test_mix_names_tell_versions_apart(reference: str, candidate: str, verdict: Verdict) -> None:
@@ -376,3 +377,23 @@ def test_various_artists_variants_match_each_other_and_not_other_names() -> None
     # A collaborator named Various is not the compilation credit.
     assert artist_similarity("Various Artists", "Burial & Various") < 0.85
     assert artist_similarity("Various", "Burial & Various") < 0.85
+
+
+@pytest.mark.parametrize(
+    ("wanted", "offered", "verdict"),
+    [
+        ("Metro Area 5", "Metro Area 7", Verdict.NO_MATCH),
+        ("Metro Area 6", "Metro Area", Verdict.NO_MATCH),
+        ("Metro Area", "Metro Area 6", Verdict.NO_MATCH),
+        ("Metro Area 5", "Metro Area 5", Verdict.MATCH),
+        ("Reincarnations II", "Reincarnations", Verdict.NO_MATCH),
+        ("Loopworks", "Loopworks 2", Verdict.NO_MATCH),
+        ("Title Vol. 2", "Title Vol. 3", Verdict.NO_MATCH),
+        ("Title 2012", "Title 2013", Verdict.MATCH),
+    ],
+)
+def test_numbered_albums_remain_distinct(wanted: str, offered: str, verdict: Verdict) -> None:
+    reference = RecordKey("Artist", wanted, EntityKind.ALBUM)
+    candidate = RecordKey("Artist", offered, EntityKind.ALBUM)
+
+    assert compare(reference, candidate).verdict is verdict

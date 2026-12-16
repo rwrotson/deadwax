@@ -39,6 +39,7 @@ class WikipediaAdapter(HttpAdapter):
     pass_ = Pass.ENRICH
     group = SourceGroup.CORE
     service = None
+    retry_after_fallback = 120
     capabilities = frozenset(
         {
             Capability.IDENTITY,
@@ -50,8 +51,9 @@ class WikipediaAdapter(HttpAdapter):
     )
 
     async def _api[M: models.ApiModel](self, model: type[M], url: str, **params: str) -> M:
-        response = await self.client.get(url, params={**params, "format": "json"})
-        p.check(response.content, response.url)
+        response = await self.client.request(
+            "GET", url, params={**params, "format": "json"}, page_check=p.check
+        )
         return model.model_validate_json(response.content)
 
     async def _entities(

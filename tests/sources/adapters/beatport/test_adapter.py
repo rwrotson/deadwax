@@ -403,3 +403,25 @@ def test_track_results_carry_the_details_hints_rank_by() -> None:
     ):
         assert pick_hit(RecordKey("Band", "Song", EntityKind.TRACK, hints=hints), hits) == hits[1]
     assert pick_hit(RecordKey("Band", "Song", EntityKind.TRACK), hits) == hits[0]
+
+
+def test_generic_remix_title_uses_explicit_release_credit() -> None:
+    release = models.Release.model_validate(
+        {
+            "id": 2448873,
+            "name": "Smoke (Remix)",
+            "artists": [
+                {"id": 1, "name": "Blood Orange"},
+                {"id": 2, "name": "Yves Tumor", "type": "remixer"},
+            ],
+        }
+    )
+    partial = p.release_partial(release, "https://www.beatport.com/release/smoke-remix/2448873")
+    query = parse_query("Blood Orange - Smoke (Yves Tumor Remix)", EntityKind.ALBUM)
+
+    dossier = merge(query, [partial], generated_at=NOW)
+
+    assert isinstance(dossier.identity, RecordIdentity)
+    assert dossier.identity.title is not None
+    assert dossier.identity.title.value == "Smoke (Remix)"
+    assert dossier.identity.version.detail == "Yves Tumor Remix"

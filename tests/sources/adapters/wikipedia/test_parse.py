@@ -89,6 +89,7 @@ LABELS = p.Labels(REFERENCED, "ru")
         (b'{"error": {"code": "missingtitle", "info": "gone"}}', NotFoundError),
         (b'{"error": {"code": "no-such-entity"}}', NotFoundError),
         (b'{"error": {"code": "badvalue", "info": "bad"}}', SourceError),
+        (b"<html>Invalid response</html>", SourceError),
     ],
 )
 def test_errors_in_the_body(body: bytes, error: type[SourceError]) -> None:

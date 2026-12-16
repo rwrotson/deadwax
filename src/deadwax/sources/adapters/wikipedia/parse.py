@@ -2,6 +2,8 @@ import re
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from urllib.parse import quote
 
+from pydantic import ValidationError
+
 from deadwax.core import (
     ArtistCandidate,
     ArtistType,
@@ -16,6 +18,7 @@ from deadwax.core import (
     NameKey,
     NotFoundError,
     Provenance,
+    RateLimitedError,
     Rating,
     RecordCandidate,
     RecordKey,
@@ -155,12 +158,18 @@ _REVIEW_PARAM = re.compile(r"^(rev|agg)(\d+)$")
 
 def check(content: bytes, url: str) -> None:
     """Raise for an error the API reports inside an HTTP 200 response."""
-    error = models.Envelope.model_validate_json(content).error
+    try:
+        error = models.Envelope.model_validate_json(content).error
+    except ValidationError:
+        raise SourceError("invalid MediaWiki API response", url=url) from None
     if error is None:
         return
     if error.code in {"missingtitle", "no-such-entity"}:
         raise NotFoundError(error.info or error.code, url=url)
-    raise SourceError(f"{error.code}: {error.info}", url=url)
+    reason = f"{error.code}: {error.info}"
+    if error.code == "cirrussearch-too-busy-error":
+        raise RateLimitedError(reason, url=url)
+    raise SourceError(reason, url=url)
 
 
 def entity_url(qid: str) -> str:
