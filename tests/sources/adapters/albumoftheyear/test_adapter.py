@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from deadwax import (
+    AlbumQuery,
     EntityKind,
     MetricKind,
     Rating,
@@ -12,11 +13,14 @@ from deadwax import (
     TrackQuery,
 )
 from deadwax.core import (
+    LookupContext,
     NotFoundError,
     RecordCandidate,
     RecordKey,
+    SourceError,
 )
 from deadwax.sources import AlbumOfTheYearSettings, PerSourceSettings
+from deadwax.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
 from deadwax.sources.adapters.albumoftheyear import AlbumOfTheYearAdapter
 from deadwax.sources.config import Escalation, LookupConfig
 from deadwax.sources.lookup import lookup
@@ -121,3 +125,75 @@ async def test_albumoftheyear_track_query_finds_its_single() -> None:
 
     assert dossier.errors == []
     assert any(relation.target.url == THERE_THERE for relation in dossier.relations)
+
+
+@pytest.mark.parametrize(
+    ("credit", "artist"),
+    [
+        ("Various Artists", "Various Artists"),
+        (
+            '<a href="/artist/1/">Akiko Kiyama</a> &amp; <a href="/artist/2/">Laurine Frost</a>',
+            "Akiko Kiyama & Laurine Frost",
+        ),
+    ],
+)
+def test_albumoftheyear_reads_the_full_headline_credit(credit: str, artist: str) -> None:
+    html = (
+        f'<div class="albumHeadline"><div class="artist">{credit}</div>'
+        '<h1 class="albumTitle">Release</h1></div>'
+        '<div class="artistTitle">Recommended Artist</div>'
+    ).encode()
+    adapter = object.__new__(AlbumOfTheYearAdapter)
+
+    result = adapter.read_page(html, THERE_THERE, None)
+
+    assert isinstance(result.candidate, RecordCandidate)
+    assert (result.candidate.artist, result.candidate.title) == (artist, "Release")
+
+
+@pytest.mark.asyncio
+async def test_albumoftheyear_rejects_incomplete_cached_and_fresh_pages(tmp_path: Path) -> None:
+    url = "https://www.albumoftheyear.org/album/128957-various-artists-3am-spares.php"
+    incomplete = (
+        b'<div class="albumHeadline"><h1 class="albumTitle">3AM Spares</h1></div>'
+        b'<div class="artistTitle">Recommended Artist</div>'
+    )
+    complete = (
+        b'<div class="albumHeadline"><div class="artist">Various Artists</div>'
+        b'<h1 class="albumTitle">3AM Spares</h1></div>'
+    )
+    requests: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(200, content=incomplete if len(requests) == 1 else complete)
+
+    config = LookupConfig(
+        sources=PerSourceSettings(
+            albumoftheyear=AlbumOfTheYearSettings(html_transports=(Escalation.HTTPX,)),
+        ),
+    )
+    cache = ResponseCache(tmp_path / "cache.sqlite")
+    adapter = AlbumOfTheYearAdapter(
+        config,
+        HttpResources(cache=cache, transport=httpx.MockTransport(respond)),
+    )
+    key = cache_key("albumoftheyear", Request("GET", url), ())
+    await cache.put(key, Response(url, 200, incomplete), 3600)
+    query = AlbumQuery(url=url, artist="Various Artists", title="3AM Spares")
+    context = LookupContext(query=query)
+    try:
+        with pytest.raises(SourceError, match="names no album"):
+            await adapter.lookup(query, context)
+        for _ in range(2):
+            result = await adapter.lookup(query, context)
+            assert isinstance(result.candidate, RecordCandidate)
+            assert result.candidate.artist == "Various Artists"
+        cached = await cache.get(key)
+        assert cached is not None
+        assert cached.content == complete
+    finally:
+        await adapter.aclose()
+        cache.close()
+
+    assert requests == [url, url]

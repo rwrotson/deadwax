@@ -17,7 +17,7 @@ from deadwax.core import (
     Text,
     TextKind,
 )
-from deadwax.sources._html import attribute, parse_html, text_of
+from deadwax.sources._html import Document, attribute, parse_html, text_of
 from deadwax.sources._search import SearchHit, track_on_release
 
 SOURCE = "albumoftheyear"
@@ -53,15 +53,30 @@ def search_hits(content: bytes) -> list[SearchHit]:
     return hits
 
 
+def _record_identity(page: Document, url: str) -> tuple[str, str]:
+    headline = page.css_first(".albumHeadline")
+    if headline is not None:
+        title = text_of(headline.css_first("h1"))
+        artist = text_of(headline.css_first(".artist, .artistTitle, .albumArtist"))
+    else:
+        title = text_of(page.css_first("h1.albumTitle"))
+        artist = text_of(
+            page.css_first("h1.albumTitle + .artistTitle, h1.albumTitle + .albumArtist"),
+        )
+    if not title or not artist:
+        raise SourceError("the Album of the Year page names no album", url=url)
+    return artist, title
+
+
+def check_page(content: bytes, url: str) -> None:
+    """Reject incomplete album pages before caching."""
+    _record_identity(parse_html(content), url)
+
+
 def page_partial(content: bytes, url: str, key: RecordKey | None) -> Partial:
     """Read the release and its scores; for a track, only a release that lists it."""
     page = parse_html(content)
-    title = text_of(page.css_first("h1.albumTitle, h1"))
-    artist = text_of(page.css_first(".albumHeadline .artist a")) or text_of(
-        page.css_first(".artistTitle a, .artistTitle, .albumArtist a"),
-    )
-    if not title or not artist:
-        raise SourceError("the Album of the Year page names no album", url=url)
+    artist, title = _record_identity(page, url)
     provenance = Provenance(source=SOURCE, url=url)
     scope = Scope.RELEASE_GROUP
     reviews = []

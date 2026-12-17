@@ -21,6 +21,7 @@ class AlbumOfTheYearAdapter(SearchPageAdapter):
     pass_ = Pass.ENRICH
     track_on_release_page = True
     service = "albumoftheyear"
+    record_page_check = staticmethod(parse.check_page)
     capabilities = frozenset(
         {Capability.IDENTITY, Capability.TEXTS, Capability.TAGS, Capability.METRICS},
     )
