@@ -198,8 +198,6 @@ class TrawlFetcher:
                 return await self._scrape_with_session(request, payload)
         except (httpx.RequestError, httpx.InvalidURL, TimeoutError) as error:
             raise TransportError(f"TRAWL request failed ({type(error).__name__})") from None
-        except ValidationError, UnicodeError:
-            raise TransportError("invalid TRAWL response") from None
 
     async def _scrape_with_session(self, request: Request, payload: dict[str, object]) -> Response:
         """Scrape, recreating a derived session that expired between requests."""
@@ -253,11 +251,28 @@ class TrawlFetcher:
             if reply.status_code in _SESSION_LOST and self._session is not None:
                 self._session_ready = False
                 raise _SessionLostError
-            if not reply.is_success:
-                return self._failure(
-                    _Failure.model_validate_json(envelope), reply.status_code, request
+            try:
+                if not reply.is_success:
+                    return self._failure(
+                        _Failure.model_validate_json(envelope), reply.status_code, request
+                    )
+                return self._page(_Page.model_validate_json(envelope), reply.status_code, request)
+            except ValidationError as error:
+                fields = ", ".join(
+                    dict.fromkeys(
+                        ".".join(map(str, item["loc"])) or item["type"]
+                        for item in error.errors(
+                            include_url=False, include_input=False, include_context=False
+                        )
+                    )
                 )
-            return self._page(_Page.model_validate_json(envelope), reply.status_code, request)
+                raise TransportError(
+                    f"invalid TRAWL response (HTTP {reply.status_code}; {fields})"
+                ) from None
+            except UnicodeError:
+                raise TransportError(
+                    f"invalid TRAWL response (HTTP {reply.status_code}; invalid encoding)"
+                ) from None
 
     def _page(self, page: _Page, service_status: int, request: Request) -> Response:
         if page.url.username is not None or page.url.password is not None:

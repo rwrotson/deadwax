@@ -486,6 +486,19 @@ async def test_native_service_failure(body: bytes, rpc_status: int, message: str
 
 
 @pytest.mark.asyncio
+async def test_invalid_trawl_envelope_reports_fields_without_input() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == _TRAWL
+        return httpx.Response(502, json={"error": {"private": "do not log this"}})
+
+    async with _client(httpx.MockTransport(handle)) as client:
+        with pytest.raises(TransportError) as failure:
+            await client.get(_URL + "html")
+
+    assert str(failure.value) == "invalid TRAWL response (HTTP 502; error)"
+
+
+@pytest.mark.asyncio
 async def test_native_socket_timeout_and_ineligible_requests() -> None:
     calls: list[httpx.Request] = []
 
