@@ -59,12 +59,17 @@ def search_hits(content: bytes, url: str) -> list[SearchHit]:
 
 
 def _record_identity(page: LexborHTMLParser, url: str) -> tuple[str, str]:
-    title = text_of(page.css_first(".albumTitleText")) or text_of(
-        page.css_first("h1.album-title, h1.song-title, h1"),
-    )
-    artist = text_of(
-        page.css_first("#albumArtists a, .album-artist, .song-artist, .artist-name"),
-    )
+    headline = page.css_first("h1#albumTitle")
+    if headline is not None:
+        title = text_of(headline.css_first(".albumTitleText"))
+        artist = text_of(headline.css_first("#albumArtists"))
+    else:
+        title = text_of(page.css_first(".albumTitleText")) or text_of(
+            page.css_first("h1.album-title, h1.song-title, h1"),
+        )
+        artist = text_of(
+            page.css_first("#albumArtists, .album-artist, .song-artist, .artist-name"),
+        )
     if not title or not artist:
         body = text_of(page.css_first("body")) or ""
         trace(

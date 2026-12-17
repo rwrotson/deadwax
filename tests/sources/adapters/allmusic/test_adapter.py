@@ -41,6 +41,23 @@ def test_allmusic_real_page_structure() -> None:
     assert result.credits
 
 
+def test_allmusic_compilation_without_an_artist_link() -> None:
+    html = b"""
+    <h1 id="albumTitle" data-albumid="MW0003212163">
+        <span class="albumTitleText">Brainfeeder X</span>
+        <span id="albumArtists">Various Artists</span>
+    </h1>
+    <div class="artist-name">Recommended Artist</div>
+    """
+    adapter = object.__new__(AllMusicAdapter)
+    url = "https://www.allmusic.com/album/brainfeeder-x-mw0003212163"
+    adapter.record_page_check(html, url)
+    result = adapter.read_page(html, url, None)
+
+    assert isinstance(result.candidate, RecordCandidate)
+    assert (result.candidate.artist, result.candidate.title) == ("Various Artists", "Brainfeeder X")
+
+
 def test_allmusic_page_extracts_review_and_facets() -> None:
     html = b"""
     <h1 class="album-title">OK Computer</h1><div class="album-artist">Radiohead</div>
