@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.9.3 (2026-12-18)
+
+### Feat
+
+- **matching**: expose numbered album title comparison
+
+### Fix
+
+- **trawl**: report invalid response fields and status
+- **allmusic**: read unlinked compilation credits
+- **albumoftheyear**: parse complete album artist credits
+
 ## v0.9.2 (2026-12-17)
 
 ### Fix
