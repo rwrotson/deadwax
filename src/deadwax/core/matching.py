@@ -240,6 +240,16 @@ def _album_serial(title: str) -> tuple[str, int] | None:
     return match["base"], number
 
 
+def same_numbered_album_title(left: str, right: str) -> bool:
+    """Check that two numbered album titles share a series, number, and version."""
+    serial = _album_serial(left)
+    return (
+        serial is not None
+        and serial == _album_serial(right)
+        and same_version(parse_title(left).version, parse_title(right).version)
+    )
+
+
 def _serial_conflict(reference: str, candidate: str) -> bool:
     left, right = _album_serial(reference), _album_serial(candidate)
     if left is not None and right is not None:

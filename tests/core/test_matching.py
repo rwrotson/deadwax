@@ -3,6 +3,7 @@ from itertools import pairwise
 
 import pytest
 
+from deadwax import same_numbered_album_title
 from deadwax.core import (
     AlbumQuery,
     EntityKind,
@@ -397,3 +398,22 @@ def test_numbered_albums_remain_distinct(wanted: str, offered: str, verdict: Ver
     candidate = RecordKey("Artist", offered, EntityKind.ALBUM)
 
     assert compare(reference, candidate).verdict is verdict
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "expected"),
+    [
+        ("Disco Mantras Vol.1", "Disco Mantras, Vol. I", True),
+        ("New Beta Vol. 1", "New Beta Vol. I", True),
+        ("Movement Building Vol. III", "Movement Building Vol. 3", True),
+        ("Movement Building Vol. I", "Movement Building Vol. III", False),
+        ("Movement Building Vol. I", "Movement Building", False),
+        ("Disco Mantras Vol. 1", "New Beta Vol. 1", False),
+        ("Disco Mantras", "Disco Mantras", False),
+        ("Compilation 2012", "Compilation 2012", False),
+        ("Disco Mantras Vol. 1 (Todd Terry Remix)", "Disco Mantras Vol. I (Four Tet Remix)", False),
+    ],
+)
+def test_same_numbered_album_title(left: str, right: str, expected: bool) -> None:
+    assert same_numbered_album_title(left, right) is expected
+    assert same_numbered_album_title(right, left) is expected

@@ -46,6 +46,7 @@ from .matching import (
     hint_rank,
     name_similarity,
     query_hints,
+    same_numbered_album_title,
     title_similarity,
 )
 from .merge import QUERY_SOURCE, build_identity, merge
@@ -292,6 +293,7 @@ __all__ = [
     "recognize_url",
     "run",
     "run_source",
+    "same_numbered_album_title",
     "split_featuring",
     "strip_label_suffix",
     "text_query",

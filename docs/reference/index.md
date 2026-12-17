@@ -10,7 +10,7 @@ The pages below are generated from public objects in `src/deadwax/`. Names expor
 | `deadwax.core.models` | Define the dossier, its facts, provenance, and adapter results |
 | `deadwax.core.normalize` | Build comparison keys for names, titles, and codes |
 | `deadwax.core.versions` | Detect remix, live, demo, remaster, and other versions in titles |
-| `deadwax.core.matching` | Compare a candidate with the queried record and its version |
+| `deadwax.core.matching` | Compare record candidates, versions, and numbered album titles |
 | `deadwax.core.merge` | Combine adapter results into a dossier with discrepancies |
 | `deadwax.core.adapter` | Define the adapter protocol, source status, and lookup context |
 | `deadwax.core.request` | Define a request: the record and the facts wanted about it |

@@ -70,6 +70,7 @@ from .core import (
     VersionKind,
     WorkPerformance,
     parse_title,
+    same_numbered_album_title,
 )
 
 if TYPE_CHECKING:
@@ -194,4 +195,5 @@ __all__ = [
     "lookup",
     "parse_query",
     "parse_title",
+    "same_numbered_album_title",
 ]
