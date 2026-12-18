@@ -444,7 +444,10 @@ class HttpClient:
             if required_marker is not None
             else self.spec.required_marker,
         )
-        exchange = Exchange(cache="off" if self._response_cache is None else "miss")
+        exchange = Exchange(
+            cache="off" if self._response_cache is None else "miss",
+            page_check=page_check,
+        )
         started = time.monotonic()
         try:
             response = await self._request(request, exchange, authorize, page_check)
@@ -521,7 +524,7 @@ class HttpClient:
     ) -> Response | None:
         """Return a cached response this request can use, or None to fetch it instead."""
         cached = await cache.get(cache_key(self.spec.source, request, self.spec.secret_params))
-        if cached is None:
+        if cached is None or cached.status == _NOT_MODIFIED:
             return None
         exchange.cache = "hit"
         blocked = cached.headers.get(_BLOCKED_HEADER)
@@ -754,10 +757,20 @@ class HttpClient:
             if stale is not None and (
                 request.required_marker is None or request.required_marker in stale.content
             ):
-                exchange.cache = "stale"
-                return stale
+                try:
+                    _check_page(stale, exchange.page_check)
+                except SourceError:
+                    pass
+                else:
+                    exchange.cache = "stale"
+                    return stale
         trace(logger, TraceEvent.HTTP_RETRY, url=safe_url, status=_NOT_MODIFIED, delay_s=0)
-        return await self._send_limited(step, request, exchange)
+        headers = tuple(
+            (name, value)
+            for name, value in request.headers
+            if name.lower() not in {"if-none-match", "if-modified-since"}
+        )
+        return await self._send_limited(step, replace(request, headers=headers), exchange)
 
     async def _attempt(
         self,

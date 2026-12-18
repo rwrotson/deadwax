@@ -1,13 +1,14 @@
 import json
 import logging
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-from deadwax.core import TRACE_ATTRIBUTE, BlockedError, NotFoundError, SourceError
+from deadwax.core import TRACE_ATTRIBUTE, BlockedError, NotFoundError, RateLimitedError, SourceError
 from deadwax.sources import Escalation, LookupConfig
 from deadwax.sources._http import (
     ClientSpec,
@@ -485,6 +486,68 @@ async def test_native_service_failure(body: bytes, rpc_status: int, message: str
             await client.get(_URL + "html")
 
 
+@pytest.mark.parametrize(
+    ("body", "retry_after", "session"),
+    [
+        ({"error": "Service is busy"}, "30", False),
+        ({"error": {"message": "Service is busy"}}, "30", False),
+        ({"error": "Service is busy"}, None, False),
+        ({"error": "Service is busy"}, "30", True),
+    ],
+)
+@pytest.mark.asyncio
+async def test_trawl_service_rate_limit_does_not_cool_down_origin(
+    tmp_path: Path, body: dict[str, object], retry_after: str | None, session: bool
+) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == (_SESSIONS if session else _TRAWL)
+        headers = {"Retry-After": retry_after} if retry_after is not None else {}
+        return httpx.Response(429, json=body, headers=headers)
+
+    cache = ResponseCache(tmp_path / "cache.sqlite")
+    try:
+        started = datetime.now(UTC)
+        async with _client(
+            httpx.MockTransport(handle),
+            cache=cache,
+            trawl={"session": "releases"} if session else None,
+        ) as client:
+            with pytest.raises(RateLimitedError, match="TRAWL service returned HTTP 429") as error:
+                await client.get(_URL + "html")
+
+        assert error.value.status == 429
+        if retry_after is None:
+            assert error.value.retry_at is None
+        else:
+            assert error.value.retry_at is not None
+            delay = timedelta(seconds=int(retry_after))
+            assert started + delay <= error.value.retry_at <= datetime.now(UTC) + delay
+        assert await cache.rate_limit_deadline("smoke.boomkat.com") is None
+    finally:
+        cache.close()
+
+
+@pytest.mark.asyncio
+async def test_trawl_origin_rate_limit_retains_its_classification() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == _TRAWL
+        return httpx.Response(
+            429,
+            json={
+                "error": "Origin refused the request",
+                "timings": [
+                    {"tier": 1, "status": "blocked", "durationMs": 1, "reason": "http-429"},
+                ],
+            },
+        )
+
+    async with _client(httpx.MockTransport(handle)) as client:
+        with pytest.raises(RateLimitedError, match="too many requests") as error:
+            await client.get(_URL + "html")
+
+    assert error.value.status == 429
+
+
 @pytest.mark.asyncio
 async def test_invalid_trawl_envelope_reports_fields_without_input() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
@@ -682,6 +745,69 @@ async def test_beatport_not_modified(
     finally:
         cache.close()
     assert urls == [url] * (1 if second_status is None else 2)
+
+
+@pytest.mark.asyncio
+async def test_beatport_retries_without_validators_when_stale_page_fails_check(
+    tmp_path: Path,
+) -> None:
+    now = 100.0
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(304) if len(requests) == 1 else httpx.Response(200, text="valid")
+
+    def check(content: bytes, url: str) -> None:
+        if content != b"valid":
+            raise SourceError("incomplete page", url=url)
+
+    url = _URL + "html"
+    cache = ResponseCache(tmp_path / "cache.sqlite", clock=lambda: now)
+    key = cache_key("beatport", Request("GET", url), ())
+    try:
+        await cache.put(key, Response(url, 200, b"stale page"), ttl=10)
+        now += 11
+        async with _client(
+            httpx.MockTransport(handle), cache=cache, source="beatport", profile=Profile.API
+        ) as client:
+            response = await client.request(
+                "GET",
+                url,
+                headers={
+                    "If-None-Match": '"abc"',
+                    "If-Modified-Since": "Fri, 01 Jan 2010 00:00:00 GMT",
+                },
+                page_check=check,
+            )
+    finally:
+        cache.close()
+
+    assert response.text == "valid"
+    first, retry = requests
+    assert "if-none-match" in first.headers
+    assert "if-modified-since" in first.headers
+    assert "if-none-match" not in retry.headers
+    assert "if-modified-since" not in retry.headers
+
+
+@pytest.mark.asyncio
+async def test_beatport_does_not_replay_a_cached_not_modified(tmp_path: Path) -> None:
+    url = _URL + "html"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["url"] == url
+        return _page()
+
+    cache = ResponseCache(tmp_path / "cache.sqlite")
+    try:
+        await cache.put(
+            cache_key("beatport", Request("GET", url), ()), Response(url, 304, b""), 100
+        )
+        async with _client(httpx.MockTransport(handle), cache=cache, source="beatport") as client:
+            assert (await client.get(url)).text == "<p>Rendered page</p>"
+    finally:
+        cache.close()
 
 
 @pytest.mark.parametrize(

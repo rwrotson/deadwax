@@ -1,6 +1,8 @@
 import asyncio
 import base64
 import logging
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import Annotated, Literal
 from urllib.parse import urlsplit, urlunsplit
@@ -8,9 +10,10 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 from pydantic import AnyHttpUrl, BaseModel, Field, StrictBool, StrictInt, ValidationError
 
-from deadwax.core import TraceEvent, trace
+from deadwax.core import RateLimitedError, TraceEvent, trace
 from deadwax.sources._http.messages import RemoteTrace, Request, Response, TransportError
 from deadwax.sources._http.remote import read_envelope, remote_budget
+from deadwax.sources._http.retry import parse_retry_after
 from deadwax.sources.config import HttpSettings, TrawlPolicy
 
 logger = logging.getLogger(__name__)
@@ -139,6 +142,18 @@ class _SessionLostError(Exception):
     """Signal that TRAWL no longer knows the session and it must be recreated."""
 
 
+def _service_rate_limit(retry_after: str | None) -> RateLimitedError:
+    now = datetime.now(UTC)
+    delay = parse_retry_after(retry_after, now)
+    retry_at = None
+    if delay is not None:
+        with suppress(OverflowError):
+            retry_at = now + timedelta(seconds=delay)
+    return RateLimitedError(
+        "TRAWL service returned HTTP 429", status=_RATE_LIMITED, retry_at=retry_at
+    )
+
+
 def _challenge(reason: str | None) -> str:
     """Name the challenge TRAWL stopped at, from its reason."""
     if reason is None or reason in _REFUSALS:
@@ -239,6 +254,8 @@ class TrawlFetcher:
         ) as reply:
             await read_envelope(reply, self._max_bytes, "TRAWL")
             status = reply.status_code
+            if status == _RATE_LIMITED:
+                raise _service_rate_limit(reply.headers.get("retry-after"))
         if status not in _SESSION_CREATED:
             raise TransportError(f"TRAWL could not create the session (HTTP {status})")
         self._session_ready = True
@@ -251,13 +268,17 @@ class TrawlFetcher:
             if reply.status_code in _SESSION_LOST and self._session is not None:
                 self._session_ready = False
                 raise _SessionLostError
+            service_status = reply.status_code
             try:
                 if not reply.is_success:
-                    return self._failure(
-                        _Failure.model_validate_json(envelope), reply.status_code, request
-                    )
-                return self._page(_Page.model_validate_json(envelope), reply.status_code, request)
+                    failure = _Failure.model_validate_json(envelope)
+                    if service_status == _RATE_LIMITED and failure.origin_status != _RATE_LIMITED:
+                        raise _service_rate_limit(reply.headers.get("retry-after"))
+                    return self._failure(failure, service_status, request)
+                return self._page(_Page.model_validate_json(envelope), service_status, request)
             except ValidationError as error:
+                if service_status == _RATE_LIMITED:
+                    raise _service_rate_limit(reply.headers.get("retry-after")) from None
                 fields = ", ".join(
                     dict.fromkeys(
                         ".".join(map(str, item["loc"])) or item["type"]
