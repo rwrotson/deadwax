@@ -23,7 +23,13 @@ class AlbumOfTheYearAdapter(SearchPageAdapter):
     service = "albumoftheyear"
     record_page_check = staticmethod(parse.check_page)
     capabilities = frozenset(
-        {Capability.IDENTITY, Capability.TEXTS, Capability.TAGS, Capability.METRICS},
+        {
+            Capability.IDENTITY,
+            Capability.TEXTS,
+            Capability.TAGS,
+            Capability.METRICS,
+            Capability.ARTWORK,
+        },
     )
 
     def search_request(self, key: RecordKey) -> tuple[str, Mapping[str, str]]:

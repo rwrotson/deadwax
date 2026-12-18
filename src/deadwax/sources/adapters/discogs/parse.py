@@ -174,6 +174,19 @@ def images(
     ]
 
 
+def release_artwork(release: models.Release, master: models.Master | None) -> list[Artwork]:
+    """Keep the pressing's images and use a linked master's front when needed."""
+    artwork = images(release.images, ArtworkKind.FRONT, Scope.RELEASE, page("release", release.id))
+    if master is None or any(item.kind is ArtworkKind.FRONT for item in artwork):
+        return artwork
+    return artwork + images(
+        (image for image in master.images if image.type == "primary"),
+        ArtworkKind.FRONT,
+        Scope.RELEASE_GROUP,
+        page("master", master.id),
+    )
+
+
 def tags(genres: Iterable[str], styles: Iterable[str], scope: Scope, url: str | None) -> list[Tag]:
     """Return Discogs genres and styles."""
     sources = [Provenance(source=SOURCE, url=url)]

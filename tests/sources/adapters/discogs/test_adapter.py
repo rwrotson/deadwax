@@ -10,6 +10,7 @@ from deadwax.core import (
     ArtistCandidate,
     ArtistIdentity,
     ArtistQuery,
+    ArtworkKind,
     Capability,
     EntityKind,
     ErrorKind,
@@ -304,6 +305,40 @@ async def test_release_url_reads_its_master_for_the_group_facts() -> None:
     assert adapter.resolves(query)
     assert partial.candidate is not None
     assert partial.candidate.url == "https://www.discogs.com/master/1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("release_kind", ["primary", "secondary"])
+async def test_discogs_master_cover_is_a_fallback_for_the_releases_front(release_kind: str) -> None:
+    pressing_url = "https://i.discogs.com/pressing.jpeg"
+    master_url = "https://i.discogs.com/master.jpeg"
+    other_url = "https://i.discogs.com/master-back.jpeg"
+    release = RELEASE | {"images": [{"type": release_kind, "uri": pressing_url}]}
+    master = MASTER | {
+        "images": [
+            {"type": "primary", "uri": master_url},
+            {"type": "secondary", "uri": other_url},
+        ],
+    }
+    adapter = make(
+        routes(**{f"{API}/releases/10": (200, release), f"{API}/masters/1": (200, master)})
+    )
+
+    partial = await adapter.lookup(ALBUM, with_ids(ALBUM, discogs_release="10"))
+
+    if release_kind == "primary":
+        assert [(art.url, art.kind, art.scope) for art in partial.artwork] == [
+            (pressing_url, ArtworkKind.FRONT, Scope.RELEASE),
+        ]
+    else:
+        assert [(art.url, art.kind, art.scope) for art in partial.artwork] == [
+            (pressing_url, ArtworkKind.OTHER, Scope.RELEASE),
+            (master_url, ArtworkKind.FRONT, Scope.RELEASE_GROUP),
+        ]
+        assert [ref.url for ref in partial.artwork[-1].sources] == [
+            "https://www.discogs.com/master/1",
+        ]
+    await adapter.aclose()
 
 
 @pytest.mark.asyncio

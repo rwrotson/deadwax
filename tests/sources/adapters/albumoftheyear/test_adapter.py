@@ -5,6 +5,7 @@ import pytest
 
 from deadwax import (
     AlbumQuery,
+    ArtworkKind,
     EntityKind,
     MetricKind,
     Rating,
@@ -88,6 +89,38 @@ def test_albumoftheyear_single_page_gives_the_track_on_its_release() -> None:
     [relation] = result.relations
     assert (relation.kind, relation.target.name) == (RelationKind.APPEARS_ON, "There, There")
     assert all(tag.scope is Scope.RELEASE_GROUP for tag in result.tags)
+
+
+@pytest.mark.parametrize(
+    ("image", "expected"),
+    [
+        ("https://cdn.albumoftheyear.org/album/5662-heroes_125248.jpg", True),
+        ("https://cdn.albumoftheyear.org/album/2018/117685-missing-u.jpg", True),
+        ("https://cdn.albumoftheyear.org/album/default.jpg", False),
+        ("https://cdn.albumoftheyear.org/artist/1-david-bowie.jpg", False),
+        ("", False),
+    ],
+)
+def test_albumoftheyear_uses_only_the_albums_front_cover(image: str, expected: bool) -> None:
+    html = (
+        f'<meta property="og:image" content="{image}">'
+        '<h1 class="albumTitle">Heroes</h1><div class="artistTitle">David Bowie</div>'
+        '<img src="https://cdn.albumoftheyear.org/album/5689-low.jpg">'
+    ).encode()
+    url = "https://www.albumoftheyear.org/album/5662-david-bowie-heroes.php"
+    adapter = object.__new__(AlbumOfTheYearAdapter)
+
+    result = adapter.read_page(html, url, None)
+
+    assert bool(result.artwork) is expected
+    if expected:
+        [cover] = result.artwork
+        assert (cover.url, cover.kind, cover.scope) == (
+            image,
+            ArtworkKind.FRONT,
+            Scope.RELEASE_GROUP,
+        )
+        assert [ref.url for ref in cover.sources] == [url]
 
 
 def test_albumoftheyear_release_without_the_track_is_not_found() -> None:

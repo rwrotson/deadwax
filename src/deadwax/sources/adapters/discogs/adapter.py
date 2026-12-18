@@ -454,7 +454,7 @@ class DiscogsAdapter(HttpAdapter):
             texts=texts,
             relations=relations,
             links=p.links(release, master),
-            artwork=p.images(release.images, ArtworkKind.FRONT, Scope.RELEASE, release_url),
+            artwork=p.release_artwork(release, master),
             errors=self.errors(failed),
         )
 

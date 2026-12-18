@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 from selectolax.lexbor import LexborHTMLParser
 
 from deadwax.core import (
+    Artwork,
+    ArtworkKind,
     Credit,
     Entity,
     EntityKind,
@@ -88,6 +90,22 @@ def check_page(content: bytes, url: str) -> None:
     _record_identity(parse_html(content), url)
 
 
+def _artwork(page: LexborHTMLParser, provenance: Provenance) -> list[Artwork]:
+    """Read the album's own front image from AllMusic's release CDN."""
+    image = attribute(page.css_first('meta[property="og:image"]'), "content")
+    if image is None:
+        return []
+    if not re.fullmatch(
+        r"https://fastly-s3\.allmusic\.com/"
+        r"(?:release/mr[0-9]+/front/[0-9]+/[^/?#]+|release-covers/[0-9]+(?:/[0-9]+)+\.jpg)",
+        image,
+    ):
+        return []
+    return [
+        Artwork(kind=ArtworkKind.FRONT, scope=Scope.RELEASE_GROUP, url=image, sources=[provenance])
+    ]
+
+
 def page_partial(content: bytes, url: str, key: RecordKey | None) -> Partial:
     """Read the record's AllMusic page."""
     page = parse_html(content)
@@ -164,5 +182,6 @@ def page_partial(content: bytes, url: str, key: RecordKey | None) -> Partial:
         tags=tags,
         credits=people,
         relations=relations,
+        artwork=_artwork(page, provenance) if urlsplit(url).path.startswith("/album/") else [],
         review_links=[ReviewLink(publication="AllMusic", url=url, sources=[provenance])],
     )

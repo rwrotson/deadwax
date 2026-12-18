@@ -28,6 +28,7 @@ class AllMusicAdapter(SearchPageAdapter):
             Capability.TAGS,
             Capability.CREDITS,
             Capability.RELATIONS,
+            Capability.ARTWORK,
         },
     )
 

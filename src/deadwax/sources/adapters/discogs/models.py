@@ -75,6 +75,7 @@ class Master(ApiModel):
     styles: list[str] = []
     artists: list[ArtistCredit] = []
     tracklist: list[Track] = []
+    images: list[Image] = []
 
 
 class Release(ApiModel):

@@ -1,6 +1,8 @@
 from urllib.parse import urljoin, urlsplit
 
 from deadwax.core import (
+    Artwork,
+    ArtworkKind,
     EntityKind,
     Metric,
     MetricKind,
@@ -73,6 +75,19 @@ def check_page(content: bytes, url: str) -> None:
     _record_identity(parse_html(content), url)
 
 
+def _artwork(page: Document, provenance: Provenance) -> list[Artwork]:
+    """Read the album's own Open Graph cover from the album CDN."""
+    image = attribute(page.css_first('meta[property="og:image"]'), "content")
+    if image is None:
+        return []
+    prefix = "https://cdn.albumoftheyear.org/album/"
+    if not image.startswith(prefix) or image.removeprefix(prefix) in {"", "default.jpg"}:
+        return []
+    return [
+        Artwork(kind=ArtworkKind.FRONT, scope=Scope.RELEASE_GROUP, url=image, sources=[provenance])
+    ]
+
+
 def page_partial(content: bytes, url: str, key: RecordKey | None) -> Partial:
     """Read the release and its scores; for a track, only a release that lists it."""
     page = parse_html(content)
@@ -143,4 +158,5 @@ def page_partial(content: bytes, url: str, key: RecordKey | None) -> Partial:
         metrics=metrics,
         review_links=links,
         relations=relations,
+        artwork=_artwork(page, provenance) if urlsplit(url).path.startswith("/album/") else [],
     )

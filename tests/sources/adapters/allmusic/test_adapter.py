@@ -5,7 +5,9 @@ import httpx
 import pytest
 
 from deadwax import (
+    ArtworkKind,
     Rating,
+    Scope,
 )
 from deadwax.core import (
     AlbumQuery,
@@ -78,6 +80,39 @@ def test_allmusic_page_extracts_review_and_facets() -> None:
     assert {tag.kind for tag in result.tags} == {"style", "mood", "theme"}
     assert result.credits[0].name == "Nigel Godrich"
     assert result.relations[0].target.name == "Kid A"
+
+
+@pytest.mark.parametrize(
+    ("image", "expected"),
+    [
+        ("https://fastly-s3.allmusic.com/release/mr0000532687/front/400/pink-flag.jpg", True),
+        ("https://fastly-s3.allmusic.com/release-covers/400/0004/675/0004675746.jpg", True),
+        ("https://fastly-gce.allmusic.com/images/allmusic_facebook_share.png", False),
+        ("https://fastly-gce.allmusic.com/images/no_image/album_300x300.png", False),
+        ("https://fastly-s3.allmusic.com/release/mr0000532687/back/400/pink-flag.jpg", False),
+        ("", False),
+    ],
+)
+def test_allmusic_uses_only_the_albums_front_cover(image: str, expected: bool) -> None:
+    html = (
+        f'<meta property="og:image" content="{image}">'
+        '<h1 class="album-title">Pink Flag</h1><div class="album-artist">Wire</div>'
+        '<img src="https://fastly-s3.allmusic.com/release/mr0000530898/front/120/chairs.jpg">'
+    ).encode()
+    url = "https://www.allmusic.com/album/pink-flag-mw0000192366"
+    adapter = object.__new__(AllMusicAdapter)
+
+    result = adapter.read_page(html, url, None)
+
+    assert bool(result.artwork) is expected
+    if expected:
+        [cover] = result.artwork
+        assert (cover.url, cover.kind, cover.scope) == (
+            image,
+            ArtworkKind.FRONT,
+            Scope.RELEASE_GROUP,
+        )
+        assert [ref.url for ref in cover.sources] == [url]
 
 
 def test_unrecognized_allmusic_page_is_traced(
