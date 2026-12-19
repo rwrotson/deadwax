@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.10.0 (2026-12-19)
+
+### BREAKING CHANGE
+
+- the distribution, import package, and command are `uyedig`;
+`Deadwax` and `DeadwaxError` are `Uyedig` and `UyedigError`; environment
+variables use the `UYEDIG_` prefix; the config, cache, data, and log
+directories are named `uyedig`; the image is `ghcr.io/uye-ltd/uyedig`.
+
+### Feat
+
+- **artwork**: collect confirmed album covers from catalogues
+
+### Fix
+
+- **http**: classify TRAWL throttling and validate Beatport recovery
+
+### Refactor
+
+- rename deadwax to uyedig and move to uye-ltd
+
 ## v0.9.3 (2026-12-18)
 
 ### Feat
