@@ -1,7 +1,7 @@
 import pytest
 from scripts.matrix_corpus import load_corpus, matches_prefix, report_url, validate_coverage
 
-from deadwax import describe_sources
+from uyedig import describe_sources
 
 
 def test_scenario_corpus_covers_the_registry() -> None:

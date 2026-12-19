@@ -1,6 +1,6 @@
 import pytest
 
-from deadwax.sources._http import detect_challenge
+from uyedig.sources._http import detect_challenge
 
 FLAT_403 = b"<html><head><title>403 Forbidden</title></head></html>"
 FLAT_403_MARKERS = (("<title>403 forbidden</title>", "HTTP 403"),)

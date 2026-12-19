@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     BlockedError,
     EntityKind,
     LookupContext,
@@ -18,11 +18,11 @@ from deadwax.core import (
     Verdict,
     compare,
 )
-from deadwax.sources import Escalation, HttpSettings, LookupConfig, parse_query
-from deadwax.sources._http import BrowserMode, Fetcher, HttpResources, Request, Response
-from deadwax.sources.adapters.forcedexposure import ForcedExposureAdapter
-from deadwax.sources.adapters.forcedexposure.parse import page_partial as forced_page
-from deadwax.sources.adapters.forcedexposure.parse import search_hits as forced_hits
+from uyedig.sources import Escalation, HttpSettings, LookupConfig, parse_query
+from uyedig.sources._http import BrowserMode, Fetcher, HttpResources, Request, Response
+from uyedig.sources.adapters.forcedexposure import ForcedExposureAdapter
+from uyedig.sources.adapters.forcedexposure.parse import page_partial as forced_page
+from uyedig.sources.adapters.forcedexposure.parse import search_hits as forced_hits
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 HYPERDUB_54 = "https://www.forcedexposure.com/Catalog/va-hyperdub-5-4-ep-12-/HDB.026EP.html"

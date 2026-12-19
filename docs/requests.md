@@ -1,11 +1,11 @@
 # Requests and the client
 
-An application that looks up many records asks for the data it needs, not for sources, and keeps one client for its whole life. `deadwax.lookup()` remains the one-call form.
+An application that looks up many records asks for the data it needs, not for sources, and keeps one client for its whole life. `uyedig.lookup()` remains the one-call form.
 
 ## Request
 
 ```python
-from deadwax import Capability, EntityType, RelationKind, RelationLimit, Request
+from uyedig import Capability, EntityType, RelationKind, RelationLimit, Request
 
 request = Request(
     query=query,
@@ -50,7 +50,7 @@ With `artwork_min_size`, each source that offers several renditions of an image 
 A query may state what else is known about the record or artist meant, so a lookup can tell same-named ones apart. All hints are optional, and blank text counts as absent. An `AlbumQuery` takes details of the release:
 
 ```python
-from deadwax import AlbumQuery, ReleaseType
+from uyedig import AlbumQuery, ReleaseType
 
 query = AlbumQuery(
     artist="Autechre", title="Amber", year=1994, label="Warp", release_type=ReleaseType.ALBUM
@@ -93,21 +93,21 @@ A track query may carry the ISRC the caller knows (`IdKind.ISRC` in the query's 
 ## Client
 
 ```python
-from deadwax import Deadwax, LookupConfig
+from uyedig import Uyedig, LookupConfig
 
-async with Deadwax(LookupConfig(...)) as client:
+async with Uyedig(LookupConfig(...)) as client:
     dossier = await client.lookup(request)
     other = await client.lookup(query, include=["core"])
 ```
 
-`Deadwax` opens the response cache, the per-host rate limiters, and the shared browsers once, and closes them on exit. Lookups may run concurrently: they share the rate limiters, so MusicBrainz is asked at most once a second across all of them. Adapters and their HTTP clients are built for each lookup, so state that belongs to one lookup (access tokens, escalation level, headed browser fallback of a source) does not leak into the next. `client.lookup()` accepts a `Request` or a bare `Query` (all facets), and `include`/`exclude` like `deadwax.lookup()`.
+`Uyedig` opens the response cache, the per-host rate limiters, and the shared browsers once, and closes them on exit. Lookups may run concurrently: they share the rate limiters, so MusicBrainz is asked at most once a second across all of them. Adapters and their HTTP clients are built for each lookup, so state that belongs to one lookup (access tokens, escalation level, headed browser fallback of a source) does not leak into the next. `client.lookup()` accepts a `Request` or a bare `Query` (all facets), and `include`/`exclude` like `uyedig.lookup()`.
 
-`deadwax.lookup(query_or_request, config, include=..., exclude=..., transport=...)` opens a client for one call.
+`uyedig.lookup(query_or_request, config, include=..., exclude=..., transport=...)` opens a client for one call.
 
 
 ### Resuming a lookup
 
-`Deadwax.lookup` accepts a synchronous `on_checkpoint` callback. It receives
+`Uyedig.lookup` accepts a synchronous `on_checkpoint` callback. It receives
 an `AdapterCheckpoint` after each newly finished adapter releases its slot.
 Save each entry with `model_dump_json()` and load it with
 `AdapterCheckpoint.model_validate_json()`. Keep one entry per pass, source,
@@ -115,7 +115,7 @@ and context key for the lookup, replacing the older entry if the key repeats.
 Keep saved entries when resuming because the callback only emits new work.
 
 Pass the saved entries as `resume` with the original request and equivalent
-source selection. Deadwax checks the schema, request, effective source set,
+source selection. Uyedig checks the schema, request, effective source set,
 and package version before any adapter makes a request. It reuses terminal
 outputs, reruns unsuccessful or missing work, and rebuilds the input to each
 later pass. When that input changes, the affected adapters run again. Merge
@@ -123,7 +123,7 @@ and request trimming then produce the ordinary dossier.
 
 ### Rate-limit windows
 
-When a host returns HTTP 429 with a valid `Retry-After`, Deadwax saves the
+When a host returns HTTP 429 with a valid `Retry-After`, Uyedig saves the
 deadline in the response cache's SQLite file. Clients using the same file
 share that deadline, including across batch runs and resumed lookups. Cache
 hits still work. Requests for an affected host fail before sending with
@@ -134,10 +134,10 @@ Short windows are saved too. The request that receives the 429 can still
 retry under its usual retry policy. After a deadline passes, requests can
 proceed and the first HTTP success clears the expired window. Windows are
 per hostname, so Spotify's API and token endpoint have separate windows.
-The check applies to URLs requested by Deadwax. Transports handle their own
+The check applies to URLs requested by Uyedig. Transports handle their own
 redirects.
 
-With `cache.enabled = false` or no `cache.path`, Deadwax uses its in-process
+With `cache.enabled = false` or no `cache.path`, Uyedig uses its in-process
 pacing and retries without saving rate-limit windows.
 
 ## Catalog transitions
@@ -146,9 +146,9 @@ Call these methods explicitly to follow a catalog lead from a known identifier.
 Each call uses one source and the existing cache, rate limits and diagnostics.
 
 ```python
-from deadwax import Deadwax, IdKind
+from uyedig import Uyedig, IdKind
 
-async with Deadwax() as client:
+async with Uyedig() as client:
     tracks = await client.release_tracklist(IdKind.MUSICBRAINZ_RELEASE, release_id, limit=20)
     discogs_tracks = await client.release_tracklist(IdKind.DISCOGS_RELEASE, discogs_release_id)
     performances = await client.work_performances(work_id, limit=20)

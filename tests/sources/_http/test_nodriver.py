@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from deadwax.core import ConfigurationError
-from deadwax.sources import HttpSettings
-from deadwax.sources._http import (
+from uyedig.core import ConfigurationError
+from uyedig.sources import HttpSettings
+from uyedig.sources._http import (
     BrowserMode,
     NodriverFetcher,
     Request,
@@ -20,9 +20,9 @@ from deadwax.sources._http import (
     identity,
     solve,
 )
-from deadwax.sources._http import client as client_module
-from deadwax.sources._http import launch as launch_module
-from deadwax.sources._http import nodriver as nodriver_module
+from uyedig.sources._http import client as client_module
+from uyedig.sources._http import launch as launch_module
+from uyedig.sources._http import nodriver as nodriver_module
 
 
 @dataclass
@@ -592,7 +592,7 @@ async def test_visible_browser_brings_a_challenge_to_the_front(
         manual_challenge_wait=1,
     )
 
-    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.nodriver"):
+    with caplog.at_level(logging.WARNING, logger="uyedig.sources._http.nodriver"):
         response = await fetcher.fetch(Request("GET", "https://example.test/page"))
 
     assert response.text == "<html>solved</html>"
@@ -656,7 +656,7 @@ async def test_a_hidden_browser_opens_hidden_targets_without_a_window(
     scenario.tab.content = "<html><title>Just a moment...</title></html>"
     fetcher = NodriverFetcher(timeout=5, max_bytes=1000, mode=BrowserMode.HIDDEN, challenge_wait=0)
 
-    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.nodriver"):
+    with caplog.at_level(logging.WARNING, logger="uyedig.sources._http.nodriver"):
         await fetcher.fetch(Request("GET", "https://example.test/page"))
     await fetcher.aclose()
 
@@ -929,7 +929,7 @@ async def test_a_headless_browser_whose_own_identity_cannot_be_read_is_not_maske
     scenario.scratch = scratch
     fetcher = client_module._nodriver(MASKED.model_copy(update={"timeout": 0.05}), None)
 
-    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.nodriver"):
+    with caplog.at_level(logging.WARNING, logger="uyedig.sources._http.nodriver"):
         response = await fetcher.fetch(PAGE)
 
     assert response.text == "<html>ready</html>"

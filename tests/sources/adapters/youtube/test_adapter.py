@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     EntityKind,
     LinkTarget,
     LookupContext,
@@ -12,9 +12,9 @@ from deadwax.core import (
     SourceError,
     SourceState,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.youtube import YouTubeAdapter
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.youtube import YouTubeAdapter
 
 
 def video(video_id: str, title: str, channel: str) -> dict[str, object]:

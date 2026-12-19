@@ -27,22 +27,22 @@ from scripts.matrix_corpus import (
     validate_coverage,
 )
 
-from deadwax import (
+from uyedig import (
     TRACE_ATTRIBUTE,
     AdapterError,
-    Deadwax,
-    DeadwaxError,
     Dossier,
     Escalation,
     LookupConfig,
     SourceInfo,
     SourceState,
     TraceEvent,
+    Uyedig,
+    UyedigError,
     describe_sources,
     parse_query,
 )
-from deadwax.sources import RequestSkippedError, guard_requests
-from deadwax.sources.config import REMOTE_HTML_STEPS
+from uyedig.sources import RequestSkippedError, guard_requests
+from uyedig.sources.config import REMOTE_HTML_STEPS
 
 RequestSkipped = RequestSkippedError
 
@@ -298,7 +298,7 @@ class _Collector(logging.Handler):
 
 @contextmanager
 def _collect_trace(halted: dict[str, Outcome]) -> Iterator[list[_Event]]:
-    logger = logging.getLogger("deadwax")
+    logger = logging.getLogger("uyedig")
     events: list[_Event] = []
     capture = _Capture(events, halted)
     token = _capture.set(capture)
@@ -950,7 +950,7 @@ class _MatrixRun:
     """State of one mode while its cases run sequentially."""
 
     mode: MatrixMode
-    client: Deadwax
+    client: Uyedig
     registry: dict[str, SourceInfo]
     halted: dict[str, Outcome]
     pacer: _Pacer | None
@@ -1017,7 +1017,7 @@ async def run_lookup_matrix(  # noqa: PLR0913 -- filters and injectable HTTP tra
     for mode in modes:
         effective = configure_mode(config, mode)
         registry = {source.source: source for source in describe_sources(effective)}
-        async with Deadwax(effective, transport=transport) as client:
+        async with Uyedig(effective, transport=transport) as client:
             run = _MatrixRun(mode, client, registry, halted, pacer, force_live)
             for group in groups:
                 rows.extend([await run.lookup(case) for case in group])
@@ -1042,7 +1042,7 @@ def add_lookup_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPa
         help="run scenarios marked live_skip; requires --live and still honors stop rules",
     )
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS, help="scenario corpus TOML")
-    parser.add_argument("--config", type=Path, help="ordinary Deadwax configuration TOML")
+    parser.add_argument("--config", type=Path, help="ordinary Uyedig configuration TOML")
     remote = parser.add_mutually_exclusive_group()
     remote.add_argument("--flaresolverr-url", help="select the FlareSolverr API endpoint")
     remote.add_argument("--trawl-url", help="select the native TRAWL API endpoint")
@@ -1173,7 +1173,7 @@ def _markdown(corpus: Corpus, registry: Sequence[SourceInfo], rows: Sequence[Loo
 
 
 def _load_matrix_config(args: argparse.Namespace) -> LookupConfig:
-    from deadwax.cli.settings import load_settings  # noqa: PLC0415 -- optional cli extra
+    from uyedig.cli.settings import load_settings  # noqa: PLC0415 -- optional cli extra
 
     if args.trawl_url:
         return load_settings(
@@ -1196,8 +1196,8 @@ async def lookup_command(args: argparse.Namespace, parser: argparse.ArgumentPars
         corpus = load_corpus(args.corpus)
         config = _load_matrix_config(args)
         registry = describe_sources(config)
-    except OSError, ValueError, DeadwaxError:
-        parser.error("could not load the corpus or Deadwax settings")
+    except OSError, ValueError, UyedigError:
+        parser.error("could not load the corpus or Uyedig settings")
     try:
         validate_coverage(corpus, registry)
     except ValueError as error:

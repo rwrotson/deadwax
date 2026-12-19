@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     ArtworkKind,
     Entity,
     EntityKind,
@@ -18,8 +18,8 @@ from deadwax.core import (
     Scope,
     TextKind,
 )
-from deadwax.sources.adapters.bandcamp import models
-from deadwax.sources.adapters.bandcamp import parse as p
+from uyedig.sources.adapters.bandcamp import models
+from uyedig.sources.adapters.bandcamp import parse as p
 
 ALBUM_URL = (
     "https://brianleeds.bandcamp.com/album/for-those-of-you-who-have-never-and-also-those-who-have"

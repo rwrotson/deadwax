@@ -1,7 +1,7 @@
 import pytest
 
-from deadwax import Rating, Relation, SourceAccess, VersionInfo, VersionKind
-from deadwax.cli.text import access_label, number, rating, relation_details, version_text
+from uyedig import Rating, Relation, SourceAccess, VersionInfo, VersionKind
+from uyedig.cli.text import access_label, number, rating, relation_details, version_text
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     Capability,
     EntityKind,
     EntityType,
@@ -17,10 +17,10 @@ from deadwax.core import (
     Sourced,
     SourceState,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.lastfm import LastfmAdapter
-from deadwax.sources.adapters.lastfm.adapter import API, _artist_page
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.lastfm import LastfmAdapter
+from uyedig.sources.adapters.lastfm.adapter import API, _artist_page
 
 TRACK_URL = "https://www.last.fm/music/Band/_/Song"
 ALBUM_URL = "https://www.last.fm/music/Band/Record"

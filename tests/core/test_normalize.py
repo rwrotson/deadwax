@@ -1,6 +1,6 @@
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     VARIOUS_ARTISTS,
     country_code,
     country_name,
@@ -16,7 +16,7 @@ from deadwax.core import (
     split_featuring,
     year_of,
 )
-from deadwax.core.normalize import normalize_country, shingle_overlap, split_artists, strip_ellipsis
+from uyedig.core.normalize import normalize_country, shingle_overlap, split_artists, strip_ellipsis
 
 
 @pytest.mark.parametrize(

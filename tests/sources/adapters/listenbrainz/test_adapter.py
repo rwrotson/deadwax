@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     Capability,
     EntityKind,
     EntityType,
@@ -21,10 +21,10 @@ from deadwax.core import (
     SourceError,
     TextKind,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.listenbrainz import ListenBrainzAdapter
-from deadwax.sources.adapters.listenbrainz.parse import published
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.listenbrainz import ListenBrainzAdapter
+from uyedig.sources.adapters.listenbrainz.parse import published
 
 RECORDING = "11111111-1111-1111-1111-111111111111"
 GROUP = "22222222-2222-2222-2222-222222222222"

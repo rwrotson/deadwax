@@ -17,8 +17,8 @@ from scripts.lookup_matrix import (
 )
 from scripts.matrix_corpus import Case, Corpus, load_corpus
 
-from deadwax import Escalation, HttpSettings, LookupConfig, PerSourceSettings, describe_sources
-from deadwax.sources import (
+from uyedig import Escalation, HttpSettings, LookupConfig, PerSourceSettings, describe_sources
+from uyedig.sources import (
     BoomkatSettings,
     DiscogsSettings,
     MusicBrainzSettings,
@@ -661,7 +661,7 @@ async def test_resident_advisor_attributes_the_fact_to_the_review_graphql_post()
         assert request.method == "POST"
         assert str(request.url) == "https://ra.co/graphql"
         operations.append(json.loads(request.content)["operationName"])
-        if operations[-1] == "DEADWAX_SEARCH":
+        if operations[-1] == "UYEDIG_SEARCH":
             return httpx.Response(
                 200,
                 json={
@@ -691,7 +691,7 @@ async def test_resident_advisor_attributes_the_fact_to_the_review_graphql_post()
         transport=httpx.MockTransport(respond),
     )
 
-    assert operations == ["DEADWAX_SEARCH", "DEADWAX_REVIEW"]
+    assert operations == ["UYEDIG_SEARCH", "UYEDIG_REVIEW"]
     search, review = native.attempts
     assert native.request_checks[0].attempts == (search.number,)
     assert native.request_checks[1].attempts == (review.number,)

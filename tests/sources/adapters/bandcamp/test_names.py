@@ -5,9 +5,9 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from deadwax import EntityKind, ErrorKind, IdKind, LinkTarget, LookupConfig, RelationKind, lookup
-from deadwax.cli.markdown import to_markdown
-from deadwax.core import (
+from uyedig import EntityKind, ErrorKind, IdKind, LinkTarget, LookupConfig, RelationKind, lookup
+from uyedig.cli.markdown import to_markdown
+from uyedig.core import (
     ArtistIdentity,
     ArtworkKind,
     Capability,
@@ -16,7 +16,7 @@ from deadwax.core import (
     Request,
     UnresolvedQuery,
 )
-from deadwax.sources import parse_query
+from uyedig.sources import parse_query
 
 ROOT = "https://band.bandcamp.com/"
 MUSIC = f"{ROOT}music"

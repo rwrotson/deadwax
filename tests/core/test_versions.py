@@ -1,6 +1,6 @@
 import pytest
 
-from deadwax.core import VersionKind, classify_marker, parse_title
+from uyedig.core import VersionKind, classify_marker, parse_title
 
 
 @pytest.mark.parametrize(

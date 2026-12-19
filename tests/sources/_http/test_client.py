@@ -11,15 +11,15 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from deadwax.core import (
+from uyedig.core import (
     BlockedError,
     ConfigurationError,
     NotFoundError,
     RateLimitedError,
     SourceError,
 )
-from deadwax.core.deadline import adapter_deadline
-from deadwax.sources import (
+from uyedig.core.deadline import adapter_deadline
+from uyedig.sources import (
     CacheSettings,
     Escalation,
     HttpSettings,
@@ -27,7 +27,7 @@ from deadwax.sources import (
     LookupConfig,
     PerSourceSettings,
 )
-from deadwax.sources._http import (
+from uyedig.sources._http import (
     BrowserFetcher,
     BrowserMode,
     ClientSpec,
@@ -49,8 +49,8 @@ from deadwax.sources._http import (
     route_profile,
     solve,
 )
-from deadwax.sources._http import client as client_module
-from deadwax.sources._http import ladder as ladder_module
+from uyedig.sources._http import client as client_module
+from uyedig.sources._http import ladder as ladder_module
 
 NOW = datetime(2026, 11, 12, tzinfo=UTC)
 URL = "https://api.example.org/record"
@@ -203,7 +203,7 @@ async def test_api_requests_are_honest_and_cached(tmp_path: Path) -> None:
     setup.cache.close()
 
     [request] = setup.server.requests
-    assert request.headers["user-agent"].startswith("deadwax/")
+    assert request.headers["user-agent"].startswith("uyedig/")
     assert request.headers["user-agent"].endswith("(+https://c)")
     assert request.headers["x-source"] == "test"
     assert first.json() == second.json() == {"ok": True}
@@ -1211,7 +1211,7 @@ def test_default_resources() -> None:
     }
     assert resources.now().tzinfo is UTC
     assert client_module._installed("json")
-    assert not client_module._installed("deadwax_missing_package")
+    assert not client_module._installed("uyedig_missing_package")
 
 
 type Traced = Callable[[str], list[dict[str, object]]]

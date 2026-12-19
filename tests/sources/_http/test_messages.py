@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from deadwax.sources._http import (
+from uyedig.sources._http import (
     HttpxFetcher,
     Request,
     Response,
@@ -66,7 +66,7 @@ def handler(request: httpx.Request) -> httpx.Response:
 @pytest.mark.asyncio
 async def test_httpx_fetcher_sends_profile_and_request_headers() -> None:
     fetcher = HttpxFetcher(
-        headers={"user-agent": "deadwax/test"},
+        headers={"user-agent": "uyedig/test"},
         timeout=1,
         max_bytes=100,
         transport=httpx.MockTransport(handler),

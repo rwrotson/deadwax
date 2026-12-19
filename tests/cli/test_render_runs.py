@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 from rich.console import Console
 
-from deadwax.cli.render import OutputFormat
-from deadwax.cli.render_runs import print_run, print_runs
-from deadwax.logs import RunRecord
+from uyedig.cli.render import OutputFormat
+from uyedig.cli.render_runs import print_run, print_runs
+from uyedig.logs import RunRecord
 
 KEY = {"artist": "Everything but the Girl", "title": "Missing", "version": "original"}
 REMIX = {"artist": "Everything but the Girl", "title": "Missing", "version": "remix: Todd Terry"}
@@ -109,7 +109,7 @@ def test_run_timeline_explains_each_step() -> None:
     text = rendered_run()
 
     for line in (
-        "deadwax --track a - b  deadwax 1, Python 3.14",
+        "uyedig --track a - b  uyedig 1, Python 3.14",
         "query: a - b (track)",
         "sources: musicbrainz\nskipped: lastfm (needs key)",
         "pass identity: musicbrainz",
@@ -141,7 +141,7 @@ def test_run_timeline_explains_each_step() -> None:
 
 def test_run_timeline_formats() -> None:
     assert rendered_run(full=True).count("compare ") == 3
-    assert rendered_run(OutputFormat.MARKDOWN).startswith("```\ndeadwax --track")
+    assert rendered_run(OutputFormat.MARKDOWN).startswith("```\nuyedig --track")
     assert json.loads(rendered_run(OutputFormat.JSON)) == EVENTS
 
 

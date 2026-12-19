@@ -6,7 +6,7 @@ import pytest
 import pytest_asyncio
 from pydantic import BaseModel
 
-from deadwax.core import (
+from uyedig.core import (
     BlockedError,
     ErrorKind,
     NotFoundError,
@@ -14,11 +14,11 @@ from deadwax.core import (
     SourceError,
     pause_adapter_timeout,
 )
-from deadwax.core.deadline import adapter_deadline
-from deadwax.sources import LookupConfig, _adapter
-from deadwax.sources._adapter import HttpAdapter
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.kexp import KexpAdapter
+from uyedig.core.deadline import adapter_deadline
+from uyedig.sources import LookupConfig, _adapter
+from uyedig.sources._adapter import HttpAdapter
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.kexp import KexpAdapter
 
 pytestmark = pytest.mark.asyncio
 

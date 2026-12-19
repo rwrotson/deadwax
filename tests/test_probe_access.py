@@ -5,9 +5,9 @@ import httpx
 import pytest
 from scripts import probe_access
 
-from deadwax import HttpSettings
-from deadwax.sources import Escalation
-from deadwax.sources._http import HttpResources
+from uyedig import HttpSettings
+from uyedig.sources import Escalation
+from uyedig.sources._http import HttpResources
 
 
 @pytest.mark.asyncio

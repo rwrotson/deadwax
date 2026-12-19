@@ -65,16 +65,16 @@ jobs:
         run: |
           wheel="$(ls dist/*.whl)"
           # grep -q would exit early and fail unzip with SIGPIPE under pipefail.
-          unzip -l "$wheel" | grep 'deadwax/py.typed'
+          unzip -l "$wheel" | grep 'uyedig/py.typed'
           # A base install imports the library from site-packages without optional dependencies.
           uv run --isolated --no-project --with "$wheel" python -c \
-            "import sys, deadwax; assert 'site-packages' in deadwax.__file__; assert 'structlog' not in sys.modules"
+            "import sys, uyedig; assert 'site-packages' in uyedig.__file__; assert 'structlog' not in sys.modules"
           # The console script exists in a base install and names the missing extra.
           status=0
-          output="$(uv run --isolated --no-project --with "$wheel" deadwax 2>&1)" || status=$?
+          output="$(uv run --isolated --no-project --with "$wheel" uyedig 2>&1)" || status=$?
           echo "$output"
           [ "$status" -eq 1 ]
-          grep -qF "deadwax[cli]" <<< "$output"
-          uv run --isolated --no-project --with "deadwax[cli] @ file://$PWD/$wheel" deadwax --version
+          grep -qF "uyedig[cli]" <<< "$output"
+          uv run --isolated --no-project --with "uyedig[cli] @ file://$PWD/$wheel" uyedig --version
       - run: uv run --no-sync properdocs build --strict
       - run: uv run --no-sync poe audit

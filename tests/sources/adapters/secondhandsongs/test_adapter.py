@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     EntityKind,
     EntityType,
     LookupContext,
@@ -15,10 +15,10 @@ from deadwax.core import (
     VersionKind,
     merge,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.secondhandsongs import SecondHandSongsAdapter
-from deadwax.sources.adapters.secondhandsongs.parse import website
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.secondhandsongs import SecondHandSongsAdapter
+from uyedig.sources.adapters.secondhandsongs.parse import website
 
 API = "https://api.secondhandsongs.com"
 

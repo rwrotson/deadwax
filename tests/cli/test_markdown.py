@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
-from deadwax.cli.markdown import to_markdown
-from deadwax.core import (
+from uyedig.cli.markdown import to_markdown
+from uyedig.core import (
     AdapterError,
     ArtistCandidate,
     ArtistType,

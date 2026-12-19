@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     BlockedError,
     EntityKind,
     Link,
@@ -21,9 +21,9 @@ from deadwax.core import (
     TextKind,
     merge,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.soundohm import SoundohmAdapter
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.soundohm import SoundohmAdapter
 
 # Pages fetched on 2026-11-13, trimmed to their JSON-LD and main content.
 PAGES = Path(__file__).resolve().parents[3] / "fixtures" / "soundohm" / "pages"

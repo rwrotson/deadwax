@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from deadwax.core import SourceError, TextKind
-from deadwax.sources.adapters.boomkat import parse
+from uyedig.core import SourceError, TextKind
+from uyedig.sources.adapters.boomkat import parse
 
 PAGES = Path(__file__).resolve().parents[3] / "fixtures" / "boomkat" / "pages"
 

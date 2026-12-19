@@ -3,9 +3,9 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from deadwax.core import ConfigurationError
-from deadwax.sources import Escalation, HttpSettings
-from deadwax.sources._http import BrowserMode, BrowserSessions, Fetcher, Request, Response
+from uyedig.core import ConfigurationError
+from uyedig.sources import Escalation, HttpSettings
+from uyedig.sources._http import BrowserMode, BrowserSessions, Fetcher, Request, Response
 
 URL = "https://example.org/"
 SETTINGS = HttpSettings()

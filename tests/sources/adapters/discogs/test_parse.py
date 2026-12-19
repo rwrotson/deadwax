@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     ArtworkKind,
     Discrepancy,
     EntityKind,
@@ -19,8 +19,8 @@ from deadwax.core import (
     TagKind,
     TextKind,
 )
-from deadwax.sources.adapters.discogs import models
-from deadwax.sources.adapters.discogs import parse as p
+from uyedig.sources.adapters.discogs import models
+from uyedig.sources.adapters.discogs import parse as p
 
 Recorded = Callable[[str, str], bytes]
 API = "https://api.discogs.com"

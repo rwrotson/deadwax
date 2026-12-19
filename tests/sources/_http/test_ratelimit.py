@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from deadwax.sources._http import HostLimiters, RateLimiter
+from uyedig.sources._http import HostLimiters, RateLimiter
 
 
 @dataclass

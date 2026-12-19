@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     BlockedError,
     EntityKind,
     EntityType,
@@ -25,11 +25,11 @@ from deadwax.core import (
     TextKind,
     merge,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources._search import pick_hit
-from deadwax.sources.adapters.hardwax import HardWaxAdapter
-from deadwax.sources.adapters.hardwax import parse as p
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources._search import pick_hit
+from uyedig.sources.adapters.hardwax import HardWaxAdapter
+from uyedig.sources.adapters.hardwax import parse as p
 
 # Search feeds and product pages fetched on 2026-11-13; pages keep their meta tags and article.
 PAGES = Path(__file__).resolve().parents[3] / "fixtures" / "hardwax" / "pages"

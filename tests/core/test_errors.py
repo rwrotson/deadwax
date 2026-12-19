@@ -1,13 +1,13 @@
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     BlockedError,
     ConfigurationError,
-    DeadwaxError,
     InvalidQueryError,
     NotFoundError,
     RateLimitedError,
     SourceError,
+    UyedigError,
 )
 
 
@@ -15,8 +15,8 @@ from deadwax.core import (
     "error",
     [InvalidQueryError, ConfigurationError, SourceError, BlockedError, NotFoundError],
 )
-def test_errors_share_the_library_base(error: type[DeadwaxError]) -> None:
-    assert issubclass(error, DeadwaxError)
+def test_errors_share_the_library_base(error: type[UyedigError]) -> None:
+    assert issubclass(error, UyedigError)
 
 
 def test_invalid_query_is_a_value_error() -> None:

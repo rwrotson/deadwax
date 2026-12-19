@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from deadwax.core import (
+from uyedig.core import (
     Capability,
     EntityKind,
     EntityType,

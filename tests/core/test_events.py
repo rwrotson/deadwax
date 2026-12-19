@@ -5,11 +5,11 @@ from collections.abc import Callable
 
 import pytest
 
-from deadwax.core import TraceEvent, TraceFilter, trace, trace_fields, trace_scope
+from uyedig.core import TraceEvent, TraceFilter, trace, trace_fields, trace_scope
 
 type Traced = Callable[[str], list[dict[str, object]]]
 
-logger = logging.getLogger("deadwax.tests")
+logger = logging.getLogger("uyedig.tests")
 
 
 def test_events_carry_their_fields_and_the_scope(traced: Traced) -> None:
@@ -31,7 +31,7 @@ def test_event_fields_win_over_the_scope(traced: Traced) -> None:
 
 
 def test_events_are_skipped_without_a_debug_listener(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="deadwax")
+    caplog.set_level(logging.INFO, logger="uyedig")
 
     trace(logger, TraceEvent.SEARCH_PICK)
 
@@ -55,16 +55,16 @@ async def test_tasks_inherit_the_scope() -> None:
 
 
 def test_filter_attaches_the_scope_to_plain_records() -> None:
-    plain = logging.LogRecord("deadwax", logging.DEBUG, __file__, 1, "plain", None, None)
-    traced_record = logging.LogRecord("deadwax", logging.DEBUG, __file__, 1, "event", None, None)
-    traced_record.deadwax = {"score": 1}
+    plain = logging.LogRecord("uyedig", logging.DEBUG, __file__, 1, "plain", None, None)
+    traced_record = logging.LogRecord("uyedig", logging.DEBUG, __file__, 1, "event", None, None)
+    traced_record.uyedig = {"score": 1}
 
     with trace_scope(source="itunes"):
         assert TraceFilter().filter(plain)
         assert TraceFilter().filter(traced_record)
 
-    assert getattr(plain, "deadwax", None) == {"source": "itunes"}
-    assert getattr(traced_record, "deadwax", None) == {"score": 1}
+    assert getattr(plain, "uyedig", None) == {"source": "itunes"}
+    assert getattr(traced_record, "uyedig", None) == {"score": 1}
 
 
 def test_event_names_are_dotted_lowercase() -> None:
@@ -73,7 +73,7 @@ def test_event_names_are_dotted_lowercase() -> None:
 
 
 def test_records_carry_the_event_name_as_plain_text(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="deadwax")
+    caplog.set_level(logging.DEBUG, logger="uyedig")
 
     trace(logger, TraceEvent.HTTP_REQUEST)
 

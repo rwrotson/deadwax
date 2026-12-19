@@ -3,7 +3,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax import (
+from uyedig import (
     AlbumQuery,
     ArtworkKind,
     EntityKind,
@@ -13,18 +13,18 @@ from deadwax import (
     Scope,
     TrackQuery,
 )
-from deadwax.core import (
+from uyedig.core import (
     LookupContext,
     NotFoundError,
     RecordCandidate,
     RecordKey,
     SourceError,
 )
-from deadwax.sources import AlbumOfTheYearSettings, PerSourceSettings
-from deadwax.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
-from deadwax.sources.adapters.albumoftheyear import AlbumOfTheYearAdapter
-from deadwax.sources.config import Escalation, LookupConfig
-from deadwax.sources.lookup import lookup
+from uyedig.sources import AlbumOfTheYearSettings, PerSourceSettings
+from uyedig.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
+from uyedig.sources.adapters.albumoftheyear import AlbumOfTheYearAdapter
+from uyedig.sources.config import Escalation, LookupConfig
+from uyedig.sources.lookup import lookup
 
 AOTY_PAGES = Path(__file__).resolve().parents[3] / "fixtures" / "albumoftheyear" / "pages"
 

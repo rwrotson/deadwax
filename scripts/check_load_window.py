@@ -17,7 +17,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from deadwax.sources._http import (
+from uyedig.sources._http import (
     BrowserFetcher,
     BrowserMode,
     NodriverFetcher,

@@ -1500,7 +1500,7 @@ kind = "album"
 form = "url"
 reason = "The adapter reads only a review URL supplied by an earlier pass. It does not resolve the input URL itself."
 
-# The mocked DEADWAX_SEARCH and DEADWAX_REVIEW operations are both POSTs to /graphql.
+# The mocked UYEDIG_SEARCH and UYEDIG_REVIEW operations are both POSTs to /graphql.
 [[case]]
 id = "ra-album-search"
 source = "ra"

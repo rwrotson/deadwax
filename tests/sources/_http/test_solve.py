@@ -3,9 +3,9 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from deadwax.core.deadline import adapter_deadline
-from deadwax.sources._http import solve
-from deadwax.sources._http.solve import Point, State, Wait
+from uyedig.core.deadline import adapter_deadline
+from uyedig.sources._http import solve
+from uyedig.sources._http.solve import Point, State, Wait
 
 CLOUDFLARE = solve.CLOUDFLARE
 

@@ -3,7 +3,7 @@ import re
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from deadwax.core import (
+from uyedig.core import (
     AlbumQuery,
     ArtistQuery,
     EntityKind,

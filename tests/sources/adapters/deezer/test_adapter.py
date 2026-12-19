@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     ArtworkKind,
     EntityKind,
     Hints,
@@ -19,9 +19,9 @@ from deadwax.core import (
     Sourced,
     SourceError,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.deezer import DeezerAdapter, models, parse
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.deezer import DeezerAdapter, models, parse
 
 ALBUM_URL = "https://www.deezer.com/album/14880539"
 TRACK_URL = "https://www.deezer.com/track/138539973"

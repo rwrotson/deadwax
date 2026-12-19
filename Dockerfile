@@ -18,22 +18,22 @@ RUN uv build --wheel --out-dir /wheels \
 ARG VERSION
 ARG REVISION
 RUN : "${REVISION:?set REVISION to the source Git commit}" "${VERSION:?set VERSION to the project version}" \
-    && package_version="$(/opt/venv/bin/python -c 'from importlib.metadata import version; print(version("deadwax"))')" \
+    && package_version="$(/opt/venv/bin/python -c 'from importlib.metadata import version; print(version("uyedig"))')" \
     && if [ "$VERSION" != "$package_version" ]; then \
-        printf 'VERSION must match the installed deadwax version (%s)\n' "$package_version" >&2; \
+        printf 'VERSION must match the installed uyedig version (%s)\n' "$package_version" >&2; \
         exit 1; \
     fi
 
 FROM base AS runtime
 ARG VERSION
 ARG REVISION
-LABEL org.opencontainers.image.source="https://github.com/rwrotson/deadwax" \
+LABEL org.opencontainers.image.source="https://github.com/uye-ltd/uyedig" \
     org.opencontainers.image.version="$VERSION" \
     org.opencontainers.image.revision="$REVISION"
 
-RUN groupadd --gid 10001 deadwax \
-    && useradd --uid 10001 --gid deadwax --home-dir /state --no-create-home --shell /usr/sbin/nologin deadwax \
-    && install -d -o deadwax -g deadwax /state
+RUN groupadd --gid 10001 uyedig \
+    && useradd --uid 10001 --gid uyedig --home-dir /state --no-create-home --shell /usr/sbin/nologin uyedig \
+    && install -d -o uyedig -g uyedig /state
 COPY --from=build /opt/venv /opt/venv
 
 ENV PATH="/opt/venv/bin:$PATH" \
@@ -44,5 +44,5 @@ ENV PATH="/opt/venv/bin:$PATH" \
     XDG_STATE_HOME=/state/state
 USER 10001:10001
 WORKDIR /state
-ENTRYPOINT ["deadwax"]
+ENTRYPOINT ["uyedig"]
 CMD ["--help"]

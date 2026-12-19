@@ -1,6 +1,6 @@
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     AlbumQuery,
     ArtistQuery,
     EntityKind,
@@ -12,8 +12,8 @@ from deadwax.core import (
     Query,
     TrackQuery,
 )
-from deadwax.sources import parse_query
-from deadwax.sources.services import SERVICES, link_target, recognize, service_for_url, service_of
+from uyedig.sources import parse_query
+from uyedig.sources.services import SERVICES, link_target, recognize, service_for_url, service_of
 
 MBID = "0bb4fdaa-e4f6-4a6b-8d0a-9c5a7e44fd6a"
 

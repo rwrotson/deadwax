@@ -4,20 +4,20 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax import (
+from uyedig import (
     ArtworkKind,
     Rating,
     Scope,
 )
-from deadwax.core import (
+from uyedig.core import (
     AlbumQuery,
     LookupContext,
     RecordCandidate,
     SourceError,
 )
-from deadwax.sources import LookupConfig
-from deadwax.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
-from deadwax.sources.adapters.allmusic import AllMusicAdapter
+from uyedig.sources import LookupConfig
+from uyedig.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
+from uyedig.sources.adapters.allmusic import AllMusicAdapter
 
 ALLMUSIC_PAGES = Path(__file__).resolve().parents[3] / "fixtures" / "allmusic" / "pages"
 

@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from deadwax import EntityKind, InvalidQueryError, SourceInfo, parse_query
+from uyedig import EntityKind, InvalidQueryError, SourceInfo, parse_query
 
 DEFAULT_CORPUS = (
     Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "flaresolverr_scenarios.toml"

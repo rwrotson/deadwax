@@ -4,8 +4,8 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from deadwax import ErrorKind, HttpSettings, LookupConfig, RelationKind, TrackQuery, lookup
-from deadwax.sources.adapters.wfmu import adapter as wfmu_module
+from uyedig import ErrorKind, HttpSettings, LookupConfig, RelationKind, TrackQuery, lookup
+from uyedig.sources.adapters.wfmu import adapter as wfmu_module
 
 
 @pytest.mark.asyncio
@@ -172,7 +172,7 @@ async def test_artist_form_post_carries_the_derived_session() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/sessions":
             sessions.append(request)
-            return httpx.Response(201, json={"id": "deadwax-wfmu-search"})
+            return httpx.Response(201, json={"id": "uyedig-wfmu-search"})
         assert request.url.path == "/scrape"
         payload = json.loads(request.content)
         scrapes.append(payload)
@@ -197,7 +197,7 @@ async def test_artist_form_post_carries_the_derived_session() -> None:
     )
 
     (session,) = sessions
-    assert json.loads(session.content) == {"id": "deadwax-wfmu-search"}
+    assert json.loads(session.content) == {"id": "uyedig-wfmu-search"}
     index_read, post, *playlists = scrapes
     assert "method" not in index_read
     assert (post["url"], post["method"]) == (
@@ -206,7 +206,7 @@ async def test_artist_form_post_carries_the_derived_session() -> None:
     )
     assert post["headers"] == {"content-type": "application/x-www-form-urlencoded"}
     assert post["body"] == "id=50807"
-    assert (post["sessionId"], post["maxTier"]) == ("deadwax-wfmu-search", 3)
+    assert (post["sessionId"], post["maxTier"]) == ("uyedig-wfmu-search", 3)
     assert "skipHttp" not in post
     assert playlists
     assert [relation.kind for relation in dossier.relations] == [RelationKind.BROADCAST]

@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from deadwax.logs import LogSettings
+from uyedig.logs import LogSettings
 
 
 @pytest.mark.parametrize(

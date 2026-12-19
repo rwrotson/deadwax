@@ -7,8 +7,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax import Deadwax, ErrorKind
-from deadwax.core import (
+from uyedig import ErrorKind, Uyedig
+from uyedig.core import (
     AlbumQuery,
     ArtworkKind,
     EntityKind,
@@ -30,12 +30,12 @@ from deadwax.core import (
     SourceState,
     merge,
 )
-from deadwax.sources import CacheSettings, LookupConfig, parse_query
-from deadwax.sources._http import HttpResources, open_cache
-from deadwax.sources._search import pick_hit
-from deadwax.sources.adapters.spotify import SpotifyAdapter
-from deadwax.sources.adapters.spotify.models import Copyright, Image, SearchResults
-from deadwax.sources.adapters.spotify.parse import (
+from uyedig.sources import CacheSettings, LookupConfig, parse_query
+from uyedig.sources._http import HttpResources, open_cache
+from uyedig.sources._search import pick_hit
+from uyedig.sources.adapters.spotify import SpotifyAdapter
+from uyedig.sources.adapters.spotify.models import Copyright, Image, SearchResults
+from uyedig.sources.adapters.spotify.parse import (
     album_hits,
     artwork,
     copyright_line,
@@ -391,7 +391,7 @@ async def test_only_cache_misses_fetch_a_token_and_tokens_stay_off_disk(tmp_path
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("host", ["accounts.spotify.com", "api.spotify.com"])
-async def test_rate_limit_blocks_a_fresh_deadwax_before_authorization(
+async def test_rate_limit_blocks_a_fresh_uyedig_before_authorization(
     tmp_path: Path, host: str
 ) -> None:
     settings = config(
@@ -415,7 +415,7 @@ async def test_rate_limit_blocks_a_fresh_deadwax_before_authorization(
         [],
     ):
         requests.clear()
-        async with Deadwax(settings, transport=httpx.MockTransport(respond)) as client:
+        async with Uyedig(settings, transport=httpx.MockTransport(respond)) as client:
             dossier = await client.lookup(query, include=["spotify"])
         assert requests == expected
         assert len(dossier.errors) == 1

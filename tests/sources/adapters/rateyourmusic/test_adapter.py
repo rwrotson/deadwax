@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from deadwax import (
+from uyedig import (
     AlbumQuery,
     EntityKind,
     ErrorKind,
@@ -10,12 +10,12 @@ from deadwax import (
     TagKind,
     TextKind,
 )
-from deadwax.core import RecordKey, SourceError
-from deadwax.sources import PerSourceSettings, RateYourMusicSettings, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.rateyourmusic import RateYourMusicAdapter
-from deadwax.sources.config import Escalation, LookupConfig
-from deadwax.sources.lookup import lookup
+from uyedig.core import RecordKey, SourceError
+from uyedig.sources import PerSourceSettings, RateYourMusicSettings, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.rateyourmusic import RateYourMusicAdapter
+from uyedig.sources.config import Escalation, LookupConfig
+from uyedig.sources.lookup import lookup
 
 
 def test_album_page_extracts_facts() -> None:

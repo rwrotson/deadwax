@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     LOOKUP_SOURCE,
     Adapter,
     AdapterCheckpoint,
@@ -314,7 +314,7 @@ async def test_failures_become_errors_and_others_continue(
     broken = FakeAdapter("discogs", behaviour=raising(error))
     working = FakeAdapter("lastfm")
 
-    with caplog.at_level(logging.WARNING, logger="deadwax"):
+    with caplog.at_level(logging.WARNING, logger="uyedig"):
         dossier = await run(TRACK, [broken, working], now=lambda: NOW)
 
     [failure] = dossier.errors

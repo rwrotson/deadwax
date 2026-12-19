@@ -23,14 +23,14 @@ Layers, import rules, the lookup flow, and errors are described in the [architec
 
 ## Library Functionality and Public API
 
-- Put it in the right layer, export public names from `core/__init__.py` (or `sources/__init__.py`) and `deadwax/__init__.py` (`__all__`), test it in the mirrored `tests/` directory, and list the module in `docs/reference/index.md`.
-- To expose it on the command line, change `src/deadwax/cli/app.py` and test it in `tests/cli/`.
-- Subclass a built-in exception as well as `DeadwaxError` when callers would reasonably catch it (`InvalidQueryError` is also a `ValueError`).
+- Put it in the right layer, export public names from `core/__init__.py` (or `sources/__init__.py`) and `uyedig/__init__.py` (`__all__`), test it in the mirrored `tests/` directory, and list the module in `docs/reference/index.md`.
+- To expose it on the command line, change `src/uyedig/cli/app.py` and test it in `tests/cli/`.
+- Subclass a built-in exception as well as `UyedigError` when callers would reasonably catch it (`InvalidQueryError` is also a `ValueError`).
 - When changing settings, the public API, or the command, update `.env.example`, README, and the docs.
 
 ## Settings and Credentials
 
-- `src/deadwax/cli/settings.py` defines the command's `Settings`. Every setting needs a `Field(description=...)` and a line in `.env.example`; `tests/cli/test_settings.py` enforces both.
+- `src/uyedig/cli/settings.py` defines the command's `Settings`. Every setting needs a `Field(description=...)` and a line in `.env.example`; `tests/cli/test_settings.py` enforces both.
 - A setting that holds a credential (token, API key, client ID or secret) gets step-by-step instructions for obtaining it in README's "Credentials" section, in the same change.
 - Do not edit generated pages (configuration, schema, API reference); edit `Settings` field descriptions and source docstrings instead.
 

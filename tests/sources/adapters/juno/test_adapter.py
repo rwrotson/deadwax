@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     BlockedError,
     EntityKind,
     EntityType,
@@ -26,11 +26,11 @@ from deadwax.core import (
     VersionKind,
     merge,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources._search import pick_hit
-from deadwax.sources.adapters.juno import JunoAdapter
-from deadwax.sources.adapters.juno import parse as p
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources._search import pick_hit
+from uyedig.sources.adapters.juno import JunoAdapter
+from uyedig.sources.adapters.juno import parse as p
 
 # Pages saved from Firefox's view-source tab on 2026-11-13 and trimmed by scripts/saved_pages.py.
 PAGES = Path(__file__).resolve().parents[3] / "fixtures" / "juno" / "pages"

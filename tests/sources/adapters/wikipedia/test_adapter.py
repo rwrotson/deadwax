@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     AlbumQuery,
     ArtistQuery,
     Capability,
@@ -27,10 +27,10 @@ from deadwax.core import (
     TextKind,
     merge,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
-from deadwax.sources.adapters.wikipedia import WikipediaAdapter
-from deadwax.sources.adapters.wikipedia.adapter import WIKIDATA_API
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
+from uyedig.sources.adapters.wikipedia import WikipediaAdapter
+from uyedig.sources.adapters.wikipedia.adapter import WIKIDATA_API
 
 type Handler = Callable[[httpx.Request], object]
 

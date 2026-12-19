@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from deadwax import AdapterError, ErrorKind
+from uyedig import AdapterError, ErrorKind
 
 
 @dataclass

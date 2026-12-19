@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, unquote
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     BlockedError,
     EntityKind,
     EntityType,
@@ -26,11 +26,11 @@ from deadwax.core import (
     TextKind,
     merge,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources._search import pick_hit
-from deadwax.sources.adapters.phonica import PhonicaAdapter
-from deadwax.sources.adapters.phonica import parse as p
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources._search import pick_hit
+from uyedig.sources.adapters.phonica import PhonicaAdapter
+from uyedig.sources.adapters.phonica import parse as p
 
 # Product pages saved from Firefox on 2026-11-13 and trimmed by scripts/saved_pages.py;
 # search API answers taken from a HAR recording of the site's own search the same day.
@@ -429,7 +429,7 @@ async def test_form_search_and_product_read_share_one_trawl_session() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/sessions":
             sessions.append(request)
-            return httpx.Response(201, json={"id": "deadwax-phonica-search"})
+            return httpx.Response(201, json={"id": "uyedig-phonica-search"})
         assert request.url.path == "/scrape"
         payload = json.loads(request.content)
         scrapes.append(payload)
@@ -453,7 +453,7 @@ async def test_form_search_and_product_read_share_one_trawl_session() -> None:
         await adapter.aclose()
 
     (session,) = sessions
-    assert json.loads(session.content) == {"id": "deadwax-phonica-search"}
+    assert json.loads(session.content) == {"id": "uyedig-phonica-search"}
     search, product = scrapes
     assert search["method"] == "POST"
     assert str(search["url"]).startswith(SEARCH)
@@ -463,13 +463,13 @@ async def test_form_search_and_product_read_share_one_trawl_session() -> None:
     }
     assert search["body"] == "id=0&href=%2Fsearch%2FTruant%2F&offset=0"
     assert (search["sessionId"], search["maxTier"], search["skipHttp"]) == (
-        "deadwax-phonica-search",
+        "uyedig-phonica-search",
         3,
         True,
     )
     assert "method" not in product
     assert (product["sessionId"], product["maxTier"], product["skipHttp"]) == (
-        "deadwax-phonica-search",
+        "uyedig-phonica-search",
         3,
         True,
     )

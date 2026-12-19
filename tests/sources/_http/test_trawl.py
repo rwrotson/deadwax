@@ -8,9 +8,9 @@ from typing import Any
 import httpx
 import pytest
 
-from deadwax.core import TRACE_ATTRIBUTE, BlockedError, NotFoundError, RateLimitedError, SourceError
-from deadwax.sources import Escalation, LookupConfig
-from deadwax.sources._http import (
+from uyedig.core import TRACE_ATTRIBUTE, BlockedError, NotFoundError, RateLimitedError, SourceError
+from uyedig.sources import Escalation, LookupConfig
+from uyedig.sources._http import (
     ClientSpec,
     HttpClient,
     HttpResources,
@@ -20,7 +20,7 @@ from deadwax.sources._http import (
     ResponseCache,
     cache_key,
 )
-from deadwax.sources._http.messages import TransportError
+from uyedig.sources._http.messages import TransportError
 
 _FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "trawl"
 _URL = "http://smoke.boomkat.com:8080/products/"
@@ -54,7 +54,7 @@ def _client(  # noqa: PLR0913 -- the parts of one test client
     settings = config.client_settings(source)
     if profile is Profile.BROWSER:
         assert settings.html_transports == (Escalation.TRAWL,)
-    headers = {"user-agent": "deadwax-test"} if spec_headers is None else spec_headers
+    headers = {"user-agent": "uyedig-test"} if spec_headers is None else spec_headers
     return HttpClient(
         ClientSpec(source, profile, headers=headers, secret_params=frozenset({"token"})),
         settings,
@@ -94,7 +94,7 @@ def _request_record(caplog: pytest.LogCaptureFixture) -> dict[str, Any]:
 async def test_native_redirect_diagnostics_and_positive_cache(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.DEBUG, logger="deadwax")
+    caplog.set_level(logging.DEBUG, logger="uyedig")
     requests: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -153,7 +153,7 @@ async def test_native_redirect_diagnostics_and_positive_cache(
 async def test_native_policy_post_sends_method_body_headers_and_tier(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.DEBUG, logger="deadwax")
+    caplog.set_level(logging.DEBUG, logger="uyedig")
     sent: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -355,14 +355,14 @@ async def test_native_policy_rejects_a_credential_in_the_source_headers() -> Non
 async def test_native_policy_derives_and_reuses_one_session(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.DEBUG, logger="deadwax")
+    caplog.set_level(logging.DEBUG, logger="uyedig")
     sessions: list[httpx.Request] = []
     scrapes: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
         if str(request.url) == _SESSIONS:
             sessions.append(request)
-            return httpx.Response(201 if len(sessions) == 1 else 409, json={"id": "deadwax-ra"})
+            return httpx.Response(201 if len(sessions) == 1 else 409, json={"id": "uyedig-ra"})
         scrapes.append(request)
         return _page(tier=3, sessionCached=True, statusCode=200)
 
@@ -383,20 +383,20 @@ async def test_native_policy_derives_and_reuses_one_session(
             )
 
     (session,) = sessions
-    assert json.loads(session.content) == {"id": "deadwax-ra-search"}
+    assert json.loads(session.content) == {"id": "uyedig-ra-search"}
     assert [json.loads(scrape.content)["sessionId"] for scrape in scrapes] == [
-        "deadwax-ra-search",
-        "deadwax-ra-search",
+        "uyedig-ra-search",
+        "uyedig-ra-search",
     ]
     records = _trawl_records(caplog)
-    assert [record["session"] for record in records] == ["deadwax-ra-search"] * 2
+    assert [record["session"] for record in records] == ["uyedig-ra-search"] * 2
     assert [record["session_reused"] for record in records] == [True, True]
     assert [record["origin_status"] for record in records] == [None, None]
 
 
 @pytest.mark.asyncio
 async def test_native_blocked_reply_is_classified(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="deadwax")
+    caplog.set_level(logging.DEBUG, logger="uyedig")
 
     def handle(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -587,7 +587,7 @@ async def test_native_session_that_expired_is_recreated() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if str(request.url) == _SESSIONS:
             sessions.append(request)
-            return httpx.Response(201, json={"id": "deadwax-ra-search"})
+            return httpx.Response(201, json={"id": "uyedig-ra-search"})
         scrapes.append(request)
         if len(scrapes) == 1:
             return httpx.Response(404, json={"error": "Session not found"})
@@ -615,7 +615,7 @@ async def test_native_session_that_expired_is_recreated() -> None:
 
 @pytest.mark.asyncio
 async def test_api_profile_never_selects_remote_html(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="deadwax")
+    caplog.set_level(logging.DEBUG, logger="uyedig")
     sent: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -637,7 +637,7 @@ async def test_api_profile_never_selects_remote_html(caplog: pytest.LogCaptureFi
 
 @pytest.mark.asyncio
 async def test_native_browser_status_may_be_synthetic(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="deadwax")
+    caplog.set_level(logging.DEBUG, logger="uyedig")
 
     def handle(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -703,7 +703,7 @@ async def test_beatport_not_modified(
     marker: bytes,
     second_status: int | None,
 ) -> None:
-    caplog.set_level(logging.DEBUG, logger="deadwax")
+    caplog.set_level(logging.DEBUG, logger="uyedig")
     now = 100.0
     status_codes = iter([304, second_status])
     urls: list[str] = []

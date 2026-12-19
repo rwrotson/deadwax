@@ -6,9 +6,9 @@ from collections.abc import Iterator
 import mkdocs_gen_files
 from pydantic.fields import FieldInfo
 
-from deadwax.cli.settings import Settings, env_fields, nested_model
+from uyedig.cli.settings import Settings, env_fields, nested_model
 
-PREFIX = "DEADWAX_"
+PREFIX = "UYEDIG_"
 
 
 def type_name(field: FieldInfo) -> str:
@@ -45,7 +45,7 @@ def table(rows: Iterator[tuple[str, FieldInfo]]) -> list[str]:
 lines = [
     "# Configuration",
     "",
-    f"This page is generated from `deadwax.cli.settings.Settings`. The `deadwax` command reads "
+    f"This page is generated from `uyedig.cli.settings.Settings`. The `uyedig` command reads "
     "command-line flags, then "
     f"`{PREFIX}*` environment variables, then `.env` in the working directory, then a TOML "
     f"file (`--config`, `{PREFIX}CONFIG_FILE`, or `config.toml` in the user configuration "
@@ -83,4 +83,4 @@ for name, field in Settings.model_fields.items():
 with mkdocs_gen_files.open("configuration.md", "w") as fd:
     fd.write("\n".join(lines) + "\n")
 
-mkdocs_gen_files.set_edit_path("configuration.md", "../src/deadwax/cli/settings.py")
+mkdocs_gen_files.set_edit_path("configuration.md", "../src/uyedig/cli/settings.py")

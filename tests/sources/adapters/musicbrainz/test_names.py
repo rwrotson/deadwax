@@ -3,7 +3,7 @@ from collections.abc import Mapping
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     ArtistCandidate,
     ArtistIdentity,
     ArtistQuery,
@@ -26,10 +26,10 @@ from deadwax.core import (
     Scope,
     Sourced,
 )
-from deadwax.sources import LookupConfig, MusicBrainzSettings, PerSourceSettings, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.musicbrainz import MusicBrainzAdapter, models
-from deadwax.sources.adapters.musicbrainz import parse as p
+from uyedig.sources import LookupConfig, MusicBrainzSettings, PerSourceSettings, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.musicbrainz import MusicBrainzAdapter, models
+from uyedig.sources.adapters.musicbrainz import parse as p
 
 MBID = "{}0000000-0000-0000-0000-000000000000"
 ARTIST_ID = MBID.format(1)

@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     EntityKind,
     Hints,
     IdKind,
@@ -23,11 +23,11 @@ from deadwax.core import (
     TextKind,
     merge,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources._search import pick_hit
-from deadwax.sources.adapters.soundcloud import SoundCloudAdapter, models
-from deadwax.sources.adapters.soundcloud.parse import album_hits, track_hits
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources._search import pick_hit
+from uyedig.sources.adapters.soundcloud import SoundCloudAdapter, models
+from uyedig.sources.adapters.soundcloud.parse import album_hits, track_hits
 
 API = "https://api-v2.soundcloud.com"
 HYPERDUB = {"id": 7, "username": "Hyperdub", "permalink_url": "https://soundcloud.com/hyperdub"}

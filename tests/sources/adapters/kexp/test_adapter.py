@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     EntityKind,
     EntityType,
     ExternalId,
@@ -17,10 +17,10 @@ from deadwax.core import (
     Scope,
     TextKind,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.kexp import KexpAdapter
-from deadwax.sources.adapters.kexp.parse import playlist_url
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.kexp import KexpAdapter
+from uyedig.sources.adapters.kexp.parse import playlist_url
 
 
 def play(number: int, airdate: str, **fields: object) -> dict[str, object]:

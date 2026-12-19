@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax import (
+from uyedig import (
     ArtworkKind,
     CacheSettings,
     Dossier,
@@ -31,9 +31,9 @@ from deadwax import (
     lookup,
     parse_query,
 )
-from deadwax.sources import SpotifySettings, build_adapters
-from deadwax.sources._http import BrowserSessions, HttpResources
-from deadwax.sources.services import SERVICES
+from uyedig.sources import SpotifySettings, build_adapters
+from uyedig.sources._http import BrowserSessions, HttpResources
+from uyedig.sources.services import SERVICES
 
 Replay = Callable[..., httpx.MockTransport]
 

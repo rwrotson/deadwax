@@ -4,17 +4,17 @@ from typing import cast
 import httpx
 import pytest
 
-from deadwax import (
+from uyedig import (
     CatalogExpansion,
-    Deadwax,
     EntityType,
     ErrorKind,
     IdKind,
     LookupConfig,
     ReleaseTrack,
+    Uyedig,
     VersionKind,
 )
-from deadwax.core import InvalidQueryError
+from uyedig.core import InvalidQueryError
 
 RELEASE = "3c8cbdc8-555f-3987-8f03-6baf9488d1b0"
 WORK = "2be60b42-e477-3d91-b31f-a61a00780158"
@@ -60,7 +60,7 @@ async def test_musicbrainz_release_keeps_track_and_recording_distinct(config: Lo
             },
         )
 
-    async with Deadwax(config, transport=httpx.MockTransport(respond)) as client:
+    async with Uyedig(config, transport=httpx.MockTransport(respond)) as client:
         result = await client.release_tracklist(IdKind.MUSICBRAINZ_RELEASE, RELEASE, limit=1)
     assert result.entity is not None
     assert result.entity.ids == {IdKind.MUSICBRAINZ_RELEASE: RELEASE}
@@ -87,7 +87,7 @@ async def test_discogs_uses_specific_recorded_release(
     config: LookupConfig,
 ) -> None:
     seen: list[str] = []
-    async with Deadwax(config, transport=replay("discogs_url", seen)) as client:
+    async with Uyedig(config, transport=replay("discogs_url", seen)) as client:
         result = await client.release_tracklist(IdKind.DISCOGS_RELEASE, "4950798", limit=2)
 
     assert seen == ["GET https://api.discogs.com/releases/4950798"]
@@ -125,7 +125,7 @@ async def test_discogs_index_parts_use_credited_names(config: LookupConfig) -> N
             },
         )
 
-    async with Deadwax(config, transport=httpx.MockTransport(respond)) as client:
+    async with Uyedig(config, transport=httpx.MockTransport(respond)) as client:
         result = await client.release_tracklist(IdKind.DISCOGS_RELEASE, "25")
     assert [(track.position, track.title, track.artist_credit) for track in result.items] == [
         ("A1.1", "Part 1", "Printed"),
@@ -166,7 +166,7 @@ async def test_musicbrainz_work_keeps_performance_attributes(config: LookupConfi
             },
         )
 
-    async with Deadwax(config, transport=httpx.MockTransport(respond)) as client:
+    async with Uyedig(config, transport=httpx.MockTransport(respond)) as client:
         result = await client.work_performances(WORK, limit=2)
     assert result.entity is not None
     assert result.entity.type is EntityType.WORK
@@ -197,7 +197,7 @@ async def test_catalog_reports_empty_disabled_and_missing_sources() -> None:
             "sources": {"discogs": {"enabled": False}, "musicbrainz": {"rate": 1000}},
         }
     )
-    async with Deadwax(config, transport=httpx.MockTransport(respond)) as client:
+    async with Uyedig(config, transport=httpx.MockTransport(respond)) as client:
         work = await client.work_performances(WORK)
         missing = await client.release_tracklist(IdKind.MUSICBRAINZ_RELEASE, RELEASE)
         disabled = await client.release_tracklist(IdKind.DISCOGS_RELEASE, "25")
@@ -217,7 +217,7 @@ async def test_catalog_reports_empty_disabled_and_missing_sources() -> None:
 
 @pytest.mark.asyncio
 async def test_catalog_validates_limits_and_exact_ids() -> None:
-    client = Deadwax()
+    client = Uyedig()
     with pytest.raises(RuntimeError, match="not open"):
         await client.work_performances(WORK)
     async with client:

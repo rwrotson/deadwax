@@ -1,4 +1,4 @@
-"""Probe what protected sources and pages see of deadwax's transports.
+"""Probe what protected sources and pages see of uyedig's transports.
 
 `fingerprint` prints what a page can read from a browser transport launched with the
 library's options. `matrix` loads one URL per source through `HttpClient`, one transport
@@ -25,11 +25,11 @@ from urllib.parse import urlencode
 
 from pydantic import ValidationError
 
-from deadwax import HttpSettings, LookupConfig
-from deadwax.core import BlockedError, NotFoundError, RateLimitedError, SourceError
-from deadwax.core.deadline import adapter_deadline
-from deadwax.sources import Escalation, build_adapters
-from deadwax.sources._http import (
+from uyedig import HttpSettings, LookupConfig
+from uyedig.core import BlockedError, NotFoundError, RateLimitedError, SourceError
+from uyedig.core.deadline import adapter_deadline
+from uyedig.sources import Escalation, build_adapters
+from uyedig.sources._http import (
     BrowserFetcher,
     BrowserMode,
     ClientSpec,
@@ -45,7 +45,7 @@ from deadwax.sources._http import (
     escalation_steps,
     identity,
 )
-from deadwax.sources.config import ClientSettings
+from uyedig.sources.config import ClientSettings
 
 if not __package__:
     # Resolve sibling scripts consistently for direct and module execution.
@@ -60,14 +60,14 @@ SETTLE_SECONDS = 1.0
 
 # Started on the page first: counts animation frames and asks for the high-entropy hints.
 START_SCRIPT = """(() => {
-  window.__deadwaxFrames = 0;
-  const tick = () => { window.__deadwaxFrames += 1; requestAnimationFrame(tick); };
+  window.__uyedigFrames = 0;
+  const tick = () => { window.__uyedigFrames += 1; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
-  window.__deadwaxHints = null;
+  window.__uyedigHints = null;
   if (navigator.userAgentData) {
     navigator.userAgentData
       .getHighEntropyValues(["architecture", "bitness", "platformVersion", "fullVersionList"])
-      .then((values) => { window.__deadwaxHints = values; });
+      .then((values) => { window.__uyedigHints = values; });
   }
   return "started";
 })()"""
@@ -78,13 +78,13 @@ READ_SCRIPT = """JSON.stringify({
   brands: navigator.userAgentData
     ? navigator.userAgentData.brands.map((b) => `${b.brand} ${b.version}`).join(", ")
     : null,
-  fullVersions: window.__deadwaxHints && window.__deadwaxHints.fullVersionList
-    ? window.__deadwaxHints.fullVersionList.map((b) => `${b.brand} ${b.version}`).join(", ")
+  fullVersions: window.__uyedigHints && window.__uyedigHints.fullVersionList
+    ? window.__uyedigHints.fullVersionList.map((b) => `${b.brand} ${b.version}`).join(", ")
     : null,
   platform: navigator.userAgentData ? navigator.userAgentData.platform : navigator.platform,
-  platformVersion: window.__deadwaxHints ? window.__deadwaxHints.platformVersion : null,
-  architecture: window.__deadwaxHints
-    ? `${window.__deadwaxHints.architecture} ${window.__deadwaxHints.bitness}`
+  platformVersion: window.__uyedigHints ? window.__uyedigHints.platformVersion : null,
+  architecture: window.__uyedigHints
+    ? `${window.__uyedigHints.architecture} ${window.__uyedigHints.bitness}`
     : null,
   languages: navigator.languages.join(", "),
   webdriver: navigator.webdriver,
@@ -94,7 +94,7 @@ READ_SCRIPT = """JSON.stringify({
   devicePixelRatio: window.devicePixelRatio,
   visibility: document.visibilityState,
   hasFocus: document.hasFocus(),
-  animationFrames: window.__deadwaxFrames,
+  animationFrames: window.__uyedigFrames,
 })"""
 
 FINGERPRINT_FIELDS = (
@@ -550,7 +550,7 @@ def _write_table(http: HttpSettings, rows: list[tuple[Target, str, Cell]]) -> No
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Probe deadwax's transports against live pages.")
+    parser = argparse.ArgumentParser(description="Probe uyedig's transports against live pages.")
     commands = parser.add_subparsers(dest="command", required=True)
 
     printed = commands.add_parser("fingerprint", help="what a page sees of a browser transport")

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     QUERY_SOURCE,
     AdapterError,
     AlbumQuery,

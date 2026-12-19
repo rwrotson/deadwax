@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     AdapterError,
     ArtistIdentity,
     ConfigurationError,
@@ -27,7 +27,7 @@ from deadwax.core import (
     trace,
     trace_scope,
 )
-from deadwax.logs import (
+from uyedig.logs import (
     RunJournal,
     RunLogSettings,
     RunNotFoundError,
@@ -43,7 +43,7 @@ from deadwax.logs import (
 NOW = datetime(2026, 11, 13, tzinfo=UTC)
 QUERY = text_query("Everything but the Girl - Missing", EntityKind.TRACK)
 
-library = logging.getLogger("deadwax.tests")
+library = logging.getLogger("uyedig.tests")
 
 
 def sourced(value: str) -> Sourced[str]:
@@ -72,7 +72,7 @@ def names(journal: RunJournal) -> list[object]:
 
 
 def test_a_run_writes_its_events_and_an_index_line(settings: RunLogSettings) -> None:
-    with run_journal(settings, label="test", argv=["deadwax", "x"]) as run:
+    with run_journal(settings, label="test", argv=["uyedig", "x"]) as run:
         with trace_scope(source="itunes"):
             trace(library, TraceEvent.ADAPTER_END, outcome="ok", errors=[])
         trace(library, TraceEvent.ADAPTER_END, source="discogs", errors=[{"kind": "not_found"}])
@@ -160,7 +160,7 @@ def test_a_stated_outcome_wins(settings: RunLogSettings) -> None:
 def test_logging_is_restored_and_later_records_are_not_journaled(
     settings: RunLogSettings,
 ) -> None:
-    package = logging.getLogger("deadwax")
+    package = logging.getLogger("uyedig")
     before = (
         package.level,
         package.propagate,
@@ -214,7 +214,7 @@ async def test_concurrent_runs_write_separate_files(settings: RunLogSettings) ->
 
 
 def test_hooks_stay_until_the_last_journal_closes(settings: RunLogSettings) -> None:
-    package = logging.getLogger("deadwax")
+    package = logging.getLogger("uyedig")
     level = package.level
 
     outer = run_journal(settings)

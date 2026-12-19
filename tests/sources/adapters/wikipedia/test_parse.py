@@ -1,6 +1,6 @@
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     EntityKind,
     IdKind,
     NotFoundError,
@@ -12,8 +12,8 @@ from deadwax.core import (
     TagKind,
     TextKind,
 )
-from deadwax.sources.adapters.wikipedia import models
-from deadwax.sources.adapters.wikipedia import parse as p
+from uyedig.sources.adapters.wikipedia import models
+from uyedig.sources.adapters.wikipedia import parse as p
 
 URL = "https://en.wikipedia.org/wiki/Song"
 

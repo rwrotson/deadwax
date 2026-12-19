@@ -1,6 +1,6 @@
 # Output
 
-A lookup returns a `Dossier`. `deadwax --format json` prints it as JSON (`Dossier.model_dump_json()`), `--format markdown` as Markdown, and `--format pretty` as rich sections in the terminal. The JSON Schema is on the [Schema](schema.md) page.
+A lookup returns a `Dossier`. `uyedig --format json` prints it as JSON (`Dossier.model_dump_json()`), `--format markdown` as Markdown, and `--format pretty` as rich sections in the terminal. The JSON Schema is on the [Schema](schema.md) page.
 
 ## Provenance
 
@@ -116,7 +116,7 @@ Genius song lyrics appear as a full `lyrics` text with `work` scope when the pag
 | `rate_limited` | The source kept answering 429 beyond `http.max_retry_wait` |
 | `not_found` | The source has no such record |
 | `no_match` | The source found something, but not this record |
-| `unsupported` | No selected source looks up records of the query's kind; its `source` is `deadwax` |
+| `unsupported` | No selected source looks up records of the query's kind; its `source` is `uyedig` |
 
 Sources excluded with `--exclude`, left out of `--sources` or of the default set, or disabled in settings produce no error. A failing source never stops the others and never raises out of `lookup()`.
 

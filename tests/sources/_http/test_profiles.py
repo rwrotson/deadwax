@@ -2,14 +2,14 @@ import importlib.metadata
 
 import pytest
 
-from deadwax.sources._http import CHROME, api_headers, browser_headers, profiles
+from uyedig.sources._http import CHROME, api_headers, browser_headers, profiles
 
 
-def test_api_headers_identify_deadwax_honestly() -> None:
+def test_api_headers_identify_uyedig_honestly() -> None:
     headers = api_headers("https://example.org/contact")
 
     assert headers["user-agent"] == (
-        f"deadwax/{importlib.metadata.version('deadwax')} (+https://example.org/contact)"
+        f"uyedig/{importlib.metadata.version('uyedig')} (+https://example.org/contact)"
     )
     assert headers["accept"] == "application/json"
 
@@ -28,6 +28,6 @@ def test_browser_headers_match_their_browser() -> None:
 
     assert headers["user-agent"] == CHROME.user_agent
     assert CHROME.name.capitalize() in CHROME.user_agent
-    assert "deadwax" not in CHROME.user_agent
+    assert "uyedig" not in CHROME.user_agent
     assert "sec-ch-ua" in headers
     assert all(name == name.lower() for name in headers)

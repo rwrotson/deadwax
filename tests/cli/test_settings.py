@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from deadwax import ConfigurationError, LookupConfig
-from deadwax.cli.settings import Settings, default_profile_dir, env_fields, load_settings
+from uyedig import ConfigurationError, LookupConfig
+from uyedig.cli.settings import Settings, default_profile_dir, env_fields, load_settings
 
 ENV_EXAMPLE = Path(__file__).parents[2] / ".env.example"
 
@@ -19,8 +19,8 @@ def test_settings_use_code_defaults() -> None:
 
 
 def test_nested_environment_variables(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("DEADWAX_LOG__LEVEL", "WARNING")
-    monkeypatch.setenv("DEADWAX_LOG__DIR", str(tmp_path))
+    monkeypatch.setenv("UYEDIG_LOG__LEVEL", "WARNING")
+    monkeypatch.setenv("UYEDIG_LOG__DIR", str(tmp_path))
 
     settings = load_settings()
 
@@ -29,8 +29,8 @@ def test_nested_environment_variables(monkeypatch: pytest.MonkeyPatch, tmp_path:
 
 
 def test_process_environment_overrides_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
-    Path(".env").write_text("DEADWAX_LOG__LEVEL=ERROR\nDEADWAX_LOG__FORMAT=json\n")
-    monkeypatch.setenv("DEADWAX_LOG__LEVEL", "DEBUG")
+    Path(".env").write_text("UYEDIG_LOG__LEVEL=ERROR\nUYEDIG_LOG__FORMAT=json\n")
+    monkeypatch.setenv("UYEDIG_LOG__LEVEL", "DEBUG")
 
     settings = load_settings()
 
@@ -39,12 +39,12 @@ def test_process_environment_overrides_dotenv(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_empty_values_fall_back_to_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEADWAX_LOG__DIR", "")
+    monkeypatch.setenv("UYEDIG_LOG__DIR", "")
     assert load_settings().log.dir is None
 
 
 def test_invalid_level_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEADWAX_LOG__LEVEL", "LOUD")
+    monkeypatch.setenv("UYEDIG_LOG__LEVEL", "LOUD")
     with pytest.raises(ValidationError):
         load_settings()
 
@@ -54,7 +54,7 @@ def test_env_example_parses_to_defaults() -> None:
 
 
 def test_env_example_documents_every_setting() -> None:
-    documented = set(re.findall(r"^#? ?(DEADWAX_[A-Z_]+)=", ENV_EXAMPLE.read_text(), re.MULTILINE))
+    documented = set(re.findall(r"^#? ?(UYEDIG_[A-Z_]+)=", ENV_EXAMPLE.read_text(), re.MULTILINE))
     settings = {name for name, _ in env_fields()}
 
     assert settings - documented == set(), "add new settings to .env.example"
@@ -69,9 +69,9 @@ def test_toml_file_sits_below_environment_and_flags(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    config = tmp_path / "deadwax.toml"
+    config = tmp_path / "uyedig.toml"
     config.write_text("adapter_timeout = 9\n[http]\nretries = 1\ntimeout = 5\n[cache]\nttl = 60\n")
-    monkeypatch.setenv("DEADWAX_HTTP__RETRIES", "2")
+    monkeypatch.setenv("UYEDIG_HTTP__RETRIES", "2")
 
     settings = load_settings(config, cache={"enabled": False})
 
@@ -91,7 +91,7 @@ def test_config_file_from_the_environment_and_the_default(
     isolated_user_dirs.write_text("[sources.itunes]\nenabled = false\n")
 
     default = load_settings()
-    monkeypatch.setenv("DEADWAX_CONFIG_FILE", str(named))
+    monkeypatch.setenv("UYEDIG_CONFIG_FILE", str(named))
     from_environment = load_settings()
 
     assert not default.sources.itunes.enabled
@@ -129,7 +129,7 @@ def test_browser_profiles_default_to_the_user_data_directory(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_HTTP__NODRIVER_PROFILE_DIR", str(tmp_path / "own"))
+    monkeypatch.setenv("UYEDIG_HTTP__NODRIVER_PROFILE_DIR", str(tmp_path / "own"))
 
     http = load_settings().lookup_config().http
 
@@ -138,7 +138,7 @@ def test_browser_profiles_default_to_the_user_data_directory(
 
 
 def test_default_profile_dir_names_the_transport() -> None:
-    assert default_profile_dir("nodriver").parts[-3:] == ("deadwax", "profiles", "nodriver")
+    assert default_profile_dir("nodriver").parts[-3:] == ("uyedig", "profiles", "nodriver")
 
 
 @pytest.mark.parametrize(
@@ -150,8 +150,8 @@ def test_default_sources_from_a_comma_separated_variable(
     value: str,
     expected: tuple[str, ...],
 ) -> None:
-    monkeypatch.setenv("DEADWAX_DEFAULT_SOURCES", value)
-    monkeypatch.setenv("DEADWAX_CONCURRENCY", "3")
+    monkeypatch.setenv("UYEDIG_DEFAULT_SOURCES", value)
+    monkeypatch.setenv("UYEDIG_CONCURRENCY", "3")
 
     config = load_settings().lookup_config()
 
@@ -159,7 +159,7 @@ def test_default_sources_from_a_comma_separated_variable(
 
 
 def test_default_sources_from_a_toml_list(tmp_path: Path) -> None:
-    config = tmp_path / "deadwax.toml"
+    config = tmp_path / "uyedig.toml"
     config.write_text('default_sources = ["core", "radio"]\n')
 
     assert load_settings(config).default_sources == ("core", "radio")
@@ -202,7 +202,7 @@ def test_browser_launch_settings_from_the_environment(
     name: str,
     expected: object,
 ) -> None:
-    monkeypatch.setenv(f"DEADWAX_HTTP__{variable}", value)
+    monkeypatch.setenv(f"UYEDIG_HTTP__{variable}", value)
 
     assert getattr(load_settings().http, name) == expected
 
@@ -224,14 +224,14 @@ def test_invalid_browser_launch_settings_are_rejected(
     variable: str,
     value: str,
 ) -> None:
-    monkeypatch.setenv(f"DEADWAX_HTTP__{variable}", value)
+    monkeypatch.setenv(f"UYEDIG_HTTP__{variable}", value)
 
     with pytest.raises(ValidationError):
         load_settings()
 
 
 def test_source_section_override_keeps_source_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEADWAX_SOURCES__BOOMKAT__ENABLED", "false")
+    monkeypatch.setenv("UYEDIG_SOURCES__BOOMKAT__ENABLED", "false")
 
     boomkat = load_settings().lookup_config().sources.boomkat
 

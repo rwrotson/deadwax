@@ -1,6 +1,6 @@
 services:
-  deadwax:
-    image: deadwax:local
+  uyedig:
+    image: uyedig:local
     pull_policy: never
     build:
       context: .

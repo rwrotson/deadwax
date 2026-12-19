@@ -1,6 +1,6 @@
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     NotFoundError,
     Provenance,
     RateLimitedError,
@@ -9,8 +9,8 @@ from deadwax.core import (
     SourceError,
     TextKind,
 )
-from deadwax.sources.adapters.lastfm import models
-from deadwax.sources.adapters.lastfm import parse as p
+from uyedig.sources.adapters.lastfm import models
+from uyedig.sources.adapters.lastfm import parse as p
 
 URL = "https://www.last.fm/music/Band/_/Song"
 CONTENT = (

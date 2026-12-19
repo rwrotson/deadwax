@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from deadwax.core import EntityKind, RecordCandidate, RecordKey, SourceError, TextKind
-from deadwax.sources._search import pick_hit
-from deadwax.sources.adapters.bleep.parse import page_partial as bleep_page
-from deadwax.sources.adapters.bleep.parse import search_hits as bleep_hits
+from uyedig.core import EntityKind, RecordCandidate, RecordKey, SourceError, TextKind
+from uyedig.sources._search import pick_hit
+from uyedig.sources.adapters.bleep.parse import page_partial as bleep_page
+from uyedig.sources.adapters.bleep.parse import search_hits as bleep_hits
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 

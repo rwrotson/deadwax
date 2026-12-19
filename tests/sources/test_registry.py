@@ -1,7 +1,7 @@
-from deadwax import EntityKind
-from deadwax.sources import LookupConfig, PerSourceSettings, SourceSettings, build_adapters
-from deadwax.sources._http import HttpResources
-from deadwax.sources.registry import ADAPTERS
+from uyedig import EntityKind
+from uyedig.sources import LookupConfig, PerSourceSettings, SourceSettings, build_adapters
+from uyedig.sources._http import HttpResources
+from uyedig.sources.registry import ADAPTERS
 
 
 def test_every_adapter_has_a_settings_section_and_no_section_is_stale() -> None:

@@ -1,7 +1,7 @@
 import pytest
 
-from deadwax.core import ConfigurationError
-from deadwax.sources._http.launch import bypassed, proxy_args
+from uyedig.core import ConfigurationError
+from uyedig.sources._http.launch import bypassed, proxy_args
 
 
 @pytest.mark.parametrize(

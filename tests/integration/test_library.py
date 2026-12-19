@@ -3,7 +3,13 @@ import os
 import pytest
 from pydantic import SecretStr
 
-from deadwax import (
+from tests.integration.live import (
+    LiveRun,
+    MusicBrainzUnavailableError,
+    failed_sources,
+    only_musicbrainz_503,
+)
+from uyedig import (
     ArtistIdentity,
     Dossier,
     EntityKind,
@@ -20,29 +26,23 @@ from deadwax import (
     parse_query,
     parse_title,
 )
-from deadwax.core import RecordKey, Verdict, compare
-from deadwax.sources import (
+from uyedig.core import RecordKey, Verdict, compare
+from uyedig.sources import (
     DiscogsSettings,
     GeniusSettings,
     SoundCloudSettings,
     SpotifySettings,
     YouTubeSettings,
 )
-from tests.integration.live import (
-    LiveRun,
-    MusicBrainzUnavailableError,
-    failed_sources,
-    only_musicbrainz_503,
-)
 
-# Read at import (`poe test-live` loads .env): the autouse fixture removes DEADWAX_* variables
+# Read at import (`poe test-live` loads .env): the autouse fixture removes UYEDIG_* variables
 # before each test.
-DISCOGS_TOKEN = os.environ.get("DEADWAX_SOURCES__DISCOGS__TOKEN")
-SPOTIFY_ID = os.environ.get("DEADWAX_SOURCES__SPOTIFY__CLIENT_ID")
-SPOTIFY_SECRET = os.environ.get("DEADWAX_SOURCES__SPOTIFY__CLIENT_SECRET")
-YOUTUBE_KEY = os.environ.get("DEADWAX_SOURCES__YOUTUBE__API_KEY")
-SOUNDCLOUD_ID = os.environ.get("DEADWAX_SOURCES__SOUNDCLOUD__CLIENT_ID")
-GENIUS_TOKEN = os.environ.get("DEADWAX_SOURCES__GENIUS__TOKEN")
+DISCOGS_TOKEN = os.environ.get("UYEDIG_SOURCES__DISCOGS__TOKEN")
+SPOTIFY_ID = os.environ.get("UYEDIG_SOURCES__SPOTIFY__CLIENT_ID")
+SPOTIFY_SECRET = os.environ.get("UYEDIG_SOURCES__SPOTIFY__CLIENT_SECRET")
+YOUTUBE_KEY = os.environ.get("UYEDIG_SOURCES__YOUTUBE__API_KEY")
+SOUNDCLOUD_ID = os.environ.get("UYEDIG_SOURCES__SOUNDCLOUD__CLIENT_ID")
+GENIUS_TOKEN = os.environ.get("UYEDIG_SOURCES__GENIUS__TOKEN")
 
 # Keep the library corpus on the sources qualified for this live suite.
 LIBRARY_SOURCES = (

@@ -3,10 +3,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax import ErrorKind, RelationKind, TrackQuery, UnresolvedQuery
-from deadwax.sources import PerSourceSettings, WhoSampledSettings
-from deadwax.sources.config import Escalation, LookupConfig
-from deadwax.sources.lookup import lookup
+from uyedig import ErrorKind, RelationKind, TrackQuery, UnresolvedQuery
+from uyedig.sources import PerSourceSettings, WhoSampledSettings
+from uyedig.sources.config import Escalation, LookupConfig
+from uyedig.sources.lookup import lookup
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "whosampled"
 

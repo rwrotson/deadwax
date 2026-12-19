@@ -1,0 +1,248 @@
+import logging
+from abc import abstractmethod
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from urllib.parse import urljoin
+
+from uyedig.core import (
+    VARIOUS_ARTISTS,
+    AlbumQuery,
+    ArtistIdentity,
+    ArtistQuery,
+    Entity,
+    EntityKind,
+    EntityType,
+    HintRank,
+    IdKind,
+    LabelIdentity,
+    LabelQuery,
+    LookupContext,
+    Lookups,
+    NameKey,
+    NotFoundError,
+    Partial,
+    Provenance,
+    Query,
+    RecordCandidate,
+    RecordIdentity,
+    RecordKey,
+    Relation,
+    RelationKind,
+    Scope,
+    TraceEvent,
+    TrackQuery,
+    Verdict,
+    best_hint_rank,
+    compare,
+    hint_rank,
+    is_various,
+    query_hints,
+    trace,
+)
+from uyedig.sources._adapter import HttpAdapter
+from uyedig.sources._http import HttpClient, Profile
+from uyedig.sources.services import recognize
+
+# Search results listed in a `search.pick` or `search.ranked` event.
+TRACED_HITS = 25
+
+logger = logging.getLogger(__name__)
+
+
+def search_key(query: Query, context: LookupContext) -> RecordKey | None:
+    """Return what to search for: the query text, or what an earlier pass found for a URL query.
+
+    The key carries the hints of an album query either way.
+    """
+    kind = query.kind or context.identity.kind
+    if isinstance(query, TrackQuery | AlbumQuery) and query.artist and query.title:
+        return RecordKey(
+            artist=_artist_to_search(query.artist, kind),
+            title=query.title,
+            kind=kind,
+            hints=query_hints(query),
+        )
+    identity = context.identity
+    if (
+        not isinstance(identity, RecordIdentity)
+        or identity.artist is None
+        or identity.title is None
+    ):
+        return None
+    return RecordKey(
+        artist=_artist_to_search(identity.artist.value, kind),
+        title=identity.title.value,
+        kind=kind,
+        version=identity.version,
+        hints=query_hints(query),
+    )
+
+
+def _artist_to_search(artist: str, kind: EntityKind | None) -> str:
+    """Name an album's various-artists credit the way sources do; a track keeps its artist."""
+    return VARIOUS_ARTISTS if kind is EntityKind.ALBUM and is_various(artist) else artist
+
+
+def name_key(query: Query, context: LookupContext) -> NameKey | None:
+    """Return the artist or label to look for, with the identifiers known so far.
+
+    The name is the query's, else the one an earlier pass found for a URL query.
+    """
+    if not isinstance(query, ArtistQuery | LabelQuery):
+        return None
+    ids: dict[IdKind, str] = {}
+    name = query.name
+    identity = context.identity
+    if isinstance(identity, ArtistIdentity | LabelIdentity) and identity.kind is query.kind:
+        for external in identity.external_ids:
+            ids.setdefault(external.kind, external.value)
+        if name is None and identity.name is not None:
+            name = identity.name.value
+    ids |= query.ids
+    return None if name is None else NameKey(name=name, kind=query.kind, ids=ids)
+
+
+@dataclass(frozen=True, slots=True)
+class SearchHit:
+    """One search result: its page and the record it lists."""
+
+    url: str
+    key: RecordKey
+
+
+def pick_hit(reference: RecordKey, hits: Iterable[SearchHit]) -> SearchHit | None:
+    """Return the hit of the record, else of another version of it, that fits the hints best.
+
+    Among equally fitting hits the first one wins. The merge turns another version
+    into a relation and a version discrepancy.
+    """
+    seen: list[dict[str, object]] = []
+    best: dict[Verdict, tuple[HintRank, SearchHit]] = {}
+    highest = best_hint_rank(reference.hints)
+    for hit in hits:
+        verdict = compare(reference, hit.key).verdict
+        rank = hint_rank(reference.hints, hit.key.hints)
+        entry: dict[str, object] = {
+            "url": hit.url,
+            "artist": hit.key.artist,
+            "title": hit.key.title,
+            "verdict": verdict,
+        }
+        seen.append(entry | ({"hint_rank": list(rank)} if reference.hints else {}))
+        if verdict not in best or rank > best[verdict][0]:
+            best[verdict] = rank, hit
+        if verdict is Verdict.MATCH and rank == highest:
+            break
+    found = best.get(Verdict.MATCH) or best.get(Verdict.OTHER_VERSION)
+    picked = None if found is None else found[1]
+
+    trace(
+        logger,
+        TraceEvent.SEARCH_PICK,
+        reference=reference.describe(),
+        hits=seen[:TRACED_HITS],
+        compared=len(seen),
+        picked=None if picked is None else picked.url,
+    )
+    return picked
+
+
+def track_on_release(
+    release: RecordCandidate,
+    tracks: Iterable[tuple[str, str]],
+    reference: RecordKey,
+    provenance: Provenance,
+) -> tuple[RecordCandidate, Relation]:
+    """Describe the queried track by its entry on a release page and relate it to the release."""
+    for artist, title in tracks:
+        listed = RecordKey(artist=artist, title=title, kind=EntityKind.TRACK)
+        if compare(reference, listed).verdict is not Verdict.NO_MATCH:
+            break
+    else:
+        raise NotFoundError("the release does not list the track", url=provenance.url)
+    track = release.model_copy(update={"kind": EntityKind.TRACK, "artist": artist, "title": title})
+    relation = Relation(
+        kind=RelationKind.APPEARS_ON,
+        scope=Scope.RELEASE,
+        target=Entity(
+            type=EntityType.RELEASE,
+            name=release.title,
+            artist=release.artist,
+            date=release.date,
+            url=release.url,
+        ),
+        sources=[provenance],
+    )
+    return track, relation
+
+
+class SearchPageAdapter(HttpAdapter):
+    """Base for HTML sources that search, pick a result through the matching gate, read its page.
+
+    The page comes from the query URL, a link an earlier pass found, or a search, in that order.
+    """
+
+    profile = Profile.BROWSER
+
+    # Whether a release page serves a track query, because its listing holds the track.
+    track_on_release_page = False
+    record_page_check: Callable[[bytes, str], None] | None = None
+
+    @property
+    def search_client(self) -> HttpClient:
+        """Client used for search; sources with JSON feeds may override it."""
+        return self.client
+
+    @property
+    def lookups(self) -> Lookups:
+        """Track, album, and unresolved queries share one search, told apart by the search key."""
+        return Lookups(track=self.find, album=self.find, unresolved=self.find)
+
+    async def find(self, query: Query, context: LookupContext) -> Partial:
+        """Find the record's page and read it."""
+        key = search_key(query, context)
+        url = await self._page_url(query, context, key)
+        response = await self.client.get_page(url, self.record_page_check)
+        return self.read_page(response.content, response.url, key)
+
+    async def _page_url(self, query: Query, context: LookupContext, key: RecordKey | None) -> str:
+        if query.url is not None and self.resolves(query):
+            return query.url
+        if self.service is not None and (known := self._openable(query, context)):
+            return known[0]
+        if key is None:
+            raise NotFoundError("neither the query nor earlier sources name the record")
+        url = await self.search(key)
+        if url is None:
+            raise NotFoundError(f"no matching {self.name} record")
+        return url
+
+    def _openable(self, query: Query, context: LookupContext) -> list[str]:
+        """Return the known links of the service that open the kind of record asked for."""
+        wanted = query.kind or context.identity.kind
+        urls = context.urls(self.service or "")
+        if wanted is None:
+            return urls
+        opens = {wanted}
+        if wanted is EntityKind.TRACK and self.track_on_release_page:
+            opens.add(EntityKind.ALBUM)
+        return [url for url in urls if (kind := recognize(url)[0]) is None or kind in opens]
+
+    async def search(self, key: RecordKey) -> str | None:
+        """Search the source and return the page of the record, if a result matches."""
+        url, params = self.search_request(key)
+        response = await self.search_client.get(url, params=params)
+        hit = pick_hit(key, self.search_hits(response.content, response.url))
+        return None if hit is None else urljoin(response.url, hit.url)
+
+    @abstractmethod
+    def search_request(self, key: RecordKey) -> tuple[str, Mapping[str, str]]:
+        """URL and query parameters of the search for a record."""
+
+    @abstractmethod
+    def search_hits(self, content: bytes, url: str) -> list[SearchHit]:
+        """Read the results of a search page; their URLs may be relative to it."""
+
+    @abstractmethod
+    def read_page(self, content: bytes, url: str, key: RecordKey | None) -> Partial:
+        """Read the facts of the record's page."""

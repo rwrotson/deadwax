@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from deadwax import ErrorKind, HttpSettings, LookupConfig, RelationKind, TrackQuery, lookup
+from uyedig import ErrorKind, HttpSettings, LookupConfig, RelationKind, TrackQuery, lookup
 
 EPISODE = "https://www.nts.live/shows/example/episodes/example-2026"
 

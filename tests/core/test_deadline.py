@@ -2,8 +2,8 @@ import asyncio
 
 import pytest
 
-from deadwax.core import adapter_reserve, adapter_time_left, pause_adapter_timeout
-from deadwax.core.deadline import adapter_deadline
+from uyedig.core import adapter_reserve, adapter_time_left, pause_adapter_timeout
+from uyedig.core.deadline import adapter_deadline
 
 pytestmark = pytest.mark.asyncio
 

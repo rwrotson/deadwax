@@ -4,10 +4,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax import ErrorKind, RelationKind, TrackQuery, UnresolvedQuery
-from deadwax.sources import PerSourceSettings, TracklistsSettings
-from deadwax.sources.config import Escalation, HttpSettings, LookupConfig
-from deadwax.sources.lookup import lookup
+from uyedig import ErrorKind, RelationKind, TrackQuery, UnresolvedQuery
+from uyedig.sources import PerSourceSettings, TracklistsSettings
+from uyedig.sources.config import Escalation, HttpSettings, LookupConfig
+from uyedig.sources.lookup import lookup
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "tracklists"
 
@@ -238,7 +238,7 @@ async def test_search_form_post_carries_the_derived_session() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/sessions":
             sessions.append(request)
-            return httpx.Response(201, json={"id": "deadwax-tracklists-search"})
+            return httpx.Response(201, json={"id": "uyedig-tracklists-search"})
         assert request.url.path == "/scrape"
         payload = json.loads(request.content)
         scrapes.append(payload)
@@ -265,7 +265,7 @@ async def test_search_form_post_carries_the_derived_session() -> None:
     )
 
     (session,) = sessions
-    assert json.loads(session.content) == {"id": "deadwax-tracklists-search"}
+    assert json.loads(session.content) == {"id": "uyedig-tracklists-search"}
     post, *reads = scrapes
     assert (post["url"], post["method"]) == (
         "https://www.1001tracklists.com/search/result.php",
@@ -274,7 +274,7 @@ async def test_search_form_post_carries_the_derived_session() -> None:
     assert post["headers"] == {"content-type": "application/x-www-form-urlencoded"}
     assert post["body"] == "main_search=Daft+Punk+One+More+Time&search_selection=2"
     assert (post["sessionId"], post["maxTier"], post["skipHttp"]) == (
-        "deadwax-tracklists-search",
+        "uyedig-tracklists-search",
         3,
         True,
     )

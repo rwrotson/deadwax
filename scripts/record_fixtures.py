@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import httpx
 from pydantic import SecretStr
 
-from deadwax import (
+from uyedig import (
     Dossier,
     EntityKind,
     HttpSettings,
@@ -23,7 +23,7 @@ from deadwax import (
     SourceGroup,
     parse_query,
 )
-from deadwax.sources import (
+from uyedig.sources import (
     DiscogsSettings,
     LastfmSettings,
     SoundCloudSettings,
@@ -221,16 +221,16 @@ def credential(source: str, variable: str, scenario: str, live: frozenset[str]) 
 def config(scenario: str, live: frozenset[str]) -> LookupConfig:
     """Default settings with the credentials of the sources recorded live from the environment.
 
-    The Discogs token and the Last.fm key are read from DEADWAX_SOURCES__DISCOGS__TOKEN and
-    DEADWAX_SOURCES__LASTFM__API_KEY, and only for a source recorded live: a replayed source
+    The Discogs token and the Last.fm key are read from UYEDIG_SOURCES__DISCOGS__TOKEN and
+    UYEDIG_SOURCES__LASTFM__API_KEY, and only for a source recorded live: a replayed source
     must make the requests its fixtures hold.
 
     Escalation is off because only plain httpx responses pass through the recording
     transport, and the timeout is long because Discogs allows 25 requests a minute without
     a token.
     """
-    token = os.environ.get("DEADWAX_SOURCES__DISCOGS__TOKEN") if "discogs" in live else None
-    lastfm_key = os.environ.get("DEADWAX_SOURCES__LASTFM__API_KEY") if "lastfm" in live else None
+    token = os.environ.get("UYEDIG_SOURCES__DISCOGS__TOKEN") if "discogs" in live else None
+    lastfm_key = os.environ.get("UYEDIG_SOURCES__LASTFM__API_KEY") if "lastfm" in live else None
     return LookupConfig(
         http=HttpSettings(escalation=()),
         adapter_timeout=180,
@@ -240,24 +240,24 @@ def config(scenario: str, live: frozenset[str]) -> LookupConfig:
             spotify=SpotifySettings(
                 client_id=credential(
                     "spotify",
-                    "DEADWAX_SOURCES__SPOTIFY__CLIENT_ID",
+                    "UYEDIG_SOURCES__SPOTIFY__CLIENT_ID",
                     scenario,
                     live,
                 ),
                 client_secret=credential(
                     "spotify",
-                    "DEADWAX_SOURCES__SPOTIFY__CLIENT_SECRET",
+                    "UYEDIG_SOURCES__SPOTIFY__CLIENT_SECRET",
                     scenario,
                     live,
                 ),
             ),
             youtube=YouTubeSettings(
-                api_key=credential("youtube", "DEADWAX_SOURCES__YOUTUBE__API_KEY", scenario, live),
+                api_key=credential("youtube", "UYEDIG_SOURCES__YOUTUBE__API_KEY", scenario, live),
             ),
             soundcloud=SoundCloudSettings(
                 client_id=credential(
                     "soundcloud",
-                    "DEADWAX_SOURCES__SOUNDCLOUD__CLIENT_ID",
+                    "UYEDIG_SOURCES__SOUNDCLOUD__CLIENT_ID",
                     scenario,
                     live,
                 ),

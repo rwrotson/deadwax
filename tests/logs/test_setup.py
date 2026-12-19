@@ -8,9 +8,9 @@ import hpack
 import httpx
 import pytest
 
-from deadwax.core import TraceEvent, trace, trace_scope
-from deadwax.logs import LogSettings, setup_logging
-from deadwax.logs.setup import _AppConsoleHandler, _AppFileHandler
+from uyedig.core import TraceEvent, trace, trace_scope
+from uyedig.logs import LogSettings, setup_logging
+from uyedig.logs.setup import _AppConsoleHandler, _AppFileHandler
 
 _EXPECTED_HANDLER_COUNT = 2
 
@@ -31,13 +31,13 @@ def test_setup_logging_ignores_environment_when_called_without_arguments(
     tmp_path: Path,
     clean_root_logger: logging.Logger,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_LOG__DIR", str(tmp_path))
-    monkeypatch.setenv("DEADWAX_LOG__LEVEL", "ERROR")
+    monkeypatch.setenv("UYEDIG_LOG__DIR", str(tmp_path))
+    monkeypatch.setenv("UYEDIG_LOG__LEVEL", "ERROR")
 
     setup_logging()
 
     assert clean_root_logger.level == logging.INFO
-    assert not (tmp_path / "deadwax.log").exists()
+    assert not (tmp_path / "uyedig.log").exists()
 
 
 def test_setup_logging_creates_log_dir(tmp_path: Path, clean_root_logger: logging.Logger) -> None:
@@ -133,7 +133,7 @@ def test_setup_logging_failed_reconfiguration_keeps_previous_handlers(
     assert _app_handlers(clean_root_logger) == previous_handlers
     assert clean_root_logger.level == logging.WARNING
     clean_root_logger.error("still active")
-    event = json.loads((tmp_path / "working" / "deadwax.log").read_text())
+    event = json.loads((tmp_path / "working" / "uyedig.log").read_text())
     assert event["event"] == "still active"
 
 
@@ -188,7 +188,7 @@ def test_setup_logging_writes_exceptions_as_json_text(
     except RuntimeError:
         clean_root_logger.exception("failed")
 
-    event = json.loads((tmp_path / "deadwax.log").read_text())
+    event = json.loads((tmp_path / "uyedig.log").read_text())
     assert "RuntimeError: boom" in event["exception"]
 
 
@@ -210,11 +210,11 @@ def test_library_records_reach_configured_handlers(
 ) -> None:
     _ = clean_root_logger
     setup_logging(LogSettings(format="json", level="DEBUG"))
-    logging.getLogger("deadwax.core.example").debug("from library")
+    logging.getLogger("uyedig.core.example").debug("from library")
 
     event = json.loads(capsys.readouterr().err)
     assert event["event"] == "from library"
-    assert event["logger"] == "deadwax.core.example"
+    assert event["logger"] == "uyedig.core.example"
 
 
 def test_console_shows_trace_event_fields(
@@ -225,7 +225,7 @@ def test_console_shows_trace_event_fields(
     setup_logging(LogSettings(level="DEBUG", format="json"))
 
     with trace_scope(source="itunes"):
-        trace(logging.getLogger("deadwax.tests"), TraceEvent.SEARCH_PICK, score=1)
+        trace(logging.getLogger("uyedig.tests"), TraceEvent.SEARCH_PICK, score=1)
 
     event = json.loads(capsys.readouterr().err.splitlines()[-1])
     assert (event["event"], event["source"], event["score"]) == ("search.pick", "itunes", 1)
@@ -249,7 +249,7 @@ def test_setup_logging_keeps_secrets_of_wire_loggers_out_of_output(
         handler.flush()
 
     assert secret not in capfd.readouterr().err
-    assert secret not in (tmp_path / "deadwax.log").read_text()
+    assert secret not in (tmp_path / "uyedig.log").read_text()
 
 
 def test_setup_logging_holds_wire_loggers_at_warning_on_every_call(

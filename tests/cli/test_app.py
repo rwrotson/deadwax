@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from deadwax import (
+from uyedig import (
     AlbumQuery,
     ArtistQuery,
     Capability,
@@ -24,16 +24,16 @@ from deadwax import (
     Request,
     TrackQuery,
 )
-from deadwax.cli import app as app_module
-from deadwax.cli.app import EXIT_NOTHING_MATCHED, EXIT_USAGE, app, select_runs
-from deadwax.logs import RunOutcome, RunRecord, read_events, read_runs
+from uyedig.cli import app as app_module
+from uyedig.cli.app import EXIT_NOTHING_MATCHED, EXIT_USAGE, app, select_runs
+from uyedig.logs import RunOutcome, RunRecord, read_events, read_runs
 
 runner = CliRunner()
 
 
 @dataclass
 class FakeLookup:
-    """Stands in for deadwax.lookup and records how the command called it."""
+    """Stands in for uyedig.lookup and records how the command called it."""
 
     dossier: Dossier
     error: Exception | None = None
@@ -68,7 +68,7 @@ def test_version() -> None:
     result = runner.invoke(app, ["--version"])
 
     assert result.exit_code == 0
-    assert result.stdout.strip() == f"deadwax {version('deadwax')}"
+    assert result.stdout.strip() == f"uyedig {version('uyedig')}"
 
 
 def test_no_arguments_show_help() -> None:
@@ -212,11 +212,11 @@ def test_browser_flags_override_environment_for_one_lookup(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_HTTP__BROWSER_HEADLESS", "false")
-    monkeypatch.setenv("DEADWAX_HTTP__ESCALATION", '["browser"]')
-    monkeypatch.setenv("DEADWAX_HTTP__PATCHRIGHT_PROFILE_DIR", str(tmp_path / "profile"))
-    monkeypatch.setenv("DEADWAX_SOURCES__DISCOGS__TOKEN", "example-token")
-    monkeypatch.setenv("DEADWAX_SOURCES__BLEEP__RATE", "0.25")
+    monkeypatch.setenv("UYEDIG_HTTP__BROWSER_HEADLESS", "false")
+    monkeypatch.setenv("UYEDIG_HTTP__ESCALATION", '["browser"]')
+    monkeypatch.setenv("UYEDIG_HTTP__PATCHRIGHT_PROFILE_DIR", str(tmp_path / "profile"))
+    monkeypatch.setenv("UYEDIG_SOURCES__DISCOGS__TOKEN", "example-token")
+    monkeypatch.setenv("UYEDIG_SOURCES__BLEEP__RATE", "0.25")
 
     flagged = runner.invoke(
         app,
@@ -257,7 +257,7 @@ def test_headed_overrides_headless_environment(
     fake: FakeLookup,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_HTTP__BROWSER_HEADLESS", "true")
+    monkeypatch.setenv("UYEDIG_HTTP__BROWSER_HEADLESS", "true")
 
     result = runner.invoke(app, ["--track", "a - b", "--headed"])
 
@@ -270,7 +270,7 @@ def test_hidden_overrides_every_source_mode_for_one_lookup(
     fake: FakeLookup,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_SOURCES__PHONICA__BROWSER_HIDDEN", "false")
+    monkeypatch.setenv("UYEDIG_SOURCES__PHONICA__BROWSER_HIDDEN", "false")
 
     hidden = runner.invoke(app, ["--track", "a - b", "--hidden"])
     headed = runner.invoke(app, ["--track", "a - b", "--headed"])
@@ -369,9 +369,9 @@ def test_config_file_and_environment_reach_the_sources(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    config = tmp_path / "deadwax.toml"
+    config = tmp_path / "uyedig.toml"
     config.write_text("adapter_timeout = 12\n[sources.lastfm]\napi_key = 'from-file'\n")
-    monkeypatch.setenv("DEADWAX_SOURCES__ITUNES__ENABLED", "false")
+    monkeypatch.setenv("UYEDIG_SOURCES__ITUNES__ENABLED", "false")
 
     result = runner.invoke(app, ["--track", "a - b", "--config", str(config)])
 
@@ -383,7 +383,7 @@ def test_config_file_and_environment_reach_the_sources(
 
 
 def test_sources_command(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEADWAX_SOURCES__ITUNES__ENABLED", "false")
+    monkeypatch.setenv("UYEDIG_SOURCES__ITUNES__ENABLED", "false")
     monkeypatch.setenv("COLUMNS", "200")
 
     table = runner.invoke(app, ["sources"])
@@ -427,8 +427,8 @@ def test_sources_command(monkeypatch: pytest.MonkeyPatch) -> None:
         "whosampled": "ready",
         "tracklists": "ready",
     }
-    assert "DEADWAX_SOURCES__DISCOGS__TOKEN" in table.stdout
-    assert "DEADWAX_SOURCES__LASTFM__API_KEY" in table.stdout
+    assert "UYEDIG_SOURCES__DISCOGS__TOKEN" in table.stdout
+    assert "UYEDIG_SOURCES__LASTFM__API_KEY" in table.stdout
     assert {(row["group"], row["default"]) for row in json.loads(as_json.stdout)} == {
         ("core", True),
         ("core", False),
@@ -447,7 +447,7 @@ def test_sources_command(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_sources_command_marks_the_default_set(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEADWAX_DEFAULT_SOURCES", "musicbrainz,deezer")
+    monkeypatch.setenv("UYEDIG_DEFAULT_SOURCES", "musicbrainz,deezer")
 
     result = runner.invoke(app, ["sources", "--format", "json"])
 
@@ -459,7 +459,7 @@ def test_sources_command_marks_the_default_set(monkeypatch: pytest.MonkeyPatch) 
 def test_sources_command_displays_unavailable_html_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_HTTP__ESCALATION", "[]")
+    monkeypatch.setenv("UYEDIG_HTTP__ESCALATION", "[]")
     monkeypatch.setenv("COLUMNS", "200")
 
     table = runner.invoke(app, ["sources"])
@@ -478,7 +478,7 @@ def test_sources_command_displays_unavailable_html_transport(
 
 
 def test_unknown_default_source_is_a_usage_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEADWAX_DEFAULT_SOURCES", "core,nonsense")
+    monkeypatch.setenv("UYEDIG_DEFAULT_SOURCES", "core,nonsense")
 
     result = runner.invoke(app, ["sources"])
 
@@ -491,7 +491,7 @@ def test_settings_configure_logging(
     monkeypatch: pytest.MonkeyPatch,
     clean_root_logger: logging.Logger,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_LOG__LEVEL", "ERROR")
+    monkeypatch.setenv("UYEDIG_LOG__LEVEL", "ERROR")
 
     runner.invoke(app, ["sources"])
 
@@ -508,7 +508,7 @@ def test_verbose_enables_debug_logging(
     monkeypatch: pytest.MonkeyPatch,
     clean_root_logger: logging.Logger,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_LOG__LEVEL", "ERROR")
+    monkeypatch.setenv("UYEDIG_LOG__LEVEL", "ERROR")
     logging.getLogger("httpx").setLevel(logging.NOTSET)
 
     runner.invoke(app, ["sources", "--debug"])
@@ -522,7 +522,7 @@ def test_browser_prompts_reach_stderr_without_verbose(
     dossier: Dossier,
     clean_root_logger: logging.Logger,
 ) -> None:
-    browser_logger = logging.getLogger("deadwax.sources._http.browser")
+    browser_logger = logging.getLogger("uyedig.sources._http.browser")
 
     async def prompting(
         query: Query,
@@ -542,7 +542,7 @@ def test_browser_prompts_reach_stderr_without_verbose(
         runner.invoke(app, ["--track", "Radiohead - Reckoner", "--verbose"])
         notices = [
             handler
-            for handler in logging.getLogger("deadwax.sources._http").handlers
+            for handler in logging.getLogger("uyedig.sources._http").handlers
             if type(handler).__name__ == "_BrowserNotice"
         ]
     finally:
@@ -554,7 +554,7 @@ def test_browser_prompts_reach_stderr_without_verbose(
 
 
 def test_invalid_configuration_is_a_usage_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEADWAX_LOG__LEVEL", "LOUD")
+    monkeypatch.setenv("UYEDIG_LOG__LEVEL", "LOUD")
 
     result = runner.invoke(app, ["sources"])
 
@@ -576,7 +576,7 @@ def test_a_lookup_is_journaled(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_SOURCES__LASTFM__API_KEY", "secret-key")
+    monkeypatch.setenv("UYEDIG_SOURCES__LASTFM__API_KEY", "secret-key")
 
     result = runner.invoke(app, ["--track", "Everything but the Girl - Missing"])
 
@@ -633,7 +633,7 @@ def test_the_journal_can_be_disabled(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_RUNS__ENABLED", "false")
+    monkeypatch.setenv("UYEDIG_RUNS__ENABLED", "false")
 
     runner.invoke(app, ["--track", "a - b"])
 
@@ -645,7 +645,7 @@ def test_the_journal_directory_can_be_set(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_RUNS__DIR", str(tmp_path / "elsewhere"))
+    monkeypatch.setenv("UYEDIG_RUNS__DIR", str(tmp_path / "elsewhere"))
 
     runner.invoke(app, ["--track", "a - b"])
 
@@ -870,7 +870,7 @@ def test_invalid_proxy_error_does_not_print_the_password(
     proxy = "socks5://user:hunter2@h:1"
     args = ["sources"]
     if source == "env":
-        monkeypatch.setenv("DEADWAX_HTTP__PROXY", proxy)
+        monkeypatch.setenv("UYEDIG_HTTP__PROXY", proxy)
     else:
         config = tmp_path / "c.toml"
         config.write_text(f'[http]\nproxy = "{proxy}"\n')
@@ -887,7 +887,7 @@ def test_the_timeout_option_wins_over_every_source_setting(
     fake: FakeLookup,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DEADWAX_SOURCES__NTS__TIMEOUT", "60")
+    monkeypatch.setenv("UYEDIG_SOURCES__NTS__TIMEOUT", "60")
 
     saved = runner.invoke(app, ["lookup", "--track", "Radiohead - Reckoner"])
     flagged = runner.invoke(
@@ -904,7 +904,7 @@ def test_the_timeout_option_wins_over_every_source_setting(
 def test_html_transport_override_disables_automatic_browser_replacement(
     fake: FakeLookup, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("DEADWAX_HTTP__BROWSER_BACKEND", "flaresolverr")
+    monkeypatch.setenv("UYEDIG_HTTP__BROWSER_BACKEND", "flaresolverr")
     args = ["lookup", "--track", "Radiohead - Reckoner"]
     server = runner.invoke(app, args)
     mixed = runner.invoke(app, [*args, "--html-transport", "httpx,flaresolverr,browser"])

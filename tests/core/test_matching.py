@@ -3,8 +3,8 @@ from itertools import pairwise
 
 import pytest
 
-from deadwax import same_numbered_album_title
-from deadwax.core import (
+from uyedig import same_numbered_album_title
+from uyedig.core import (
     AlbumQuery,
     EntityKind,
     Hints,
@@ -24,7 +24,7 @@ from deadwax.core import (
     query_hints,
     title_similarity,
 )
-from deadwax.core.matching import key_similarity, same_version
+from uyedig.core.matching import key_similarity, same_version
 
 
 def track(artist: str, title: str, version: VersionInfo | None = None) -> RecordKey:

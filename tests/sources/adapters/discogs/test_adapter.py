@@ -5,7 +5,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from deadwax.core import (
+from uyedig.core import (
     AlbumQuery,
     ArtistCandidate,
     ArtistIdentity,
@@ -33,10 +33,10 @@ from deadwax.core import (
     TrackQuery,
     UnresolvedQuery,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.discogs import DiscogsAdapter
-from deadwax.sources.adapters.discogs.adapter import ANONYMOUS_RATE, DEFAULT_USER_AGENT
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.discogs import DiscogsAdapter
+from uyedig.sources.adapters.discogs.adapter import ANONYMOUS_RATE, DEFAULT_USER_AGENT
 
 API = "https://api.discogs.com"
 TRACKS = [{"position": "A1", "title": "Song"}, {"position": "A2", "title": "Other"}]

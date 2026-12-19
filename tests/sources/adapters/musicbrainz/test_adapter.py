@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     AlbumQuery,
     Capability,
     EntityKind,
@@ -23,14 +23,14 @@ from deadwax.core import (
     TrackQuery,
     VersionKind,
 )
-from deadwax.sources import (
+from uyedig.sources import (
     LookupConfig,
     MusicBrainzSettings,
     PerSourceSettings,
     parse_query,
 )
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.musicbrainz import MusicBrainzAdapter
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.musicbrainz import MusicBrainzAdapter
 
 MBID = "{}0000000-0000-0000-0000-000000000000"
 ARTIST = {"id": MBID.format(1), "name": "Everything but the Girl"}

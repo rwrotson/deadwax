@@ -1,8 +1,8 @@
-site_name: deadwax
-site_url: https://rwrotson.github.io/deadwax/
+site_name: uyedig
+site_url: https://uye-ltd.github.io/uyedig/
 site_description: Collect what open sources know about a track or album
-repo_url: https://github.com/rwrotson/deadwax
-repo_name: rwrotson/deadwax
+repo_url: https://github.com/uye-ltd/uyedig
+repo_name: uye-ltd/uyedig
 edit_uri: edit/main/docs/
 
 exclude_docs: |
@@ -10,7 +10,7 @@ exclude_docs: |
   /plans/
 
 watch:
-  - src/deadwax/
+  - src/uyedig/
   - .env.example
   - README.md
 

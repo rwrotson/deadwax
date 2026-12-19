@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     AlbumQuery,
     ArtistIdentity,
     EntityKind,
@@ -28,9 +28,9 @@ from deadwax.core import (
     VersionInfo,
     VersionKind,
 )
-from deadwax.sources import LookupConfig, SourceSettings, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources._search import SearchHit, SearchPageAdapter, name_key, pick_hit, search_key
+from uyedig.sources import LookupConfig, SourceSettings, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources._search import SearchHit, SearchPageAdapter, name_key, pick_hit, search_key
 
 SOURCES = [Provenance(source="musicbrainz")]
 

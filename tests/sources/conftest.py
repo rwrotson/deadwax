@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import httpx
 import pytest
 
-from deadwax.sources import LookupConfig
+from uyedig.sources import LookupConfig
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 SECRET_PARAMS = frozenset({"key", "api_key", "token", "client_id"})

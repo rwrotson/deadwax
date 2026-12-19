@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from deadwax.core import ConfigurationError
-from deadwax.sources import CacheSettings
-from deadwax.sources._http import Request, Response, ResponseCache, cache_key, open_cache
+from uyedig.core import ConfigurationError
+from uyedig.sources import CacheSettings
+from uyedig.sources._http import Request, Response, ResponseCache, cache_key, open_cache
 
 REQUEST = Request("GET", "https://ws.audioscrobbler.com/2.0/", (("method", "track.getInfo"),))
 
@@ -73,7 +73,7 @@ async def test_broken_cache_counts_as_empty(
     cache = ResponseCache(tmp_path / "cache.sqlite")
     cache.close()
 
-    with caplog.at_level(logging.WARNING, logger="deadwax"):
+    with caplog.at_level(logging.WARNING, logger="uyedig"):
         await cache.put("k", Response(url="u", status=200, content=b""), ttl=60)
         assert await cache.get("k") is None
         await cache.extend_rate_limit("example.org", 1600)

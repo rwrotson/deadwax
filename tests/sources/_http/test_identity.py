@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from deadwax.sources._http import identity
+from uyedig.sources._http import identity
 
 BRANDS = [("Not:A-Brand", "8"), ("Chromium", "156")]
 FULL_VERSIONS = [("Not:A-Brand", "8.0.0.0"), ("Chromium", "156.0.8078.4")]

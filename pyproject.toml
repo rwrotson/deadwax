@@ -1,6 +1,6 @@
 # PROJECT ----------------------------------------------------------------------
 [project]
-name = "deadwax"
+name = "uyedig"
 version = "0.9.3"
 description = "Collect what open sources know about a track or album: texts, credits, relations, version identity and listening links"
 authors = [
@@ -38,19 +38,19 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/rwrotson/deadwax"
-Documentation = "https://rwrotson.github.io/deadwax"
-Changelog = "https://github.com/rwrotson/deadwax/blob/main/CHANGELOG.md"
+Repository = "https://github.com/uye-ltd/uyedig"
+Documentation = "https://uye-ltd.github.io/uyedig"
+Changelog = "https://github.com/uye-ltd/uyedig/blob/main/CHANGELOG.md"
 
 [project.scripts]
-deadwax = "deadwax.main:main"
+uyedig = "uyedig.main:main"
 
 [project.optional-dependencies]
 logs = [
     "structlog>=26.1.0",
 ]
 cli = [
-    "deadwax[logs]",
+    "uyedig[logs]",
     "platformdirs>=4.14.10",
     "pydantic-settings>=2.16.4",
     "rich>=15.0.0",
@@ -118,7 +118,7 @@ constraint-dependencies = [
 ]
 
 [tool.uv.build-backend]
-module-name = "deadwax"
+module-name = "uyedig"
 module-root = "src"
 # Agent instructions in the source tree are not package data.
 wheel-exclude = ["**/AGENTS.md"]
@@ -136,7 +136,7 @@ filterwarnings = ["error"]
 timeout = 30
 
 [tool.coverage.run]
-source = ["deadwax"]
+source = ["uyedig"]
 omit = ["*/__init__.py"]
 branch = true
 parallel = true
@@ -246,7 +246,7 @@ ban-relative-imports = "all"
 max-complexity = 8
 
 [tool.ruff.lint.isort]
-known-first-party = ["deadwax"]
+known-first-party = ["uyedig"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -269,7 +269,7 @@ major_version_zero = true
 
 # IMPORT-LINTER ----------------------------------------------------------------
 [tool.importlinter]
-root_package = "deadwax"
+root_package = "uyedig"
 include_external_packages = true
 
 # Import rules R1-R9 are described in docs/architecture.md.
@@ -277,15 +277,15 @@ include_external_packages = true
 [[tool.importlinter.contracts]]
 name = "R1: package layers"
 type = "layers"
-layers = ["deadwax.main", "deadwax.cli", "deadwax.logs | deadwax.sources", "deadwax.core"]
-# deadwax imports the sources layer only on first use of one of its names (and for type
-# checking), so deadwax.logs can take library names from deadwax without loading it.
-ignore_imports = ["deadwax -> deadwax.sources", "deadwax -> deadwax.sources.lookup"]
+layers = ["uyedig.main", "uyedig.cli", "uyedig.logs | uyedig.sources", "uyedig.core"]
+# uyedig imports the sources layer only on first use of one of its names (and for type
+# checking), so uyedig.logs can take library names from uyedig without loading it.
+ignore_imports = ["uyedig -> uyedig.sources", "uyedig -> uyedig.sources.lookup"]
 
 [[tool.importlinter.contracts]]
 name = "R5: core modules"
 type = "layers"
-containers = ["deadwax.core"]
+containers = ["uyedig.core"]
 layers = [
     "orchestrator | select",
     "request",
@@ -295,7 +295,7 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "R4: sources modules"
 type = "layers"
-containers = ["deadwax.sources"]
+containers = ["uyedig.sources"]
 layers = [
     "lookup",
     "client",
@@ -311,18 +311,18 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "R4: adapters are independent"
 type = "independence"
-modules = ["deadwax.sources.adapters.*"]
+modules = ["uyedig.sources.adapters.*"]
 
 [[tool.importlinter.contracts]]
 name = "R4: adapter package modules"
 type = "layers"
-containers = ["deadwax.sources.adapters.*"]
+containers = ["uyedig.sources.adapters.*"]
 layers = ["adapter", "parse", "(models)"]
 
 [[tool.importlinter.contracts]]
 name = "R4: HTTP stack modules"
 type = "layers"
-containers = ["deadwax.sources._http"]
+containers = ["uyedig.sources._http"]
 layers = [
     "client",
     "ladder",
@@ -333,25 +333,25 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "R3: applications use the library only through the deadwax public API"
+name = "R3: applications use the library only through the uyedig public API"
 type = "forbidden"
-source_modules = ["deadwax.main", "deadwax.cli", "deadwax.logs"]
-forbidden_modules = ["deadwax.core", "deadwax.sources"]
-# The deadwax package itself re-exports the core and sources.
+source_modules = ["uyedig.main", "uyedig.cli", "uyedig.logs"]
+forbidden_modules = ["uyedig.core", "uyedig.sources"]
+# The uyedig package itself re-exports the core and sources.
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "R3: sources use the core only through the deadwax.core package"
+name = "R3: sources use the core only through the uyedig.core package"
 type = "forbidden"
-source_modules = ["deadwax.sources"]
-forbidden_modules = ["deadwax.core.*"]
-# deadwax.core re-exports its modules.
+source_modules = ["uyedig.sources"]
+forbidden_modules = ["uyedig.core.*"]
+# uyedig.core re-exports its modules.
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "R6: the core uses only Pydantic among third-party packages"
 type = "forbidden"
-source_modules = ["deadwax.core"]
+source_modules = ["uyedig.core"]
 forbidden_modules = [
     "httpx",
     "selectolax",
@@ -368,15 +368,15 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "R6: sources do not use logging setup or CLI packages"
 type = "forbidden"
-source_modules = ["deadwax.sources"]
+source_modules = ["uyedig.sources"]
 forbidden_modules = ["structlog", "pydantic_settings", "platformdirs", "typer", "rich"]
 
 [[tool.importlinter.contracts]]
 name = "R6: logging setup does not use HTTP, settings loading or CLI packages"
 type = "forbidden"
-source_modules = ["deadwax.logs"]
-# The deferred import of the sources layer by deadwax, as in R1.
-ignore_imports = ["deadwax -> deadwax.sources", "deadwax -> deadwax.sources.lookup"]
+source_modules = ["uyedig.logs"]
+# The deferred import of the sources layer by uyedig, as in R1.
+ignore_imports = ["uyedig -> uyedig.sources", "uyedig -> uyedig.sources.lookup"]
 forbidden_modules = [
     "httpx",
     "selectolax",
@@ -392,36 +392,36 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "R6: HTTP and HTML packages are used only by sources"
 type = "forbidden"
-source_modules = ["deadwax.main", "deadwax.cli"]
+source_modules = ["uyedig.main", "uyedig.cli"]
 forbidden_modules = ["httpx", "selectolax", "curl_cffi", "patchright", "nodriver"]
-# The CLI reaches them through the deadwax package.
+# The CLI reaches them through the uyedig package.
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "R6: curl_cffi is used only by the impersonation transport"
 type = "forbidden"
-source_modules = ["deadwax"]
+source_modules = ["uyedig"]
 forbidden_modules = ["curl_cffi"]
-ignore_imports = ["deadwax.sources._http.impersonate -> curl_cffi"]
+ignore_imports = ["uyedig.sources._http.impersonate -> curl_cffi"]
 
 [[tool.importlinter.contracts]]
 name = "R6: Patchright is used only by the browser transport"
 type = "forbidden"
-source_modules = ["deadwax"]
+source_modules = ["uyedig"]
 forbidden_modules = ["patchright"]
-ignore_imports = ["deadwax.sources._http.browser -> patchright"]
+ignore_imports = ["uyedig.sources._http.browser -> patchright"]
 
 [[tool.importlinter.contracts]]
 name = "R6: Nodriver is used only by its transport"
 type = "forbidden"
-source_modules = ["deadwax"]
+source_modules = ["uyedig"]
 forbidden_modules = ["nodriver"]
-ignore_imports = ["deadwax.sources._http.nodriver -> nodriver"]
+ignore_imports = ["uyedig.sources._http.nodriver -> nodriver"]
 
 [[tool.importlinter.contracts]]
 name = "R6: transitive dependencies are not imported directly"
 type = "forbidden"
-source_modules = ["deadwax"]
+source_modules = ["uyedig"]
 forbidden_modules = [
     "anyio",
     "certifi",

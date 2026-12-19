@@ -1,8 +1,8 @@
 # AGENTS.md
 
-deadwax is a typed Python library and command that, for one track, album, artist, or label, collects what open sources know about it: texts describing its sound, credits, relations for further digging, version identity with discrepancies between sources, and listening links. Every fact carries its source and URL; nothing is invented.
+uyedig is a typed Python library and command that, for one track, album, artist, or label, collects what open sources know about it: texts describing its sound, credits, relations for further digging, version identity with discrepancies between sources, and listening links. Every fact carries its source and URL; nothing is invented.
 
-The base install depends on Pydantic, httpx, and selectolax. Extras: `logs` (structlog), `cli` (Typer, Pydantic Settings, rich, platformdirs), `stealth` (curl_cffi), `browser`/`patchright` (Patchright), `nodriver` (Nodriver). Distribution, package, and command `deadwax`; environment prefix `DEADWAX_`.
+The base install depends on Pydantic, httpx, and selectolax. Extras: `logs` (structlog), `cli` (Typer, Pydantic Settings, rich, platformdirs), `stealth` (curl_cffi), `browser`/`patchright` (Patchright), `nodriver` (Nodriver). Distribution, package, and command `uyedig`; environment prefix `UYEDIG_`.
 
 ## Workflow
 
@@ -37,11 +37,11 @@ uv run --group docs properdocs build --strict
 ## Layers
 
 ```
-main     src/deadwax/main.py   console script; reports a missing `cli` extra
-cli      src/deadwax/cli/      Typer app, DEADWAX_* Settings, rendering, composition root
-logs     src/deadwax/logs/     LogSettings, setup_logging(), run journal
-sources  src/deadwax/sources/  adapter packages, HTTP stack, Deadwax client, lookup()
-core     src/deadwax/core/     models, matching, merge, orchestrator, errors (Pydantic only)
+main     src/uyedig/main.py   console script; reports a missing `cli` extra
+cli      src/uyedig/cli/      Typer app, UYEDIG_* Settings, rendering, composition root
+logs     src/uyedig/logs/     LogSettings, setup_logging(), run journal
+sources  src/uyedig/sources/  adapter packages, HTTP stack, Uyedig client, lookup()
+core     src/uyedig/core/     models, matching, merge, orchestrator, errors (Pydantic only)
 ```
 
 A layer imports only layers below it; `logs` and `sources` are siblings. Import rules R1–R9 are in `docs/architecture.md`; `uv run poe lint-imports` enforces most of them.
@@ -50,11 +50,11 @@ A layer imports only layers below it; `logs` and `sources` are siblings. Import 
 
 - Do not lower coverage thresholds, disable checks, relax import-linter contracts, or add lint and type suppressions solely to pass CI. Explain necessary suppressions at the affected line.
 - Tests never use the network, except `tests/integration/` under `--live`.
-- Importing `deadwax` performs no I/O, reads no environment, configures no logging, and imports no optional dependency.
+- Importing `uyedig` performs no I/O, reads no environment, configures no logging, and imports no optional dependency.
 - Library code never reads the environment or `.env`; only `load_settings()` in the CLI does.
 - A failing source adapter never raises out of a lookup; its failure is recorded in the dossier's `errors`.
-- Expected failures raise a `DeadwaxError` subclass.
-- Everything in `deadwax.__all__` is public API; mark removals and incompatible changes with `!` or a `BREAKING CHANGE:` footer.
+- Expected failures raise a `UyedigError` subclass.
+- Everything in `uyedig.__all__` is public API; mark removals and incompatible changes with `!` or a `BREAKING CHANGE:` footer.
 - Keep the user's `.env` and secrets untracked.
 - Code, docs, comments, and commit messages are in English.
 
@@ -65,10 +65,10 @@ Before editing, read the guide for each affected layer and the test guide if the
 | Task | Read |
 | --- | --- |
 | Any code change | `docs/architecture.md` (layers, R1–R9, lookup flow, errors) |
-| Working in `src/deadwax/core/` | [Core guide](docs/agents/src/deadwax/core.md) |
-| Working in `src/deadwax/cli/` | [CLI guide](docs/agents/src/deadwax/cli.md) |
-| Working in `src/deadwax/logs/` | [Logging guide](docs/agents/src/deadwax/logs.md) |
-| Working in `src/deadwax/sources/` | [Sources guide](docs/agents/src/deadwax/sources.md) |
+| Working in `src/uyedig/core/` | [Core guide](docs/agents/src/uyedig/core.md) |
+| Working in `src/uyedig/cli/` | [CLI guide](docs/agents/src/uyedig/cli.md) |
+| Working in `src/uyedig/logs/` | [Logging guide](docs/agents/src/uyedig/logs.md) |
+| Working in `src/uyedig/sources/` | [Sources guide](docs/agents/src/uyedig/sources.md) |
 | Adding or changing a source | [Adding a source](docs/architecture.md#adding-a-source) |
 | Working in `tests/` | [Test guide](docs/agents/tests.md) |
 | Dependencies, settings, credentials, public API, docstrings and comments | `CONTRIBUTING.md` |

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from deadwax.core import (
+from uyedig.core import (
     Artwork,
     ArtworkKind,
     Capability,

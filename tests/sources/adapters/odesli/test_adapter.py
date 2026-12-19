@@ -6,7 +6,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     EntityKind,
     Link,
     LinkTarget,
@@ -20,11 +20,11 @@ from deadwax.core import (
     SourceState,
     adapter_error,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
-from deadwax.sources.adapters.odesli import OdesliAdapter
-from deadwax.sources.adapters.odesli.models import PageData
-from deadwax.sources.adapters.odesli.parse import (
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources, Request, Response, ResponseCache, cache_key
+from uyedig.sources.adapters.odesli import OdesliAdapter
+from uyedig.sources.adapters.odesli.models import PageData
+from uyedig.sources.adapters.odesli.parse import (
     check_page,
     page_data,
     page_url,

@@ -1,19 +1,19 @@
 services:
-  deadwax:
-    image: ghcr.io/rwrotson/deadwax:${DEADWAX_IMAGE_TAG:?set DEADWAX_IMAGE_TAG to a Deadwax image tag}
+  uyedig:
+    image: ghcr.io/uye-ltd/uyedig:${UYEDIG_IMAGE_TAG:?set UYEDIG_IMAGE_TAG to a Uyedig image tag}
     depends_on:
       trawl:
         condition: service_healthy
     environment:
-      DEADWAX_HTTP__BROWSER_BACKEND: trawl
-      DEADWAX_HTTP__TRAWL_URL: http://trawl:8191/scrape
-      DEADWAX_CACHE__PATH: /state/cache/responses.sqlite
-      DEADWAX_RUNS__DIR: /state/journal
+      UYEDIG_HTTP__BROWSER_BACKEND: trawl
+      UYEDIG_HTTP__TRAWL_URL: http://trawl:8191/scrape
+      UYEDIG_CACHE__PATH: /state/cache/responses.sqlite
+      UYEDIG_RUNS__DIR: /state/journal
     volumes:
       - state:/state
       - type: bind
-        source: ${DEADWAX_OPERATOR_CONFIG:-/dev/null}
-        target: /state/config/deadwax/config.toml
+        source: ${UYEDIG_OPERATOR_CONFIG:-/dev/null}
+        target: /state/config/uyedig/config.toml
         read_only: true
         bind:
           create_host_path: false

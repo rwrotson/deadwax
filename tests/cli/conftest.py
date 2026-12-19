@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from deadwax import Dossier
-from deadwax.cli import settings
+from uyedig import Dossier
+from uyedig.cli import settings
 
 
 @pytest.fixture(autouse=True)

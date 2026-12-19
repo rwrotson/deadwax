@@ -4,7 +4,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from deadwax import (
+from uyedig import (
     ArtistIdentity,
     ArtistQuery,
     ArtistType,

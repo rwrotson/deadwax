@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     BlockedError,
     Capability,
     EntityKind,
@@ -25,10 +25,10 @@ from deadwax.core import (
     UnresolvedQuery,
     merge,
 )
-from deadwax.sources import LookupConfig, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.bandcamp import BandcampAdapter
-from deadwax.sources.adapters.bandcamp.adapter import MOBILE_API, SEARCH_API, SEARCH_PAGE
+from uyedig.sources import LookupConfig, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.bandcamp import BandcampAdapter
+from uyedig.sources.adapters.bandcamp.adapter import MOBILE_API, SEARCH_API, SEARCH_PAGE
 
 ALBUM = "https://band.bandcamp.com/album/record"
 TRACK = "https://band.bandcamp.com/track/song"

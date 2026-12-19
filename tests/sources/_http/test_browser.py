@@ -13,9 +13,9 @@ from unittest.mock import ANY
 
 import pytest
 
-from deadwax.core import ConfigurationError, SourceError
-from deadwax.sources import HttpSettings
-from deadwax.sources._http import (
+from uyedig.core import ConfigurationError, SourceError
+from uyedig.sources import HttpSettings
+from uyedig.sources._http import (
     BrowserFetcher,
     BrowserMode,
     Request,
@@ -25,9 +25,9 @@ from deadwax.sources._http import (
     launch_proxy,
     solve,
 )
-from deadwax.sources._http import browser as browser_module
-from deadwax.sources._http import client as client_module
-from deadwax.sources._http import launch as launch_module
+from uyedig.sources._http import browser as browser_module
+from uyedig.sources._http import client as client_module
+from uyedig.sources._http import launch as launch_module
 
 
 class FakeError(Exception):
@@ -477,7 +477,7 @@ async def test_missing_chromium_is_a_configuration_error(scenario: Scenario) -> 
 def test_missing_extra_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "patchright", None)
 
-    with pytest.raises(ConfigurationError, match=r"deadwax\[browser\]"):
+    with pytest.raises(ConfigurationError, match=r"uyedig\[browser\]"):
         BrowserFetcher(timeout=5, max_bytes=5)
 
 
@@ -673,7 +673,7 @@ async def test_visible_browser_brings_a_challenge_to_the_front(
         manual_challenge_wait=1,
     )
 
-    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.browser"):
+    with caplog.at_level(logging.WARNING, logger="uyedig.sources._http.browser"):
         response = await fetcher.fetch(PAGE)
 
     assert response.text == "<html>solved</html>"
@@ -859,7 +859,7 @@ async def test_a_hidden_browser_neither_takes_the_front_nor_asks_for_help(
     scenario.html = CHALLENGE
     fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=HIDDEN, challenge_wait=0)
 
-    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.browser"):
+    with caplog.at_level(logging.WARNING, logger="uyedig.sources._http.browser"):
         response = await fetcher.fetch(PAGE)
     await fetcher.aclose()
 
@@ -949,7 +949,7 @@ async def test_a_hidden_browser_clicks_the_turnstile_checkbox(
     scenario.checkbox = {"x": 281.0, "y": 324.5, "width": 168.0, "height": 24.0}
     fetcher = BrowserFetcher(timeout=5, max_bytes=100, mode=HIDDEN, auto_solve=True)
 
-    with caplog.at_level(logging.DEBUG, logger="deadwax.sources._http.browser"):
+    with caplog.at_level(logging.DEBUG, logger="uyedig.sources._http.browser"):
         response = await fetcher.fetch(PAGE)
     await fetcher.aclose()
 
@@ -1130,7 +1130,7 @@ async def test_a_headless_browser_whose_own_identity_cannot_be_read_is_not_maske
     scenario.reported = None
     fetcher = client_module._browser(MASKED, None)
 
-    with caplog.at_level(logging.WARNING, logger="deadwax.sources._http.browser"):
+    with caplog.at_level(logging.WARNING, logger="uyedig.sources._http.browser"):
         response = await fetcher.fetch(PAGE)
     await fetcher.aclose()
 

@@ -5,12 +5,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax import (
+from uyedig import (
     AdapterCheckpoint,
     ArtworkKind,
     CacheSettings,
     Capability,
-    Deadwax,
     EntityKind,
     ErrorKind,
     InvalidQueryError,
@@ -18,15 +17,16 @@ from deadwax import (
     LookupConfig,
     RecordIdentity,
     Request,
+    Uyedig,
     lookup,
     parse_query,
 )
-from deadwax.core import AdapterError, Dossier, LookupOptions, Query
-from deadwax.core import run as core_run
-from deadwax.sources import client as client_module
-from deadwax.sources import registry
-from deadwax.sources._adapter import HttpAdapter
-from deadwax.sources._http import HttpResources
+from uyedig.core import AdapterError, Dossier, LookupOptions, Query
+from uyedig.core import run as core_run
+from uyedig.sources import client as client_module
+from uyedig.sources import registry
+from uyedig.sources._adapter import HttpAdapter
+from uyedig.sources._http import HttpResources
 
 Replay = Callable[..., httpx.MockTransport]
 
@@ -50,7 +50,7 @@ async def test_lookups_share_resources_and_build_adapters_each_time(
 
     monkeypatch.setattr(client_module, "build_adapters", recording)
 
-    async with Deadwax(config, transport=replay("paranoid_android")) as client:
+    async with Uyedig(config, transport=replay("paranoid_android")) as client:
         await asyncio.gather(
             client.lookup(PARANOID_ANDROID, include=["musicbrainz"]),
             client.lookup(PARANOID_ANDROID, include=["musicbrainz"]),
@@ -77,7 +77,7 @@ async def test_cache_lives_as_long_as_the_client(
         seen.append(str(request.url))
         return await recorded.handle_async_request(request)
 
-    async with Deadwax(config, transport=httpx.MockTransport(handle)) as client:
+    async with Uyedig(config, transport=httpx.MockTransport(handle)) as client:
         await client.lookup(PARANOID_ANDROID, include=["musicbrainz"])
         seen = second
         await client.lookup(PARANOID_ANDROID, include=["musicbrainz"])
@@ -87,7 +87,7 @@ async def test_cache_lives_as_long_as_the_client(
 
 
 async def test_lookup_needs_an_open_client(config: LookupConfig) -> None:
-    client = Deadwax(config)
+    client = Uyedig(config)
 
     with pytest.raises(RuntimeError, match="not open"):
         await client.lookup(PARANOID_ANDROID)
@@ -108,7 +108,7 @@ async def test_lookup_resumes_a_failed_adapter_from_serialized_checkpoints(
             return httpx.Response(400)
         return await recorded.handle_async_request(request)
 
-    async with Deadwax(config, transport=httpx.MockTransport(handle)) as client:
+    async with Uyedig(config, transport=httpx.MockTransport(handle)) as client:
         result = await client.lookup(
             PARANOID_ANDROID, include=source_names, on_checkpoint=checkpoints.append
         )
@@ -133,7 +133,7 @@ async def test_lookup_resumes_a_failed_adapter_from_serialized_checkpoints(
 
         requests.clear()
         for invalid in (
-            [saved[0].model_copy(update={"deadwax_version": "0.0.0"})],
+            [saved[0].model_copy(update={"uyedig_version": "0.0.0"})],
             [saved[0].model_copy(update={"schema_version": 2})],
             [saved[0].model_copy(update={"outcome": "invalid"})],
             [saved[0].model_copy(update={"source": "another-source"})],
@@ -153,7 +153,7 @@ async def test_lookup_resumes_a_failed_adapter_from_serialized_checkpoints(
 
 
 async def test_closing_twice_is_harmless(config: LookupConfig) -> None:
-    async with Deadwax(config) as client:
+    async with Uyedig(config) as client:
         pass
 
     await client.aclose()
@@ -236,7 +236,7 @@ async def test_a_source_may_have_its_own_timeout(
     monkeypatch.setattr(client_module, "run", run)
     monkeypatch.setattr(client_module, "run_source", run_source)
 
-    async with Deadwax(config, transport=replay("paranoid_android")) as client:
+    async with Uyedig(config, transport=replay("paranoid_android")) as client:
         await client.lookup(PARANOID_ANDROID, include=())
         await client.work_performances("2be60b42-e477-3d91-b31f-a61a00780158")
 

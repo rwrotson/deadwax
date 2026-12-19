@@ -1,7 +1,7 @@
 # FlareSolverr compatibility, 2026-12-12 to 2026-12-13
 
-Deadwax 0.6.0 ran in a CLI-only container on Docker Engine 29.4.3,
-Compose 5.1.3 and `linux/arm64` (macOS arm64 host). The cached Deadwax
+Uyedig 0.6.0 ran in a CLI-only container on Docker Engine 29.4.3,
+Compose 5.1.3 and `linux/arm64` (macOS arm64 host). The cached Uyedig
 image ID was
 `sha256:48047f0a1d0ce111331e5499d0f3c8627784eb386ffe172dfb36e31743873fa9`.
 Its OCI revision is `0f004e8`. The wheel inputs were unchanged at
@@ -106,7 +106,7 @@ and WhoSampled.
 
 ## Live public API results, 2026-12-12
 
-The network run used the same Deadwax image and the matrix runner with
+The network run used the same Uyedig image and the matrix runner with
 an outbound API allowlist. It disabled cache and retries, used a
 descriptive User-Agent, and serialized requests across modes. The
 request guard stopped network traffic on responses indicating refusal
@@ -412,7 +412,7 @@ covers the five expected facts. [FlareSolverr v3.5.2 handler](https://raw.github
 Stage 7 ran the API-only adapters in the composed stack on revision
 `d6d1255` with TRAWL 2.0.0 at
 `sha256:41d1108393111dc5755238db370366bb0355a7435bd58262d0e30694173ad08b`.
-The CLI-only Deadwax image was
+The CLI-only Uyedig image was
 `sha256:09a68078327feee750b9987b29c438c08d52fb327d14aa488ed9955979c7c3c3`.
 Every lookup used the stock `server` mode, cache and retries disabled,
 one source at a time. All rows report HTTPX and zero TRAWL calls; the
@@ -448,7 +448,7 @@ adapters without a live stage 7 row.
 ## Live HTML routes through TRAWL, 2026-12-13
 
 Stage 8 ran the two shops whose exact corpus GETs the operator had
-confirmed. On revision `74b69fc`, Deadwax 0.6.0 ran from the checkout
+confirmed. On revision `74b69fc`, Uyedig 0.6.0 ran from the checkout
 with Python 3.14.8 on macOS arm64. TRAWL 2.0.0 used the locally loaded
 arm64 image
 `sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7e`,
@@ -584,9 +584,9 @@ waits below use the latter.
 | 1001Tracklists | POST form `/search/result.php`, then GET track and sets | GET track and sets | POST form, hosts `.1001tracklists.com`, `content-type`, session `search`, tier 3, `skip_http` | blocker | `challenge` |
 
 The four POST routes share one derived session per source so the
-search clearance survives the detail hop: `deadwax-phonica-search`,
-`deadwax-ra-search`, `deadwax-wfmu-search` and
-`deadwax-tracklists-search`. Bandcamp keeps its autocomplete and mobile
+search clearance survives the detail hop: `uyedig-phonica-search`,
+`uyedig-ra-search`, `uyedig-wfmu-search` and
+`uyedig-tracklists-search`. Bandcamp keeps its autocomplete and mobile
 JSON on HTTPX and has no TRAWL POST. Genius sends its API token only on
 HTTPX; the song HTML uses the unauthorized page client. Juno's refreshed
 selectors are a second, `needs_live_fixture` blocker behind its
@@ -610,8 +610,8 @@ this entry.
 
 ## Stage 9.5 and 9.6 live verification, 2026-12-14
 
-Deadwax 0.6.0 at revision `ca9d3c4` and later, Python 3.14.8, uv 0.12.24,
-macOS arm64. TRAWL 2.0.0 ran as the local container `deadwax-stage9-trawl`
+Uyedig 0.6.0 at revision `ca9d3c4` and later, Python 3.14.8, uv 0.12.24,
+macOS arm64. TRAWL 2.0.0 ran as the local container `uyedig-stage9-trawl`
 from the verified arm64 image
 (`sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7`,
 the same manifest checked in stages 4-8), configured per stage 9.2: two warm
@@ -619,12 +619,12 @@ browsers plus one headful, `SESSION_CACHE_DRIVER=memory`,
 `TIER1_TRANSPORT=wreq`, `SCRAPE_MAX_TIMEOUT_MS=120000`, `shm_size` 1g and a
 3g memory limit. The matrix ran one source at a time with
 `--mode trawl --trawl-url http://127.0.0.1:8191/scrape`. Browser-tier
-scenarios raised the client budget with `DEADWAX_HTTP__TIMEOUT=130` and
+scenarios raised the client budget with `UYEDIG_HTTP__TIMEOUT=130` and
 per-source 150-second timeouts: the 15-second default leaves TRAWL a 13
 second service budget, while a challenge-page tier 3 fetch takes 35-90
 seconds. Credentials came from the untracked `.env`. Raw JSON reports,
 Markdown, captured pages and service logs are under
-`/private/var/folders/my/mym_x4cx6xv37hh2_x3lr3d80000gn/T/opencode/deadwax-stage9-live/`.
+`/private/var/folders/my/mym_x4cx6xv37hh2_x3lr3d80000gn/T/opencode/uyedig-stage9-live/`.
 
 ### Parser and fact repair (stage 9.5)
 
@@ -747,8 +747,8 @@ Beatport and MusicBrainz were investigated further.
   `packages/tiers/src/tiers/browser.ts`). The cap is not configurable in
   TRAWL 2.0.0; raising it means patching the service and revalidating the
   pinned digest. Product pages are unaffected (both pass at tiers 1 and 3).
-- **MusicBrainz is an egress-side limit, not a Deadwax defect.** The client
-  sends the identifying `deadwax/<version> (+contact)` User-Agent the WS/2
+- **MusicBrainz is an egress-side limit, not a Uyedig defect.** The client
+  sends the identifying `uyedig/<version> (+contact)` User-Agent the WS/2
   policy asks for. Single spaced requests intermittently pass (the seed
   fetches for this report succeeded), but every sustained flow - the matrix
   burst at 1 rps, and even one case paced at 5 seconds - receives HTTP 503
@@ -806,7 +806,7 @@ list); The Quietus' disallows `/search/*`, `/*search/` and `*?s=` to
 `User-agent: *` (its groups merge per RFC 9309, so the allow-list of the
 first group does not cover search paths). Both publications thus exclude
 their search routes from crawling; the operator's variant-B decision
-proceeds regardless, because Deadwax is a single-record personal tool that
+proceeds regardless, because Uyedig is a single-record personal tool that
 fetches one or two search pages per lookup at 0.5 requests per second -
 the same request pattern as a person typing in the sites' own search
 boxes - and no URL-construction alternative exists (review URLs are
@@ -862,7 +862,7 @@ stays unsupported (`resolves()` was not extended).
 **Live run** (matrix, `--mode trawl`, TRAWL tiers 1, HTTPX for the
 Algolia POST; raw reports `9.8-pressreviews*.json` and the captures
 `9.8-pitchfork-search-*.html`, `9.8-quietus-search-*.html` under
-`/private/var/.../T/opencode/deadwax-stage9-live/`):
+`/private/var/.../T/opencode/uyedig-stage9-live/`):
 
 | Row | Result | Serving |
 | --- | --- | --- |
@@ -919,8 +919,8 @@ scenario count.
 
 ## Stage 9.7 acceptance, 2026-12-14
 
-Deadwax 0.6.0 at revision `2376035`, Python 3.14.8 on macOS arm64. TRAWL
-2.0.0 ran as the local container `deadwax-stage9-trawl` from the verified
+Uyedig 0.6.0 at revision `2376035`, Python 3.14.8 on macOS arm64. TRAWL
+2.0.0 ran as the local container `uyedig-stage9-trawl` from the verified
 arm64 image
 (`sha256:5021caa7be68b3e68e4f654e6e28c74f0d1833b32e2cbedd9eddff0ceef65a7e`,
 the manifest pinned since stage 4) with the stage 9.2 settings against
@@ -931,7 +931,7 @@ window and are recorded as `9.7-tracklists.json`, `9.7-musicbrainz.json` and
 - **1001Tracklists, the operator-authorized matured-session retry** (the
   third window of the day after 00:47 and 00:53 UTC): the search POST
   cleared at tier 3 with HTTP 200 in 28.6 seconds, one clearance cookie and
-  the `deadwax-tracklists-search` session created; the track page's 206
+  the `uyedig-tracklists-search` session created; the track page's 206
   shell again did not resolve within the service's 128-second scrape
   deadline ("Scrape deadline exceeded" at 137 seconds), and the deadline
   cleanup destroyed the session before the direct row could reuse it
@@ -1068,7 +1068,7 @@ became two independent sources, `pitchfork` and `quietus`, each registered,
 configured and verified on its own, and The Wire was dropped entirely - every
 page of the site answers an hCaptcha shell to this profile, an open blocker
 that no longer warrants a parser. The `pressreviews` source name is removed
-(a breaking change to `--sources`, `DEADWAX_DEFAULT_SOURCES` and the corpus
+(a breaking change to `--sources`, `UYEDIG_DEFAULT_SOURCES` and the corpus
 IDs); both new sources take its place in the default set, which now numbers
 21 sources.
 
@@ -1096,7 +1096,7 @@ but no track review page was recorded).
 Live verification on 2026-12-14 (matrix, `--mode trawl`; the TRAWL
 container had been removed and was recreated with the stage 9.2 settings;
 raw report `9.9-pitchfork-quietus.json` under
-`/private/var/.../T/opencode/deadwax-stage9-live/`):
+`/private/var/.../T/opencode/uyedig-stage9-live/`):
 
 | Row | Result | Serving |
 | --- | --- | --- |

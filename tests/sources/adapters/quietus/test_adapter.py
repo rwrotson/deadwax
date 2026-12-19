@@ -3,7 +3,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax import (
+from uyedig import (
     AlbumQuery,
     EntityKind,
     HttpSettings,
@@ -12,9 +12,9 @@ from deadwax import (
     ReviewLink,
     TextKind,
 )
-from deadwax.core import BlockedError, LookupContext, NotFoundError, RecordCandidate, RecordKey
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.quietus import QuietusAdapter, parse
+from uyedig.core import BlockedError, LookupContext, NotFoundError, RecordCandidate, RecordKey
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.quietus import QuietusAdapter, parse
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "quietus"
 

@@ -1,10 +1,10 @@
 # Run Journal
 
-Every `deadwax` call (`lookup` and `sources`) leaves a journal entry, so that a wrong match, a rejected candidate, a blocked source, or a crash can be found later and its cause read from the log.
+Every `uyedig` call (`lookup` and `sources`) leaves a journal entry, so that a wrong match, a rejected candidate, a blocked source, or a crash can be found later and its cause read from the log.
 
 ## Files
 
-The journal lives in the user log directory (`DEADWAX_RUNS__DIR` moves it; `DEADWAX_RUNS__ENABLED=false` turns it off):
+The journal lives in the user log directory (`UYEDIG_RUNS__DIR` moves it; `UYEDIG_RUNS__ENABLED=false` turns it off):
 
 ```
 <log dir>/
@@ -13,20 +13,20 @@ The journal lives in the user log directory (`DEADWAX_RUNS__DIR` moves it; `DEAD
     └── 20261113T153012Z-a1b2c3.jsonl  # every event of that run
 ```
 
-Runs older than `DEADWAX_RUNS__RETENTION_DAYS` (90; 0 keeps them forever) are deleted when a new run starts. Response bodies are not stored: each request records its size and SHA-256, and the bodies stay in the response cache until it expires. Secrets are masked in the recorded settings and removed from URLs.
+Runs older than `UYEDIG_RUNS__RETENTION_DAYS` (90; 0 keeps them forever) are deleted when a new run starts. Response bodies are not stored: each request records its size and SHA-256, and the bodies stay in the response cache until it expires. Secrets are masked in the recorded settings and removed from URLs.
 
 ## Command
 
 ```bash
-deadwax runs                       # the latest 20 runs, newest first
-deadwax runs --failed              # runs that did not end with a match
-deadwax runs --no-match            # a source's candidate was rejected, or nothing matched
-deadwax runs --source discogs      # discogs answered something other than ok
-deadwax runs --kind blocked        # any source was blocked (timeout, not_found, no_match, ...)
-deadwax runs -q stronger -n 50     # query or identity contains "stronger"
-deadwax runs a1b2c3                # timeline of one run: start of its id or of its random suffix
-deadwax runs a1b2c3 --full         # also the merges run between passes
-deadwax runs a1b2c3 --format json  # the raw events
+uyedig runs                       # the latest 20 runs, newest first
+uyedig runs --failed              # runs that did not end with a match
+uyedig runs --no-match            # a source's candidate was rejected, or nothing matched
+uyedig runs --source discogs      # discogs answered something other than ok
+uyedig runs --kind blocked        # any source was blocked (timeout, not_found, no_match, ...)
+uyedig runs -q stronger -n 50     # query or identity contains "stronger"
+uyedig runs a1b2c3                # timeline of one run: start of its id or of its random suffix
+uyedig runs a1b2c3 --full         # also the merges run between passes
+uyedig runs a1b2c3 --format json  # the raw events
 ```
 
 The timeline shows the query, the selected and skipped sources, then each pass with its context and, per source, its HTTP requests, every comparison with its artist and title scores and the checks that failed, the search hits it kept, and its outcome; then the final merge's verdict per source and the run's errors.
@@ -62,13 +62,13 @@ Each event line holds `event`, `level`, `logger`, `timestamp`, `run_id`, and the
 | `parse.unrecognized`, `wfmu.truncated` | URL, title, and a snippet of a page the parser does not recognize; WFMU playlists left unread when time runs out |
 | `adapter.end` | outcome, errors, candidate, fact counts, duration, time waited for a slot |
 | `merge.reference`, `merge.judge` | the merge's reference; verdict and scores per source |
-| `run.crash`, `run.end` | traceback; the summary line and the final dossier (`DEADWAX_RUNS__DOSSIER`) |
+| `run.crash`, `run.end` | traceback; the summary line and the final dossier (`UYEDIG_RUNS__DOSSIER`) |
 
-The names are the values of `deadwax.TraceEvent`; `trace()` accepts only its members. Other library debug messages and warnings of other libraries, such as httpx, are recorded too.
+The names are the values of `uyedig.TraceEvent`; `trace()` accepts only its members. Other library debug messages and warnings of other libraries, such as httpx, are recorded too.
 
 ## Queries
 
-Run these in the journal directory: `~/Library/Logs/deadwax` on macOS, `~/.local/state/deadwax/log` on Linux, `%LOCALAPPDATA%\deadwax\Logs` on Windows.
+Run these in the journal directory: `~/Library/Logs/uyedig` on macOS, `~/.local/state/uyedig/log` on Linux, `%LOCALAPPDATA%\uyedig\Logs` on Windows.
 
 ```bash
 # Rejected candidates and their scores, across all runs
@@ -84,13 +84,13 @@ cat runs/*/*.jsonl | jq -c 'select(.event == "http.request") | [.duration_ms, .s
 
 ## In the Library
 
-`lookup()` never writes files. An application journals its own runs with `deadwax.logs.run_journal()`; concurrent runs in one process write separate files:
+`lookup()` never writes files. An application journals its own runs with `uyedig.logs.run_journal()`; concurrent runs in one process write separate files:
 
 ```python
 from pathlib import Path
 
-from deadwax import EntityKind, lookup, parse_query
-from deadwax.logs import RunLogSettings, run_journal
+from uyedig import EntityKind, lookup, parse_query
+from uyedig.logs import RunLogSettings, run_journal
 
 
 async def find(text: str) -> None:
@@ -99,4 +99,4 @@ async def find(text: str) -> None:
         run.record(dossier)
 ```
 
-While a journal is open, the `deadwax` logger is at DEBUG and does not propagate; the application's handlers still receive the records at the level they received before. Without a journal, the same events reach the application's own logging as DEBUG records whose fields are in the `deadwax` attribute of the record (`setup_logging()` renders them).
+While a journal is open, the `uyedig` logger is at DEBUG and does not propagate; the application's handlers still receive the records at the level they received before. Without a journal, the same events reach the application's own logging as DEBUG records whose fields are in the `uyedig` attribute of the record (`setup_logging()` renders them).

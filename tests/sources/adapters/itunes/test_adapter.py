@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     AlbumQuery,
     ArtworkKind,
     EntityKind,
@@ -10,11 +10,11 @@ from deadwax.core import (
     RecordKey,
     Scope,
 )
-from deadwax.sources import LookupConfig
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.itunes import ItunesAdapter
-from deadwax.sources.adapters.itunes.models import Item
-from deadwax.sources.adapters.itunes.parse import clean_url, partial, pick
+from uyedig.sources import LookupConfig
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.itunes import ItunesAdapter
+from uyedig.sources.adapters.itunes.models import Item
+from uyedig.sources.adapters.itunes.parse import clean_url, partial, pick
 
 
 def item(**fields: object) -> Item:

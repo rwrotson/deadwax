@@ -1,4 +1,4 @@
-from deadwax.sources._html import attribute, attribute_json, json_ld, parse_html, prose, text_of
+from uyedig.sources._html import attribute, attribute_json, json_ld, parse_html, prose, text_of
 
 
 def test_text_and_attributes() -> None:

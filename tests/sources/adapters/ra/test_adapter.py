@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from deadwax import (
+from uyedig import (
     AlbumQuery,
     EntityKind,
     ErrorKind,
@@ -15,11 +15,11 @@ from deadwax import (
     TextKind,
     lookup,
 )
-from deadwax.core import BlockedError, LookupContext, RecordKey, SourceError
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.ra import ResidentAdvisorAdapter
-from deadwax.sources.adapters.ra.models import Review
-from deadwax.sources.adapters.ra.parse import extract, review_id
+from uyedig.core import BlockedError, LookupContext, RecordKey, SourceError
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.ra import ResidentAdvisorAdapter
+from uyedig.sources.adapters.ra.models import Review
+from uyedig.sources.adapters.ra.parse import extract, review_id
 
 
 def test_review_link_and_graphql_record() -> None:
@@ -66,7 +66,7 @@ async def test_search_finds_review_without_an_incoming_link() -> None:
         payload = json.loads(request.content)
         operation = payload["operationName"]
         operations.append(operation)
-        if operation == "DEADWAX_SEARCH":
+        if operation == "UYEDIG_SEARCH":
             data: dict[str, object] = {
                 "search": [
                     {
@@ -97,7 +97,7 @@ async def test_search_finds_review_without_an_incoming_link() -> None:
         transport=httpx.MockTransport(respond),
     )
 
-    assert operations == ["DEADWAX_SEARCH", "DEADWAX_REVIEW"]
+    assert operations == ["UYEDIG_SEARCH", "UYEDIG_REVIEW"]
     assert [text.body for text in result.texts] == ["Full review."]
     assert result.errors == []
 
@@ -105,7 +105,7 @@ async def test_search_finds_review_without_an_incoming_link() -> None:
 @pytest.mark.asyncio
 async def test_search_rejects_another_version() -> None:
     def respond(request: httpx.Request) -> httpx.Response:
-        assert json.loads(request.content)["operationName"] == "DEADWAX_SEARCH"
+        assert json.loads(request.content)["operationName"] == "UYEDIG_SEARCH"
         return httpx.Response(
             200,
             json={
@@ -204,12 +204,12 @@ async def test_graphql_posts_share_one_trawl_session() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/sessions":
             sessions.append(request)
-            return httpx.Response(201, json={"id": "deadwax-ra-search"})
+            return httpx.Response(201, json={"id": "uyedig-ra-search"})
         assert request.url.path == "/scrape"
         payload = json.loads(request.content)
         scrapes.append(payload)
         operation = json.loads(str(payload["body"]))["operationName"]
-        if operation == "DEADWAX_SEARCH":
+        if operation == "UYEDIG_SEARCH":
             data: dict[str, object] = {
                 "search": [
                     {
@@ -244,16 +244,16 @@ async def test_graphql_posts_share_one_trawl_session() -> None:
         await adapter.aclose()
 
     (session,) = sessions
-    assert json.loads(session.content) == {"id": "deadwax-ra-search"}
+    assert json.loads(session.content) == {"id": "uyedig-ra-search"}
     assert [json.loads(str(scrape["body"]))["operationName"] for scrape in scrapes] == [
-        "DEADWAX_SEARCH",
-        "DEADWAX_REVIEW",
+        "UYEDIG_SEARCH",
+        "UYEDIG_REVIEW",
     ]
     for scrape in scrapes:
         assert (scrape["url"], scrape["method"]) == ("https://ra.co/graphql", "POST")
         assert scrape["headers"] == {"content-type": "application/json"}
         assert (scrape["sessionId"], scrape["maxTier"], scrape["skipHttp"]) == (
-            "deadwax-ra-search",
+            "uyedig-ra-search",
             3,
             True,
         )

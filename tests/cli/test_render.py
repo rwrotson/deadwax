@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import pytest
 from rich.console import Console
 
-from deadwax import (
+from uyedig import (
     AdapterError,
     ArtistIdentity,
     ArtistQuery,
@@ -26,7 +26,7 @@ from deadwax import (
     SourceStatus,
     UnresolvedQuery,
 )
-from deadwax.cli.render import (
+from uyedig.cli.render import (
     OutputFormat,
     env_variable,
     print_dossier,
@@ -181,7 +181,7 @@ INFOS = [
         status=SourceStatus(
             source="bandcamp",
             state=SourceState.MISSING_EXTRA,
-            detail="deadwax[browser]",
+            detail="uyedig[browser]",
         ),
         access=SourceAccess(
             api=True,
@@ -226,8 +226,8 @@ def test_sources(output: OutputFormat) -> None:
         assert access["browser_headless"] is False
         assert json.loads(text)[0]["kinds"] == ["album", "track"]
     else:
-        assert "missing DEADWAX_SOURCES__LASTFM__API_KEY" in text
-        assert "missing extra: deadwax[browser]" in text
+        assert "missing UYEDIG_SOURCES__LASTFM__API_KEY" in text
+        assert "missing extra: uyedig[browser]" in text
         assert "disabled" in text
         assert "identity, links" in text
         assert "album, track" in text
@@ -237,7 +237,7 @@ def test_sources(output: OutputFormat) -> None:
 
 
 def test_env_variable() -> None:
-    assert env_variable("sources.discogs.token") == "DEADWAX_SOURCES__DISCOGS__TOKEN"
+    assert env_variable("sources.discogs.token") == "UYEDIG_SOURCES__DISCOGS__TOKEN"
 
 
 def test_pretty_artist_and_label_dossiers() -> None:
@@ -256,7 +256,7 @@ def test_pretty_artist_and_label_dossiers() -> None:
         identity=LabelIdentity(),
         errors=[
             AdapterError(
-                source="deadwax",
+                source="uyedig",
                 kind=ErrorKind.UNSUPPORTED,
                 reason="no selected source looks up a record of kind label",
             ),
@@ -271,4 +271,4 @@ def test_pretty_artist_and_label_dossiers() -> None:
     for row in ("kind  artist", "name  Aphex Twin  musicbrainz", "type  person", "end   2100"):
         assert row in artist_text
     assert label_text.startswith("Nothing matched the query")
-    assert "deadwax  unsupported  no selected source looks up a record of kind label" in label_text
+    assert "uyedig  unsupported  no selected source looks up a record of kind label" in label_text

@@ -1,26 +1,26 @@
 # Sources
 
-`deadwax sources` lists every source with its group, whether it is in the default set, its pass, the record kinds it looks up, what it contributes, and whether it can run. Genius, SecondHandSongs, NTS, WFMU, 1001Tracklists, and WhoSampled look up tracks only and do not run for an album. Each source has the settings `enabled`, `rate` (requests per second), `timeout` (seconds per lookup), `ttl` (cache lifetime), `user_agent`, and `proxy`, and, for sources that read HTML pages, `html_transports`, `browser_headless`, and `browser_hidden`, set as `DEADWAX_SOURCES__<SOURCE>__<SETTING>` or in a `[<source>]` TOML table; see [Configuration](configuration.md).
+`uyedig sources` lists every source with its group, whether it is in the default set, its pass, the record kinds it looks up, what it contributes, and whether it can run. Genius, SecondHandSongs, NTS, WFMU, 1001Tracklists, and WhoSampled look up tracks only and do not run for an album. Each source has the settings `enabled`, `rate` (requests per second), `timeout` (seconds per lookup), `ttl` (cache lifetime), `user_agent`, and `proxy`, and, for sources that read HTML pages, `html_transports`, `browser_headless`, and `browser_hidden`, set as `UYEDIG_SOURCES__<SOURCE>__<SETTING>` or in a `[<source>]` TOML table; see [Configuration](configuration.md).
 
 MusicBrainz, Discogs, Bandcamp, and Wikipedia/Wikidata look up both artists and labels. Last.fm also looks up artists and supplies biographies, similar artists, and listener and scrobble counts.
 
 Its Access column shows the configured retrieval methods: API requests use httpx; HTML pages use the listed transports in order. `impersonate` uses curl_cffi, `patchright` uses Patchright, and `nodriver` uses Nodriver. Browser transports show their configured `headed`, `hidden`, or `headless` mode; `headless → headed` means a challenged headless page is retried in a window (`http.headed_fallback`). If the global allowlist leaves an HTML source with no transport, `sources` shows `HTML (no permitted transports)` and a disabled status; lookups omit that source, including any API work it could do. The list does not check whether optional packages are installed or whether a site will accept a request. Flags on a separate lookup can override its browser mode.
 
-Lookup errors marked `blocked` carry the source's access configuration for that run. The terminal and Markdown error tables show it in an Access column; JSON has a structured `access` field with `api`, `html_transports`, `browser_headless`, `browser_hidden`, and `headed_fallback`; `deadwax sources --format json` nests the same field in each source.
+Lookup errors marked `blocked` carry the source's access configuration for that run. The terminal and Markdown error tables show it in an Access column; JSON has a structured `access` field with `api`, `html_transports`, `browser_headless`, `browser_hidden`, and `headed_fallback`; `uyedig sources --format json` nests the same field in each source.
 
 ## Groups and the default set
 
 Every source belongs to one group: `core`, `shops`, `press`, `catalogues`, `radio`, `streaming`, or `samples`. `--sources` and `--exclude` take source and group names, comma-separated; `--sources all` selects every source, while `--sources shops --exclude boomkat` runs every shop except Boomkat. Disabled sources are still omitted, and sources missing credentials are reported as skipped. An unknown name is a usage error that lists the known sources and groups.
 
-Without `--sources`, a lookup uses `DEADWAX_DEFAULT_SOURCES`, which accepts source and group names. Its default contains 20 sources.
+Without `--sources`, a lookup uses `UYEDIG_DEFAULT_SOURCES`, which accepts source and group names. Its default contains 20 sources.
 
 ```text
 musicbrainz,itunes,odesli,bandcamp,wikipedia,discogs,listenbrainz,secondhandsongs,kexp,spotify,youtube,genius,deezer,hardwax,nts,pitchfork,quietus,ra,soundcloud,soundohm,wfmu
 ```
 
-Use `--sources` to opt into Album of the Year, AllMusic, Beatport, Bleep, Boomkat, Forced Exposure, Juno, Last.fm, Norman Records, Phonica, Rate Your Music, WhoSampled, and 1001Tracklists. The automatic headed fallback still applies to eligible challenges in headless browsers. `DEADWAX_SOURCES__<SOURCE>__ENABLED=false` disables an individual source even when selected.
+Use `--sources` to opt into Album of the Year, AllMusic, Beatport, Bleep, Boomkat, Forced Exposure, Juno, Last.fm, Norman Records, Phonica, Rate Your Music, WhoSampled, and 1001Tracklists. The automatic headed fallback still applies to eligible challenges in headless browsers. `UYEDIG_SOURCES__<SOURCE>__ENABLED=false` disables an individual source even when selected.
 
-`DEADWAX_CONCURRENCY` (default 8) caps how many sources of one lookup run at once. A source's `adapter_timeout` starts when it begins running, not while it waits for a slot.
+`UYEDIG_CONCURRENCY` (default 8) caps how many sources of one lookup run at once. A source's `adapter_timeout` starts when it begins running, not while it waits for a slot.
 
 ## How a lookup runs
 
@@ -39,16 +39,16 @@ Each source runs under its own `timeout` setting, else under `adapter_timeout` (
 | 2, enrichment | Discogs, Bandcamp, Last.fm, Wikipedia/Wikidata, ListenBrainz, SecondHandSongs, Genius, Album of the Year, Rate Your Music, KEXP, NTS, WFMU, 1001Tracklists, Spotify, SoundCloud, Beatport, Hard Wax, Soundohm, Juno, Forced Exposure, Bleep, Phonica, Boomkat, Norman Records, AllMusic, WhoSampled | Tags, credits, texts, relations, metrics, artwork |
 | 3, links | Odesli, YouTube, Pitchfork, The Quietus, Resident Advisor | Listening links; reviews found through links of earlier passes or by name |
 
-The README lists deferred sources and those deadwax will not use.
+The README lists deferred sources and those uyedig will not use.
 
 ## MusicBrainz
 
-- **Access:** WS/2 JSON API, keyless, 1 request a second, with the `deadwax/<version> (+contact)` User-Agent that the API requires.
+- **Access:** WS/2 JSON API, keyless, 1 request a second, with the `uyedig/<version> (+contact)` User-Agent that the API requires.
 - **Pass:** identity.
 - **Finds the record by:** MusicBrainz IDs in the query; any URL through `ws/2/url`; the query's ISRC (`ws/2/isrc`, ranked through the matching gate); or a search. Track searches look at official album, EP and single releases first, then a plain search, then the base title. DJ-mix excerpts and videos are excluded.
 - **Contributes:** artist, title, version, date, ISRCs, labels and catalog numbers, barcode; credits (producer, engineer, instruments, vocals, remixer, writers from the work); tags and genres with vote weights; members and projects of the first credited artist, and its other artist relations (is person, collaboration, supporting musicians, subgroup, founder, rename, tribute, producer) as `associated` with the type in the note; covers, remixes, samples, mixes, appearances on releases and compilations; streaming and shop links; Discogs, Wikidata and Bandcamp IDs; the front and back covers the Cover Art Archive holds for the release it read, as `artwork`.
 - **Artwork:** the release lookup says which covers the Cover Art Archive holds (`cover-art-archive`), so no extra request is made and a darkened release gives none. The URL is `https://coverartarchive.org/release/{mbid}/front` (the original upload, which redirects to the Internet Archive) or the smallest of its 250, 500, and 1200 px thumbnails that reaches `artwork_min_size`; the 250 px thumbnail is `thumbnail_url`. Sizes are unknown without fetching the image, so `width` and `height` stay empty.
-- **Covers:** a track query ending in `(cover)` can match a base-title recording when its MusicBrainz performance relation marks it as a cover. Deadwax checks up to three base-title candidates. A sourced `cover_of` link comes from the recording response and survives a failed work-detail lookup.
+- **Covers:** a track query ending in `(cover)` can match a base-title recording when its MusicBrainz performance relation marks it as a cover. Uyedig checks up to three base-title candidates. A sourced `cover_of` link comes from the recording response and survives a failed work-detail lookup.
 - **Artists and labels:** found by MusicBrainz IDs from the query or an earlier pass, a URL through `ws/2/url`, or a name search ranked through the matching gate. Contributes name, disambiguation, type, country, begin and end dates, Discogs and Wikidata IDs; tags and genres; aliases without search hints as `alias`; for an artist, members, projects and other artist relations, labels with a recording contract as `label`, and up to 25 official albums and EPs without secondary types as `release`; for a label, owners and imprints as `parent_label` and `sublabel`, and founders and signed artists as `associated`; streaming and shop links of the artist or label.
 - **Limits:** the public server answers "503 server busy" under load. Retries use `http.retry_base` and usually recover.
 
@@ -75,8 +75,8 @@ The README lists deferred sources and those deadwax will not use.
 
 ## Discogs
 
-- **Access:** API v2 only. Discogs refused every User-Agent naming deadwax on 2026-11-12, so httpx's own User-Agent is sent (`discogs.user_agent` overrides it).
-- **Credentials:** `DEADWAX_SOURCES__DISCOGS__TOKEN` (personal access token), needed for search and compilations. Without it, Discogs reads profiles and records by ID from the query or MusicBrainz at 25 requests a minute. A lookup that needs search is `skipped`.
+- **Access:** API v2 only. Discogs refused every User-Agent naming uyedig on 2026-11-12, so httpx's own User-Agent is sent (`discogs.user_agent` overrides it).
+- **Credentials:** `UYEDIG_SOURCES__DISCOGS__TOKEN` (personal access token), needed for search and compilations. Without it, Discogs reads profiles and records by ID from the query or MusicBrainz at 25 requests a minute. A lookup that needs search is `skipped`.
 - **Contributes:** genres and styles, credits with roles and tracks, database notes, labels and catalog numbers, barcodes, other versions of the master, compilations, the label's other releases, members, groups and aliases; the release's images as `artwork` with their sizes (the primary one as `front`, the others as `other`), and the images of an artist (primary as `artist`) or label (`other`). The API gives image URLs only to a request with the token; it serves them at most 600 px wide.
 - **Artists and labels:** identity, profile text, and links. For artists, Discogs provides real names where listed, members, groups, aliases and name variations, and up to 12 main masters from the first page of the discography sorted by year. For labels, it provides parent labels, sublabels, and up to 12 catalog releases from the first page.
 - **Limits:** "Not On Label" and placeholder aliases are not treated as labels or relations.
@@ -88,11 +88,11 @@ The README lists deferred sources and those deadwax will not use.
 - **Compilations:** for an album credited to various artists, the search is `"{title} {label}"` (the title alone without a `label` hint), because the autocomplete needs every word to match and no band is called `Various Artists`. A result is accepted when its title matches and its band is various artists or the hinted label; a release credited to the hinted label is reported as by `Various Artists` with that label. Without a label hint, a title alone is never enough. The direct URL uses the label's squashed name as subdomain.
 - **Contributes:** tags, About and Credits texts, simple credits, fan comments, recommendations as `similar`, the label from the mobile API, and the label's other releases when the label is the selling account; for a track page whose track can be played, the `mp3-128` stream as the track link's `preview_url` (an `https` URL on `bcbits.com`; nothing is downloaded); the cover from the page's `art_id` (or the mobile API's) as `https://f4.bcbits.com/img/a{art_id}_0.jpg`, the original upload, or the smallest of the 350, 700, and 1200 px renditions (`_2`, `_5`, `_10`) that reaches `artwork_min_size`; its real size is unknown.
 - **Artists and labels** use a direct Bandcamp account URL, a link from MusicBrainz, or an autocomplete name search. The account's `is_label` field resolves its URL to an artist or label. Account pages contribute a name, profile location, biography when present, Bandcamp link, the account photo as `artwork` (`artist` for an artist, `other` for a label), and up to 12 albums from the visible catalogue as `release` or `label_release` relations.
-- **Limits:** a track found on another artist's album (a compilation or third-party upload) contributes only its identity, links, own notes, stream, and a `compilation` relation; the compilation's cover is left out. The stream URL is signed and expires about 24 hours after the page was fetched; pages are cached for 12 hours (`DEADWAX_SOURCES__BANDCAMP__TTL`), so a returned URL stays valid for at least about 12 hours. Fetch a new dossier to play it later. Album pages give no preview.
+- **Limits:** a track found on another artist's album (a compilation or third-party upload) contributes only its identity, links, own notes, stream, and a `compilation` relation; the compilation's cover is left out. The stream URL is signed and expires about 24 hours after the page was fetched; pages are cached for 12 hours (`UYEDIG_SOURCES__BANDCAMP__TTL`), so a returned URL stays valid for at least about 12 hours. Fetch a new dossier to play it later. Album pages give no preview.
 
 ## Last.fm
 
-- **Access:** API with `DEADWAX_SOURCES__LASTFM__API_KEY`. The source is opt-in because Last.fm's API is now paid: it is not in the default set, and Last.fm artist URLs are resolved only when it is selected (`--sources lastfm`, `core`, or `all`). It is `skipped` without the key.
+- **Access:** API with `UYEDIG_SOURCES__LASTFM__API_KEY`. The source is opt-in because Last.fm's API is now paid: it is not in the default set, and Last.fm artist URLs are resolved only when it is selected (`--sources lastfm`, `core`, or `all`). It is `skipped` without the key.
 - **Tracks and albums:** weighted tags, wiki texts, similar tracks (for a track), and up to 10 similar artists. Artist-wide facts have scope `artist`.
 - **Artists:** looks up a known MusicBrainz artist ID or searches by name with autocorrection. Accepts Last.fm artist profile URLs. Returns artist identity, biography, up to 10 weighted tags and 10 similar artists, and lifetime listener and scrobble counts.
 - **Limits:** errors arrive inside 200 responses: code 6 means not found, 29 means rate limited.
@@ -116,7 +116,7 @@ The README lists deferred sources and those deadwax will not use.
 
 ## SecondHandSongs
 
-- **Group:** `catalogues`; in the default set. Optional `DEADWAX_SOURCES__SECONDHANDSONGS__API_KEY` raises the request limit.
+- **Group:** `catalogues`; in the default set. Optional `UYEDIG_SOURCES__SECONDHANDSONGS__API_KEY` raises the request limit.
 - **Access:** the JSON API at `api.secondhandsongs.com`, keyless; the website is behind a Cloudflare challenge and is not used.
 - **Finds the record by:** a performance search by title and performer, through the matching gate. Songs only: it does not run for an album.
 - **Contributes:** the performance's first release date; writers of the work as `writer` credits; for an original, its covers as `covered_by`; for a cover, the work and the dated original as `cover_of`; for a later recording by the original artist, the first performance as `other_version` and that performance's covers; adaptations (translations, new lyrics) as `cover_of` or `covered_by` works with the note `adaptation`.
@@ -164,14 +164,14 @@ The README lists deferred sources and those deadwax will not use.
 ## Spotify
 
 - **Group:** `streaming`; in the default set.
-- **Access:** Web API with the client credentials of a Spotify app (`DEADWAX_SOURCES__SPOTIFY__CLIENT_ID`, `DEADWAX_SOURCES__SPOTIFY__CLIENT_SECRET`); without both the source is `skipped`. The access token is fetched once per lookup and never written to the cache.
+- **Access:** Web API with the client credentials of a Spotify app (`UYEDIG_SOURCES__SPOTIFY__CLIENT_ID`, `UYEDIG_SOURCES__SPOTIFY__CLIENT_SECRET`); without both the source is `skipped`. The access token is fetched once per lookup and never written to the cache.
 - **Finds the record by:** a Spotify URL in the query or from an earlier source; the query's ISRC, else an ISRC or barcode from the identity pass; or a search of at most 10 results through the matching gate.
 - **Contributes:** artist, title, release date, ISRC or barcode, ℗ and © lines of the album, the Spotify ID; track, album and artist links; the album cover with its size, the largest image Spotify lists (usually 640 × 640) or the smallest whose sides reach `artwork_min_size`. Audio features are never used. Label, popularity (0–100, a metric), and previews are read when Spotify gives them, but it leaves them out for apps in development mode (checked 2026-11-13); such a field stays empty. Search returns at most 10 results.
 
 ## YouTube
 
 - **Group:** `streaming`; in the default set.
-- **Access:** Data API v3 with a key (`DEADWAX_SOURCES__YOUTUBE__API_KEY`); without it the source is `skipped`. A search costs 100 of the 10,000 daily quota units, about 100 lookups a day; a refused search names the quota or the key.
+- **Access:** Data API v3 with a key (`UYEDIG_SOURCES__YOUTUBE__API_KEY`); without it the source is `skipped`. A search costs 100 of the 10,000 daily quota units, about 100 lookups a day; a refused search names the quota or the key.
 - **Pass:** links.
 - **Finds the record by:** a search of music videos (playlists for an album). An upload counts only when the matching gate says it is the record: a Topic channel ("<artist> - Topic") names the artist, other uploads need an "Artist - Title" title; live takes, covers, and other versions are dropped.
 - **Contributes:** links only, at most three: the Topic channel first, then a channel named like the artist (or its VEVO channel), then others. No candidate, tags, texts, or metrics.
@@ -179,14 +179,14 @@ The README lists deferred sources and those deadwax will not use.
 ## SoundCloud
 
 - **Group:** `streaming`; in the default set.
-- **Access:** the `api-v2.soundcloud.com` API with a client ID (`DEADWAX_SOURCES__SOUNDCLOUD__CLIENT_ID`); without it the source is `skipped`. SoundCloud registers no new API apps, and the ID of its web client changes now and then: a refused request reports `failed` and asks whether the ID is stale. deadwax never extracts an ID from the site.
+- **Access:** the `api-v2.soundcloud.com` API with a client ID (`UYEDIG_SOURCES__SOUNDCLOUD__CLIENT_ID`); without it the source is `skipped`. SoundCloud registers no new API apps, and the ID of its web client changes now and then: a refused request reports `failed` and asks whether the ID is stale. uyedig never extracts an ID from the site.
 - **Finds the record by:** a SoundCloud URL in the query or from an earlier source, else a track or album search through the matching gate. A set that is a listener's playlist rather than an album or EP is not a record.
 - **Contributes:** artist (the distributor's, else an "Artist - Title" title, else the uploader), title, date, ISRC or barcode, ℗ and © lines; the uploader's description as a `label` text; genre and tags; plays, likes, and reposts as metrics; notable reposting accounts as `reposted_by` relations; the upload's link and the uploader's page (`artist` when the uploader is the artist). Edits and bootlegs that only SoundCloud has become `other_version` relations through the matching gate. Of the first 50 reposting accounts, only verified ones or those with at least 1,000 followers become relations; the others are mostly listeners.
 
 ## Beatport
 
 - **Group:** `streaming`; opt-in.
-- **Access:** scraped pages; the record lives in the Next.js state (`__NEXT_DATA__`) of search, track, and release pages. A rendered page without that state triggers the next HTML transport. Beatport answers plain requests with a Cloudflare challenge; each available transport may still be blocked. The only sanctioned route to Beatport's data is its API with approved partner credentials (API v4 answers 401 without them), and its terms forbid scraping and crawling. deadwax has no such credentials, so the source stays opt-in, reads pages, and reports `blocked` honestly when refused.
+- **Access:** scraped pages; the record lives in the Next.js state (`__NEXT_DATA__`) of search, track, and release pages. A rendered page without that state triggers the next HTML transport. Beatport answers plain requests with a Cloudflare challenge; each available transport may still be blocked. The only sanctioned route to Beatport's data is its API with approved partner credentials (API v4 answers 401 without them), and its terms forbid scraping and crawling. uyedig has no such credentials, so the source stays opt-in, reads pages, and reports `blocked` honestly when refused.
 - **Finds the record by:** a Beatport track or release URL in the query or from an earlier source, else a track or release search through the matching gate. Each result's mix name is part of its title, so an Extended Mix found for an Original Mix query becomes an `other_version` relation.
 - **Contributes:** for a track: artist (remixers apart), title with mix name and the version it denotes, the release's date, tempo, key, ISRC, label and catalog number; genre and sub-genre as `genre` and `style` tags; remixers as credits; the DJ charts that list it as `charted_by` relations; the page's link. For a release: artist, title, date, barcode, label and catalog number, remixers, and the link; release pages list no genres or tempos.
 
@@ -207,7 +207,7 @@ The README lists deferred sources and those deadwax will not use.
 ## Juno
 
 - **Group:** `shops`; opt-in.
-- **Access:** scraped search and product pages of juno.co.uk. Juno answers plain requests with a Cloudflare challenge, so it needs the escalation ladder (`deadwax[stealth]` or `deadwax[browser]`); otherwise it reports `blocked`. The parser was built on pages saved from a browser.
+- **Access:** scraped search and product pages of juno.co.uk. Juno answers plain requests with a Cloudflare challenge, so it needs the escalation ladder (`uyedig[stealth]` or `uyedig[browser]`); otherwise it reports `blocked`. The parser was built on pages saved from a browser.
 - **Finds the record by:** a Juno product URL in the query or from an earlier source, else a search through the matching gate. Search results list each release's tracks, so a track is found on the release that holds it; Juno's mix names ("Todd Terry club mix") are part of the track's title.
 - **Contributes:** the shop review as a `shop` text, the genre as a `genre` tag and Juno's tags as `tag` tags, label and catalog number ("unknown label" is left out), the release date, the product link; for a track, an `appears_on` relation to the release. Artists are as Juno prints them, in capitals. "People also bought" is loaded by the page's scripts and is not read.
 
@@ -222,7 +222,7 @@ Phonica is opt-in. It uses headless Patchright and sends search POSTs from the b
 ## Genius
 
 - **Group:** `catalogues`; in the default set.
-- **Access:** Genius API with `DEADWAX_SOURCES__GENIUS__TOKEN`; the song page is fetched separately for lyrics. Without a token the source is `skipped`. The token is sent only on the API requests; the song page uses a separate unauthorized client, so a TRAWL request never carries it.
+- **Access:** Genius API with `UYEDIG_SOURCES__GENIUS__TOKEN`; the song page is fetched separately for lyrics. Without a token the source is `skipped`. The token is sent only on the API requests; the song page uses a separate unauthorized client, so a TRAWL request never carries it.
 - **Finds the record by:** track search through the matching gate. Album queries contribute no facts.
 - **Contributes:** description and annotations as texts, writers and producers as credits, samples, covers, remixes and interpolations as directional relations, a song link, and full lyrics when present in the page HTML. A blocked page leaves API facts available and records an error.
 
@@ -264,30 +264,30 @@ Bandcamp, Beatport, Hard Wax, Soundohm, Juno, and song.link pages use browser-li
 | Step | Requires |
 |------|----------|
 | httpx | base install |
-| curl_cffi with Chrome TLS impersonation | `deadwax[stealth]` |
-| Patchright Chromium | `deadwax[browser]` or `deadwax[patchright]`, then `patchright install chromium` |
-| Nodriver Chrome | `deadwax[nodriver]` and a local Chrome installation |
+| curl_cffi with Chrome TLS impersonation | `uyedig[stealth]` |
+| Patchright Chromium | `uyedig[browser]` or `uyedig[patchright]`, then `patchright install chromium` |
+| Nodriver Chrome | `uyedig[nodriver]` and a local Chrome installation |
 
-Each HTML source has an ordered `html_transports` list. The default is `httpx,impersonate,browser,nodriver`, except Beatport (`nodriver,browser,impersonate,httpx`), Juno (`impersonate,browser,nodriver,httpx`), Bleep (`browser,httpx,impersonate,nodriver`), Forced Exposure (`impersonate,browser,nodriver,httpx`), Boomkat and 1001Tracklists (`browser,nodriver`), Phonica, Rate Your Music and WhoSampled (`browser`), and Album of the Year and Norman Records (`nodriver,browser`); each default lives in the source's settings class in `deadwax.sources.config`. `browser` means Patchright. Set a source's list in Python with `LookupConfig.model_validate({"sources": {"beatport": {"html_transports": ["nodriver", "browser"]}}})`, in TOML with `[sources.beatport] html_transports = ["nodriver", "browser"]`, or in the command environment with `DEADWAX_SOURCES__BEATPORT__HTML_TRANSPORTS='["nodriver","browser"]'`. `http.escalation` is a JSON or TOML list of optional transports allowed globally; its default allows all three. A missing or unlaunchable transport is skipped. API requests use httpx only, including Bandcamp's JSON endpoints and the Hard Wax search feed. Browser mode defaults to headless except for Album of the Year, Boomkat, Norman Records, WhoSampled and 1001Tracklists, which default to hidden. `patchright` is accepted as another name of `browser`; a list that repeats a transport is rejected when the settings load. Set `DEADWAX_SOURCES__<SOURCE>__BROWSER_HEADLESS` or `DEADWAX_SOURCES__<SOURCE>__BROWSER_HIDDEN` to override one source; `--headless`, `--hidden`, and `--headed` override all selected sources for one lookup.
+Each HTML source has an ordered `html_transports` list. The default is `httpx,impersonate,browser,nodriver`, except Beatport (`nodriver,browser,impersonate,httpx`), Juno (`impersonate,browser,nodriver,httpx`), Bleep (`browser,httpx,impersonate,nodriver`), Forced Exposure (`impersonate,browser,nodriver,httpx`), Boomkat and 1001Tracklists (`browser,nodriver`), Phonica, Rate Your Music and WhoSampled (`browser`), and Album of the Year and Norman Records (`nodriver,browser`); each default lives in the source's settings class in `uyedig.sources.config`. `browser` means Patchright. Set a source's list in Python with `LookupConfig.model_validate({"sources": {"beatport": {"html_transports": ["nodriver", "browser"]}}})`, in TOML with `[sources.beatport] html_transports = ["nodriver", "browser"]`, or in the command environment with `UYEDIG_SOURCES__BEATPORT__HTML_TRANSPORTS='["nodriver","browser"]'`. `http.escalation` is a JSON or TOML list of optional transports allowed globally; its default allows all three. A missing or unlaunchable transport is skipped. API requests use httpx only, including Bandcamp's JSON endpoints and the Hard Wax search feed. Browser mode defaults to headless except for Album of the Year, Boomkat, Norman Records, WhoSampled and 1001Tracklists, which default to hidden. `patchright` is accepted as another name of `browser`; a list that repeats a transport is rejected when the settings load. Set `UYEDIG_SOURCES__<SOURCE>__BROWSER_HEADLESS` or `UYEDIG_SOURCES__<SOURCE>__BROWSER_HIDDEN` to override one source; `--headless`, `--hidden`, and `--headed` override all selected sources for one lookup.
 
 A page refused by every transport that could run is remembered in the cache for `cache.blocked_ttl` (default one day) and reported as `blocked … (cached)` without a request. A block reached with a transport skipped for lack of adapter time or failed by a transport error is reported but not remembered. After installing an escalation step, run once with `--no-cache`.
 
 ## Browser modes
 
-Patchright and Nodriver run in one of three modes. Headless has no window; by default a headless page presents the identity of a windowed browser (`DEADWAX_HTTP__BROWSER_MASK_HEADLESS`, see Proxies), which Cloudflare needs: without the mask the headless browsers fail it. Hidden is an ordinary browser out of sight, with no manual prompt and, with `DEADWAX_HTTP__BROWSER_AUTO_SOLVE=true`, a click on a Cloudflare checkbox. Headed is a visible window, where a person can solve a challenge.
+Patchright and Nodriver run in one of three modes. Headless has no window; by default a headless page presents the identity of a windowed browser (`UYEDIG_HTTP__BROWSER_MASK_HEADLESS`, see Proxies), which Cloudflare needs: without the mask the headless browsers fail it. Hidden is an ordinary browser out of sight, with no manual prompt and, with `UYEDIG_HTTP__BROWSER_AUTO_SOLVE=true`, a click on a Cloudflare checkbox. Headed is a visible window, where a person can solve a challenge.
 
-Browsers run headless unless a source defaults to hidden: Album of the Year, Boomkat, Norman Records, WhoSampled, and 1001Tracklists. A challenged headless page is retried once in a window (`DEADWAX_HTTP__HEADED_FALLBACK`, on by default); hidden pages are not. `--headless`, `--hidden`, and `--headed` override every source for one lookup; `DEADWAX_HTTP__BROWSER_HEADLESS`, `BROWSER_HIDDEN`, and the per-source `BROWSER_HEADLESS` and `BROWSER_HIDDEN` set the saved mode. For a run with no window and nobody solving anything, set `BROWSER_HEADLESS=false`, `BROWSER_HIDDEN=true`, `BROWSER_AUTO_SOLVE=true`, and `HEADED_FALLBACK=false` (see `.env.example`). The details of each mode are below.
+Browsers run headless unless a source defaults to hidden: Album of the Year, Boomkat, Norman Records, WhoSampled, and 1001Tracklists. A challenged headless page is retried once in a window (`UYEDIG_HTTP__HEADED_FALLBACK`, on by default); hidden pages are not. `--headless`, `--hidden`, and `--headed` override every source for one lookup; `UYEDIG_HTTP__BROWSER_HEADLESS`, `BROWSER_HIDDEN`, and the per-source `BROWSER_HEADLESS` and `BROWSER_HIDDEN` set the saved mode. For a run with no window and nobody solving anything, set `BROWSER_HEADLESS=false`, `BROWSER_HIDDEN=true`, `BROWSER_AUTO_SOLVE=true`, and `HEADED_FALLBACK=false` (see `.env.example`). The details of each mode are below.
 
 ## TRAWL in Compose
 
 The Compose stack starts TRAWL and waits for its health check before running
-Deadwax. TRAWL listens on port 8191 on the Compose network. The stack
-selects `DEADWAX_HTTP__BROWSER_BACKEND=trawl` and sends HTML requests to
+Uyedig. TRAWL listens on port 8191 on the Compose network. The stack
+selects `UYEDIG_HTTP__BROWSER_BACKEND=trawl` and sends HTML requests to
 `http://trawl:8191/scrape`. [Native API reference](https://github.com/germondai/trawl/blob/dev/apps/docs/api-reference/native-api.md).
 
 ### Install the published image
 
-The release workflow publishes `ghcr.io/rwrotson/deadwax:vX.Y.Z` for each
+The release workflow publishes `ghcr.io/uye-ltd/uyedig:vX.Y.Z` for each
 version tag, built for `linux/amd64` and `linux/arm64` by the verified
 Dockerfile: a CLI-only wheel install with the `cli` dependencies locked in
 `uv.lock`, without curl_cffi, Patchright or Nodriver, run as UID 10001 with
@@ -296,35 +296,35 @@ GHCR login is needed. Fetch the Compose file of the release and pull both
 images anonymously:
 
 ```sh
-export DEADWAX_IMAGE_TAG=vX.Y.Z  # required; Compose refuses an unset tag
-curl -fsSLO https://raw.githubusercontent.com/rwrotson/deadwax/vX.Y.Z/compose.yaml
+export UYEDIG_IMAGE_TAG=vX.Y.Z  # required; Compose refuses an unset tag
+curl -fsSLO https://raw.githubusercontent.com/uye-ltd/uyedig/vX.Y.Z/compose.yaml
 docker compose pull
 ```
 
-`docker compose pull` fetches the Deadwax image and the digest-pinned TRAWL
-image. Lookups start the stack on demand: `docker compose run --rm deadwax …`
+`docker compose pull` fetches the Uyedig image and the digest-pinned TRAWL
+image. Lookups start the stack on demand: `docker compose run --rm uyedig …`
 waits for TRAWL's health check before the CLI runs, so a cold first lookup
 spends up to the 210-second start period on the browser pool; later lookups
 reuse the warm service. To bring the service up ahead of a batch of lookups,
 run `docker compose up -d --wait trawl` once.
 
 ```sh
-docker compose run --rm deadwax --track "Burial - Archangel" --format json
+docker compose run --rm uyedig --track "Burial - Archangel" --format json
 ```
 
 Keys and configuration stay with the operator: set
-`DEADWAX_OPERATOR_CONFIG` to a TOML file readable by UID 10001, and Compose
+`UYEDIG_OPERATOR_CONFIG` to a TOML file readable by UID 10001, and Compose
 mounts it read-only at the ordinary settings path. The lookup cache and the
 run journal live in the project's `state` volume; read the journal through
-the same image with `docker compose run --rm deadwax runs` and
-`docker compose run --rm deadwax runs <id>`.
+the same image with `docker compose run --rm uyedig runs` and
+`docker compose run --rm uyedig runs <id>`.
 
 Shutdown keeps that state: `docker compose stop trawl` stops the service, and
 `docker compose down` removes the stopped containers while keeping the
 volume; only `down -v` discards the cache and journal. To upgrade, set
-`DEADWAX_IMAGE_TAG` to the new version and run `docker compose pull` again:
+`UYEDIG_IMAGE_TAG` to the new version and run `docker compose pull` again:
 the retained volume carries the cache and journal across the upgrade. To
-roll back, point `DEADWAX_IMAGE_TAG` at the previous tag and pull — every
+roll back, point `UYEDIG_IMAGE_TAG` at the previous tag and pull — every
 published tag stays on GHCR, and the same volume serves both directions.
 
 ### TRAWL upgrades
@@ -337,7 +337,7 @@ internal Compose network — a synthetic origin page must return its fact with
 the source's provenance through the native endpoint, and the origin's 404
 and refusal must classify as `not_found` and a block. Reuse one recorded
 live result from the
-[compatibility report](https://github.com/rwrotson/deadwax/blob/main/docs/flaresolverr-compatibility.md)
+[compatibility report](https://github.com/uye-ltd/uyedig/blob/main/docs/flaresolverr-compatibility.md)
 rather than repeating the live matrix. Then change the digest, rerun the
 same controlled checks against the new pin, and record the new image
 digests.
@@ -355,7 +355,7 @@ browser, including WebGL, and serves the shops that reject a headless
 browser; the headful sub-pool serves visible-only flows.
 `BROWSER_LAUNCH_TIMEOUT_MS=180000` bounds a cold launch on a loaded host or
 an emulated architecture. `SCRAPE_MAX_TIMEOUT_MS=120000` is the service
-default for callers that send no `maxTimeout`; Deadwax sends its own
+default for callers that send no `maxTimeout`; Uyedig sends its own
 shorter `maxTimeout` per request. `BROWSER_RECYCLE_AFTER_CONTEXTS=8` pins the
 image's default: after eight temporary challenge contexts a browser is
 replaced, which bounds memory growth and stale challenge state without
@@ -382,25 +382,25 @@ an untracked Compose override or the shell that starts the stack. The
 checked-in Compose file contains neither setting and no key.
 
 To roll back to TRAWL's compatible API for a run, pass these settings
-to the Deadwax container. The same Compose project uses the existing
+to the Uyedig container. The same Compose project uses the existing
 `/state` volume.
 
 ```sh
 docker compose run --rm \
-  -e DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr \
-  -e DEADWAX_HTTP__FLARESOLVERR_URL=http://trawl:8191/v1 \
-  deadwax "Burial - Archangel"
+  -e UYEDIG_HTTP__BROWSER_BACKEND=flaresolverr \
+  -e UYEDIG_HTTP__FLARESOLVERR_URL=http://trawl:8191/v1 \
+  uyedig "Burial - Archangel"
 ```
 
 To roll back to FlareSolverr, run these commands from the checkout. Use the
-same Compose project name, Deadwax image tag, and operator config as before.
+same Compose project name, Uyedig image tag, and operator config as before.
 If you use the development override, include `-f compose.dev.yaml` after
 the base file in the last command and keep its build arguments set.
 
 ```sh
 git show b0ff5fd:compose.yaml > compose.rollback.yaml
 docker compose stop trawl
-docker compose -f compose.rollback.yaml run --rm deadwax --version
+docker compose -f compose.rollback.yaml run --rm uyedig --version
 ```
 
 The rollback file mounts the same project-scoped `state` volume at
@@ -409,8 +409,8 @@ when stopping or removing the stack.
 
 ## Native TRAWL
 
-Set `DEADWAX_HTTP__BROWSER_BACKEND=trawl` and point
-`DEADWAX_HTTP__TRAWL_URL` to a trusted native API endpoint. The URL
+Set `UYEDIG_HTTP__BROWSER_BACKEND=trawl` and point
+`UYEDIG_HTTP__TRAWL_URL` to a trusted native API endpoint. The URL
 defaults to `http://127.0.0.1:8191/scrape`.
 
 The backend replaces permitted local browser steps in the HTML chain.
@@ -442,14 +442,14 @@ DataDome. Tier 4 needs a residential proxy and stays an operator decision.
 Bandcamp's autocomplete and mobile JSON stay on HTTPX and no TRAWL POST
 is granted. Genius sends its API token only on HTTPX; its song HTML uses
 the unauthorized page client. The policies live in each source's settings
-class in `deadwax.sources.config` and can be overridden with the nested
-`DEADWAX_SOURCES__<SOURCE>__TRAWL__*` settings or a
+class in `uyedig.sources.config` and can be overridden with the nested
+`UYEDIG_SOURCES__<SOURCE>__TRAWL__*` settings or a
 `[sources.<source>.trawl]` table.
 
-Deadwax reads the HTML and final URL. It caches eligible responses
+Uyedig reads the HTML and final URL. It caches eligible responses
 with a known origin status using the ordinary TTLs. TRAWL 2.0.0 can
 supply HTTP 200 for a browser page whose origin status is unknown,
-so Deadwax leaves that status unset. The run journal records the
+so Uyedig leaves that status unset. The run journal records the
 method, tier, fetch method, known origin status, timings, session and
 reuse, challenge and blocked evidence, and redirect chain as
 `http.trawl` events, and carries the same diagnostics on `http.request`
@@ -458,7 +458,7 @@ as `remote`.
 
 ## FlareSolverr
 
-Install Deadwax with the `cli` extra and run a separate FlareSolverr container. For
+Install Uyedig with the `cli` extra and run a separate FlareSolverr container. For
 a CLI on the same host, publish its API only on loopback.
 
 ```sh
@@ -473,9 +473,9 @@ browser_backend = "flaresolverr"
 flaresolverr_url = "http://127.0.0.1:8191/v1"
 ```
 
-`DEADWAX_HTTP__BROWSER_BACKEND=flaresolverr` alone selects the mode with the
+`UYEDIG_HTTP__BROWSER_BACKEND=flaresolverr` alone selects the mode with the
 default loopback URL. For a service on another host, set
-`DEADWAX_HTTP__FLARESOLVERR_URL` to its API URL on a private network or VPN.
+`UYEDIG_HTTP__FLARESOLVERR_URL` to its API URL on a private network or VPN.
 On a shared container network, use the service name and omit the host port
 mapping. Restrict access to trusted clients and restrict the service's browser
 egress from reaching private services. The API loads URLs on the server's behalf.
@@ -490,7 +490,7 @@ also name `flaresolverr` explicitly when `http.escalation` allows it.
 FlareSolverr receives public HTTP GET requests. Requests with credentials, custom
 request headers, bodies, or an explicit source proxy route skip the remote step.
 The service owns browser egress. The API connection itself is direct, independent
-of Deadwax's proxy settings. FlareSolverr returns rendered HTML and a final URL
+of Uyedig's proxy settings. FlareSolverr returns rendered HTML and a final URL
 with unknown origin status. Its pages and blocks involving the remote step skip
 the cache. Coverage varies by source. Phonica, Resident Advisor, WFMU and
 1001Tracklists search with a POST; the native TRAWL policy carries those
@@ -502,29 +502,29 @@ route before enabling it.
 
 By default HTTP transports use proxy variables from the environment; browsers use their own proxy configuration. `.env` does not set proxy variables for other processes. Without the proxy variables, every transport leaves from one address. With an environment proxy on macOS, the browsers connect directly while httpx and curl_cffi use the proxy, so the two groups can meet different answers from the same site.
 
-`DEADWAX_HTTP__PROXY` sets the proxy of every source, and `DEADWAX_SOURCES__<SOURCE>__PROXY` overrides it for one source. The value is `direct` or an `http://` or `https://` proxy URL with a port. Nodriver cannot use a proxy that requires a user name and password; it reports a configuration error in that case. `DEADWAX_HTTP__PROXY_BYPASS` is a JSON array of hosts that every transport connects to without the proxy, such as `["musicbrainz.org", ".musicbrainz.org"]`: a host matches itself, a leading `.` or `*.` adds only its subdomains, and `<local>` matches names without a dot. Loopback hosts never use the proxy. The list applies only to a proxy set in `DEADWAX_HTTP__PROXY` or a source's `PROXY`; with the environment proxy, `NO_PROXY` decides for httpx and curl_cffi, and the browsers connect as the system does. A redirect is routed by its own host, except in curl_cffi, which follows it on the route of the first host.  Bot protection can refuse a proxy's exit address; `DEADWAX_SOURCES__DEEZER__PROXY=direct` bypasses it for Deezer. `DEADWAX_HTTP__NODRIVER_BROWSER_PATH` selects a Chrome executable; `DEADWAX_HTTP__NODRIVER_SANDBOX=false` disables Chrome's sandbox only when explicitly chosen. On this Mac, system Chrome 157 fails external navigation with `ERR_INVALID_HANDLE`; Chrome for Testing 156 works with Nodriver when both settings are supplied.
+`UYEDIG_HTTP__PROXY` sets the proxy of every source, and `UYEDIG_SOURCES__<SOURCE>__PROXY` overrides it for one source. The value is `direct` or an `http://` or `https://` proxy URL with a port. Nodriver cannot use a proxy that requires a user name and password; it reports a configuration error in that case. `UYEDIG_HTTP__PROXY_BYPASS` is a JSON array of hosts that every transport connects to without the proxy, such as `["musicbrainz.org", ".musicbrainz.org"]`: a host matches itself, a leading `.` or `*.` adds only its subdomains, and `<local>` matches names without a dot. Loopback hosts never use the proxy. The list applies only to a proxy set in `UYEDIG_HTTP__PROXY` or a source's `PROXY`; with the environment proxy, `NO_PROXY` decides for httpx and curl_cffi, and the browsers connect as the system does. A redirect is routed by its own host, except in curl_cffi, which follows it on the route of the first host.  Bot protection can refuse a proxy's exit address; `UYEDIG_SOURCES__DEEZER__PROXY=direct` bypasses it for Deezer. `UYEDIG_HTTP__NODRIVER_BROWSER_PATH` selects a Chrome executable; `UYEDIG_HTTP__NODRIVER_SANDBOX=false` disables Chrome's sandbox only when explicitly chosen. On this Mac, system Chrome 157 fails external navigation with `ERR_INVALID_HANDLE`; Chrome for Testing 156 works with Nodriver when both settings are supplied.
 
 A page refused on one route does not count as refused on another: changing a source's proxy, the browser window size, the extra Chromium switches, or the proxy bypass list ignores its cached `blocked` entries.
 
-Patchright always uses a persistent profile, the configured directory or otherwise a temporary one: the page keeps the browser's own language, and deadwax sets no viewport; the User-Agent and Client Hints of a headless page are those of a windowed browser (below). Both transports get `DEADWAX_HTTP__BROWSER_WINDOW_SIZE` (default `1440x900`) as their window size; a headless browser also gets a virtual screen of that size, because its window would otherwise be clamped to 800x600. `DEADWAX_HTTP__BROWSER_ARGS` is a JSON array of extra Chromium switches that both transports append, and `DEADWAX_HTTP__PATCHRIGHT_SANDBOX=false` turns off Chrome's sandbox for Patchright. For a local browser check, set `DEADWAX_HTTP__BROWSER_HEADLESS=false` and `DEADWAX_HTTP__PATCHRIGHT_CHANNEL=chrome` after installing Chrome; `chromium`, the bundled Chrome for Testing, is the tested channel. Nodriver can use the same visible mode and its existing executable path setting. Browser transports navigate until the server's response commits and then read the page every quarter second: a page counts as ready once its document has finished parsing and it shows neither a challenge nor a missing required marker, and a document that does not get that far within `DEADWAX_HTTP__TIMEOUT` fails the step. The first document that replaces a challenge gets a fresh `DEADWAX_HTTP__TIMEOUT` of its own, within the adapter timeout, so a page whose challenge cleared late is not read while it is still parsing. A page that is not ready waits while it keeps changing, for at most `DEADWAX_HTTP__BROWSER_CHALLENGE_WAIT` seconds (default 10) shared by all browser steps of one request, so a source blocked in every transport still finishes inside the adapter timeout. A Cloudflare challenge that has not changed for 3 s ends the wait early; other challenges, such as AWS WAF, show the same page while they work and are waited for. Temporary profiles are removed after the lookup. Use `--no-cache --timeout 60` when comparing browser transports on protected sources.
+Patchright always uses a persistent profile, the configured directory or otherwise a temporary one: the page keeps the browser's own language, and uyedig sets no viewport; the User-Agent and Client Hints of a headless page are those of a windowed browser (below). Both transports get `UYEDIG_HTTP__BROWSER_WINDOW_SIZE` (default `1440x900`) as their window size; a headless browser also gets a virtual screen of that size, because its window would otherwise be clamped to 800x600. `UYEDIG_HTTP__BROWSER_ARGS` is a JSON array of extra Chromium switches that both transports append, and `UYEDIG_HTTP__PATCHRIGHT_SANDBOX=false` turns off Chrome's sandbox for Patchright. For a local browser check, set `UYEDIG_HTTP__BROWSER_HEADLESS=false` and `UYEDIG_HTTP__PATCHRIGHT_CHANNEL=chrome` after installing Chrome; `chromium`, the bundled Chrome for Testing, is the tested channel. Nodriver can use the same visible mode and its existing executable path setting. Browser transports navigate until the server's response commits and then read the page every quarter second: a page counts as ready once its document has finished parsing and it shows neither a challenge nor a missing required marker, and a document that does not get that far within `UYEDIG_HTTP__TIMEOUT` fails the step. The first document that replaces a challenge gets a fresh `UYEDIG_HTTP__TIMEOUT` of its own, within the adapter timeout, so a page whose challenge cleared late is not read while it is still parsing. A page that is not ready waits while it keeps changing, for at most `UYEDIG_HTTP__BROWSER_CHALLENGE_WAIT` seconds (default 10) shared by all browser steps of one request, so a source blocked in every transport still finishes inside the adapter timeout. A Cloudflare challenge that has not changed for 3 s ends the wait early; other challenges, such as AWS WAF, show the same page while they work and are waited for. Temporary profiles are removed after the lookup. Use `--no-cache --timeout 60` when comparing browser transports on protected sources.
 
 If Chrome leaves a tab at `about:blank` with `net::ERR_INVALID_HANDLE`, it has failed before loading the site's challenge. On this Mac, system Chrome 157 has that failure; Patchright with its bundled Chrome for Testing 156 (`patchright_channel=chromium`) loaded Bleep in both headed and headless modes. Use a separate profile directory when switching Chrome versions.
 
-Within one lookup, all sources share one browser per transport, launch settings, and proxy, and open their pages as tabs. The browser starts headless. When a source needs a window, either because it is configured headed or because of a fallback, deadwax waits for the open headless pages to finish and reopens the browser headed. That headed browser then serves every source until the lookup ends, so each lookup launches a browser at most twice.
+Within one lookup, all sources share one browser per transport, launch settings, and proxy, and open their pages as tabs. The browser starts headless. When a source needs a window, either because it is configured headed or because of a fallback, uyedig waits for the open headless pages to finish and reopens the browser headed. That headed browser then serves every source until the lookup ends, so each lookup launches a browser at most twice.
 
-When a headless Patchright or Nodriver page shows a challenge a visitor can complete, the source retries it in the headed browser and stays headed for the rest of the lookup. A refusal of the address, such as an Akamai block, is reported without a headed retry; for Deezer it depends on the network route (`DEADWAX_SOURCES__DEEZER__PROXY`). In a headed browser, a page that still shows a challenge a visitor can complete (a Cloudflare challenge or Turnstile, a captcha, or an AWS WAF, Fastly, or Sucuri challenge) after `browser_challenge_wait` is brought to the front; a refusal such as an Akamai or Cloudflare block page is reported at once. For a solvable challenge, the command prints `solve the challenge in the browser window: <url>` to stderr. The page then waits up to `DEADWAX_HTTP__HEADED_CHALLENGE_WAIT` seconds (default 60) for the challenge to be completed by hand. Challenged pages take the front one at a time; the others wait their turn. A page counts as ready only once its document has finished loading, so a page that reloads after a challenge is not read half-loaded. This applies both to sources configured headed and to the fallback. Every request served by a headed browser, browser launches, and any wait for the shared browser do not count toward the adapter timeout; headless and hidden requests do. Within the adapter timeout a challenge wait ends 2 s before it runs out, and no further browser transport is started when less time is left than `http.timeout`, so a source that stays challenged is reported as `blocked`. A headless source whose request was served by the already headed browser counts as headed for the rest of the lookup and is not retried as a fallback. Set `DEADWAX_HTTP__HEADED_FALLBACK=false` to report the source as blocked instead. Without a persistent profile, the fallback helps only the current lookup.
+When a headless Patchright or Nodriver page shows a challenge a visitor can complete, the source retries it in the headed browser and stays headed for the rest of the lookup. A refusal of the address, such as an Akamai block, is reported without a headed retry; for Deezer it depends on the network route (`UYEDIG_SOURCES__DEEZER__PROXY`). In a headed browser, a page that still shows a challenge a visitor can complete (a Cloudflare challenge or Turnstile, a captcha, or an AWS WAF, Fastly, or Sucuri challenge) after `browser_challenge_wait` is brought to the front; a refusal such as an Akamai or Cloudflare block page is reported at once. For a solvable challenge, the command prints `solve the challenge in the browser window: <url>` to stderr. The page then waits up to `UYEDIG_HTTP__HEADED_CHALLENGE_WAIT` seconds (default 60) for the challenge to be completed by hand. Challenged pages take the front one at a time; the others wait their turn. A page counts as ready only once its document has finished loading, so a page that reloads after a challenge is not read half-loaded. This applies both to sources configured headed and to the fallback. Every request served by a headed browser, browser launches, and any wait for the shared browser do not count toward the adapter timeout; headless and hidden requests do. Within the adapter timeout a challenge wait ends 2 s before it runs out, and no further browser transport is started when less time is left than `http.timeout`, so a source that stays challenged is reported as `blocked`. A headless source whose request was served by the already headed browser counts as headed for the rest of the lookup and is not retried as a fallback. Set `UYEDIG_HTTP__HEADED_FALLBACK=false` to report the source as blocked instead. Without a persistent profile, the fallback helps only the current lookup.
 
-Hidden mode (`DEADWAX_HTTP__BROWSER_HIDDEN=true` with `DEADWAX_HTTP__BROWSER_HEADLESS=false`, or `--hidden`) runs the ordinary browser, with the same User-Agent and profile as a headed one, out of sight and without asking anyone to solve a challenge. Chrome starts with `--no-startup-window`, so it does not take the focus. Nodriver opens each page as a CDP hidden target, which has no window; the page is given the window size as its viewport, on the real screen at its real scale, and focus emulation keeps it visible with animation frames running. Patchright cannot drive hidden targets: deadwax starts its Chrome for Testing itself, attaches over CDP, opens one window minimized in the background, and loads every page in a background tab of it. That window is on screen for about half a second while it minimizes into the Dock, once per browser launch, and stays in the Dock until the lookup ends. Hidden Patchright runs only the bundled `chromium` channel and no authenticated proxy. A challenged hidden page is not retried headed, and its requests count toward the adapter timeout. With `DEADWAX_HTTP__BROWSER_AUTO_SOLVE=true`, a hidden or headed page whose Cloudflare challenge has stopped changing gets a click on its Turnstile checkbox: the widget is found through its closed shadow root (Patchright locators; for Nodriver, `DOM.getDocument` with `pierce` and the widget's own frame target), the mouse approaches it in 20 steps, and it is clicked once with trusted input events, at most twice per page, without bringing the page to the front. While it is on, `DEADWAX_HTTP__BROWSER_SOLVE_WAIT` (default 20) replaces `BROWSER_CHALLENGE_WAIT`, because a click takes about 18 s from the page's load to its result. Headless pages are never clicked. Each click is traced as `http.solve`. A window placed beyond the displays is not an option on macOS: the system moves a titled window back onto a display, and Chrome takes the focus when its first window opens. On Linux, run the command under `xvfb-run -a`.
+Hidden mode (`UYEDIG_HTTP__BROWSER_HIDDEN=true` with `UYEDIG_HTTP__BROWSER_HEADLESS=false`, or `--hidden`) runs the ordinary browser, with the same User-Agent and profile as a headed one, out of sight and without asking anyone to solve a challenge. Chrome starts with `--no-startup-window`, so it does not take the focus. Nodriver opens each page as a CDP hidden target, which has no window; the page is given the window size as its viewport, on the real screen at its real scale, and focus emulation keeps it visible with animation frames running. Patchright cannot drive hidden targets: uyedig starts its Chrome for Testing itself, attaches over CDP, opens one window minimized in the background, and loads every page in a background tab of it. That window is on screen for about half a second while it minimizes into the Dock, once per browser launch, and stays in the Dock until the lookup ends. Hidden Patchright runs only the bundled `chromium` channel and no authenticated proxy. A challenged hidden page is not retried headed, and its requests count toward the adapter timeout. With `UYEDIG_HTTP__BROWSER_AUTO_SOLVE=true`, a hidden or headed page whose Cloudflare challenge has stopped changing gets a click on its Turnstile checkbox: the widget is found through its closed shadow root (Patchright locators; for Nodriver, `DOM.getDocument` with `pierce` and the widget's own frame target), the mouse approaches it in 20 steps, and it is clicked once with trusted input events, at most twice per page, without bringing the page to the front. While it is on, `UYEDIG_HTTP__BROWSER_SOLVE_WAIT` (default 20) replaces `BROWSER_CHALLENGE_WAIT`, because a click takes about 18 s from the page's load to its result. Headless pages are never clicked. Each click is traced as `http.solve`. A window placed beyond the displays is not an option on macOS: the system moves a titled window back onto a display, and Chrome takes the focus when its first window opens. On Linux, run the command under `xvfb-run -a`.
 
-The command keeps a browser session between runs: its profiles default to `profiles/patchright` and `profiles/nodriver` in the user data directory (on macOS `~/Library/Application Support/deadwax/`), so two lookups that use the same browser transport must not run at the same time. The library default stays a temporary profile. To use another directory, set `DEADWAX_HTTP__PATCHRIGHT_PROFILE_DIR` or `DEADWAX_HTTP__NODRIVER_PROFILE_DIR` to it. Set only the transport you intend to use for that source, for example `DEADWAX_SOURCES__BEATPORT__HTML_TRANSPORTS='["browser"]'`. Run the first lookup with `--no-cache`: a challenged source opens the headed fallback, and the cookies obtained there go into the profile. Later headless runs reuse that transport's cookies and browser storage. A source with its own route, such as `DEADWAX_SOURCES__DEEZER__PROXY=direct`, uses a sibling profile (`<dir>-direct`, or `<dir>-<host>-<port>` for a proxy), because Chrome cannot open one profile twice and challenge cookies are tied to the network address. Without `DEADWAX_HTTP__BROWSER_MASK_HEADLESS`, headless Chrome reports `HeadlessChrome` in its User-Agent, so a site that ties its clearance cookie to the User-Agent may ask again in headless runs. Do not point either setting at your regular Chrome profile, share one directory between transports, open the same directory in two processes, or commit it. When no profile path is configured, the temporary-profile behavior above remains. Nodriver in hidden mode always uses a temporary profile and keeps no cookies between runs: started without a window, Chrome creates hidden targets only while some debuggable target exists, which on a reused profile is never the case. A profile can contain login credentials, and a previously solved challenge may still recur.
+The command keeps a browser session between runs: its profiles default to `profiles/patchright` and `profiles/nodriver` in the user data directory (on macOS `~/Library/Application Support/uyedig/`), so two lookups that use the same browser transport must not run at the same time. The library default stays a temporary profile. To use another directory, set `UYEDIG_HTTP__PATCHRIGHT_PROFILE_DIR` or `UYEDIG_HTTP__NODRIVER_PROFILE_DIR` to it. Set only the transport you intend to use for that source, for example `UYEDIG_SOURCES__BEATPORT__HTML_TRANSPORTS='["browser"]'`. Run the first lookup with `--no-cache`: a challenged source opens the headed fallback, and the cookies obtained there go into the profile. Later headless runs reuse that transport's cookies and browser storage. A source with its own route, such as `UYEDIG_SOURCES__DEEZER__PROXY=direct`, uses a sibling profile (`<dir>-direct`, or `<dir>-<host>-<port>` for a proxy), because Chrome cannot open one profile twice and challenge cookies are tied to the network address. Without `UYEDIG_HTTP__BROWSER_MASK_HEADLESS`, headless Chrome reports `HeadlessChrome` in its User-Agent, so a site that ties its clearance cookie to the User-Agent may ask again in headless runs. Do not point either setting at your regular Chrome profile, share one directory between transports, open the same directory in two processes, or commit it. When no profile path is configured, the temporary-profile behavior above remains. Nodriver in hidden mode always uses a temporary profile and keeps no cookies between runs: started without a window, Chrome creates hidden targets only while some debuggable target exists, which on a reused profile is never the case. A profile can contain login credentials, and a previously solved challenge may still recur.
 
-By default, with `DEADWAX_HTTP__BROWSER_MASK_HEADLESS=true`, a headless page presents the identity of a windowed browser instead of `HeadlessChrome`; set it to `false` for the browser's own identity as it is. A headed or hidden session of a kept profile writes what its first secure page reports to `deadwax-identity.json` in that profile: the User-Agent, the Client Hint brands and versions, platform, and architecture. A headless session of the same profile and browser gives each of its pages that identity before its first navigation, through `Emulation.setUserAgentOverride`. Without such a file, for example on the first run or with a temporary profile, the browser reads its own identity from a page of its own, `chrome://version/`, and loses the headless tokens: `HeadlessChrome` becomes `Chrome` in the User-Agent and a `HeadlessChromium` brand becomes `Chromium`. The window and the screen are never copied: a headless page keeps its virtual screen of the window size and its scale factor of 1. The User-Agent alone is not enough: an override without the Client Hints sends none, and `--user-agent` leaves the high-entropy ones empty. A kept identity that no longer matches the browser, after an upgrade, is removed and the browser's own is used for that run. Hidden Nodriver keeps the file in `DEADWAX_HTTP__NODRIVER_PROFILE_DIR` although its browser runs on a temporary profile.
+By default, with `UYEDIG_HTTP__BROWSER_MASK_HEADLESS=true`, a headless page presents the identity of a windowed browser instead of `HeadlessChrome`; set it to `false` for the browser's own identity as it is. A headed or hidden session of a kept profile writes what its first secure page reports to `uyedig-identity.json` in that profile: the User-Agent, the Client Hint brands and versions, platform, and architecture. A headless session of the same profile and browser gives each of its pages that identity before its first navigation, through `Emulation.setUserAgentOverride`. Without such a file, for example on the first run or with a temporary profile, the browser reads its own identity from a page of its own, `chrome://version/`, and loses the headless tokens: `HeadlessChrome` becomes `Chrome` in the User-Agent and a `HeadlessChromium` brand becomes `Chromium`. The window and the screen are never copied: a headless page keeps its virtual screen of the window size and its scale factor of 1. The User-Agent alone is not enough: an override without the Client Hints sends none, and `--user-agent` leaves the high-entropy ones empty. A kept identity that no longer matches the browser, after an upgrade, is removed and the browser's own is used for that run. Hidden Nodriver keeps the file in `UYEDIG_HTTP__NODRIVER_PROFILE_DIR` although its browser runs on a temporary profile.
 
 All sources share per-host rate limits with jitter, bounded retries with backoff that honours `Retry-After`, a response size cap, and the response cache (`--no-cache` bypasses it).
 
-The Patchright profile path is global: any current or future HTML source that selects the `browser` transport uses the same profile. With a persistent profile, deadwax serializes browser requests within a lookup and closes each browser after its request so concurrent sources do not open the same Chrome profile together. API-only sources do not use a browser profile. A new site's cookies appear in the profile only after that site has been visited. To allow Patchright for every HTML source without selecting a source list, set `DEADWAX_HTTP__ESCALATION='["browser"]'`; each source still keeps its own transport order after this global filter.
+The Patchright profile path is global: any current or future HTML source that selects the `browser` transport uses the same profile. With a persistent profile, uyedig serializes browser requests within a lookup and closes each browser after its request so concurrent sources do not open the same Chrome profile together. API-only sources do not use a browser profile. A new site's cookies appear in the profile only after that site has been visited. To allow Patchright for every HTML source without selecting a source list, set `UYEDIG_HTTP__ESCALATION='["browser"]'`; each source still keeps its own transport order after this global filter.
 
-For one lookup, `--headless`, `--hidden`, or `--headed` overrides shared and per-source browser modes, and `--html-transport browser,nodriver` sets the exact HTML transport order for every selected HTML source. The listed optional transports are allowed for that run even when `http.escalation` in `.env` is narrower; `httpx` runs only if listed. Omit the flags to use saved settings. For example: `uv run deadwax lookup "Burial - Untrue" --album --sources bleep --no-cache --timeout 180 --headless --html-transport browser,nodriver`. API requests always use httpx.
+For one lookup, `--headless`, `--hidden`, or `--headed` overrides shared and per-source browser modes, and `--html-transport browser,nodriver` sets the exact HTML transport order for every selected HTML source. The listed optional transports are allowed for that run even when `http.escalation` in `.env` is narrower; `httpx` runs only if listed. Omit the flags to use saved settings. For example: `uv run uyedig lookup "Burial - Untrue" --album --sources bleep --no-cache --timeout 180 --headless --html-transport browser,nodriver`. API requests always use httpx.
 
 ## Probing access
 
@@ -553,7 +553,7 @@ WhoSampled and Beatport. `--force-live` still requires
 halted source or any other stop rule. Select individual adapters and
 scenarios with repeatable `--source` and `--case` options. Use `--config`
 for the same operator TOML as the CLI. The matrix loads credentials
-through ordinary Deadwax settings.
+through ordinary Uyedig settings.
 
 The four lookup modes disable the response cache and retries. `native-http`
 uses httpx. `server` uses the selected remote browser backend and keeps

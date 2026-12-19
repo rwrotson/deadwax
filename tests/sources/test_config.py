@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from deadwax.sources import (
+from uyedig.sources import (
     BandcampSettings,
     BeatportSettings,
     BoomkatSettings,
@@ -18,7 +18,7 @@ from deadwax.sources import (
     TracklistsSettings,
     describe_sources,
 )
-from deadwax.sources.config import TrawlPolicy
+from uyedig.sources.config import TrawlPolicy
 
 
 def test_html_transport_defaults_and_overrides() -> None:

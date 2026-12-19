@@ -4,9 +4,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from deadwax.core import BlockedError, SourceError
-from deadwax.sources import Escalation, LookupConfig
-from deadwax.sources._http import ClientSpec, HttpClient, HttpResources, Profile, ResponseCache
+from uyedig.core import BlockedError, SourceError
+from uyedig.sources import Escalation, LookupConfig
+from uyedig.sources._http import ClientSpec, HttpClient, HttpResources, Profile, ResponseCache
 
 URL = "https://example.com/record"
 SOLVER = "http://127.0.0.1:8191/v1"

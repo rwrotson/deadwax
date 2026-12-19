@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from deadwax.sources._http import RetryPolicy, parse_retry_after
+from uyedig.sources._http import RetryPolicy, parse_retry_after
 
 NOW = datetime(2026, 11, 12, 12, 0, tzinfo=UTC)
 

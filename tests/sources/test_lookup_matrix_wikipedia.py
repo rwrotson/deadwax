@@ -5,7 +5,7 @@ import pytest
 from scripts.lookup_matrix import MatrixMode, Outcome, run_lookup_matrix
 from scripts.matrix_corpus import Corpus, load_corpus
 
-from deadwax import LookupConfig
+from uyedig import LookupConfig
 
 
 @pytest.mark.asyncio

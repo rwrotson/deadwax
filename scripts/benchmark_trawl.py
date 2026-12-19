@@ -16,15 +16,15 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import AnyHttpUrl
 
-from deadwax import CacheSettings, HttpSettings, LookupConfig, lookup, parse_query
-from deadwax.logs import RunLogSettings, read_events, run_journal
-from deadwax.sources.adapters.itunes import parse as itunes
+from uyedig import CacheSettings, HttpSettings, LookupConfig, lookup, parse_query
+from uyedig.logs import RunLogSettings, read_events, run_journal
+from uyedig.sources.adapters.itunes import parse as itunes
 
 SERVICE = "http://trawl:8191"
 ORIGIN = "http://origin:8080"
 PAGE = f"{ORIGIN}/products/html"
 APPLE = "https://music.apple.com/us/song/controlled-track/123456789"
-MARKER = "deadwax-controlled-page"
+MARKER = "uyedig-controlled-page"
 HTML = f"<!doctype html><html><title>Controlled album</title><p>{MARKER}</p></html>"
 API_JSON = json.dumps(
     {

@@ -4,11 +4,11 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from deadwax.core import Capability, EntityKind, LookupContext, RelationKind, TextKind
-from deadwax.sources import GeniusSettings, LookupConfig, PerSourceSettings, parse_query
-from deadwax.sources._http import HttpResources
-from deadwax.sources.adapters.genius import GeniusAdapter
-from deadwax.sources.adapters.genius.parse import lyrics
+from uyedig.core import Capability, EntityKind, LookupContext, RelationKind, TextKind
+from uyedig.sources import GeniusSettings, LookupConfig, PerSourceSettings, parse_query
+from uyedig.sources._http import HttpResources
+from uyedig.sources.adapters.genius import GeniusAdapter
+from uyedig.sources.adapters.genius.parse import lyrics
 
 SONG = {
     "id": 42,

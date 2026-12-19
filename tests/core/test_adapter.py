@@ -1,6 +1,6 @@
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     AlbumQuery,
     ArtistQuery,
     EntityKind,

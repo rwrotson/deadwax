@@ -1,6 +1,6 @@
 import pytest
 
-from deadwax.core import (
+from uyedig.core import (
     ArtworkKind,
     EntityKind,
     Hints,
@@ -13,8 +13,8 @@ from deadwax.core import (
     VersionInfo,
     VersionKind,
 )
-from deadwax.sources.adapters.musicbrainz import models
-from deadwax.sources.adapters.musicbrainz import parse as p
+from uyedig.sources.adapters.musicbrainz import models
+from uyedig.sources.adapters.musicbrainz import parse as p
 
 ARTIST = {"id": "a1", "name": "Everything but the Girl"}
 CREDIT = [{"name": "Everything but the Girl", "joinphrase": "", "artist": ARTIST}]

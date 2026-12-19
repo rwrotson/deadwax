@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from deadwax.core import RecordCandidate, SourceError
-from deadwax.sources.adapters.norman import parse
+from uyedig.core import RecordCandidate, SourceError
+from uyedig.sources.adapters.norman import parse
 
 PRODUCT = Path(__file__).resolve().parents[3] / "fixtures" / "norman" / "pages" / "untrue.html"
 

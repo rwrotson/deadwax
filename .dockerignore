@@ -3,5 +3,5 @@
 !uv.lock
 !README.md
 !LICENSE
-!src/deadwax/**/*.py
-!src/deadwax/py.typed
+!src/uyedig/**/*.py
+!src/uyedig/py.typed
